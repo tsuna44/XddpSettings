@@ -6028,6 +6028,35 @@ class AssembleSummaryTest(_DocBase):
         self.assertIn("影響仮説は作っていない", s58b)
         self.assertNotEqual(r2["inputs_fingerprint"], r1["inputs_fingerprint"])
 
+    def test_hypotheses_file_fingerprint(self):
+        self._prepare()
+        base = self._run(self._assemble_argv())
+        hyp = self.out / "SPO-X-hypotheses.md"
+        rows = "".join(f"| H-{i:03d} | F-001 | `u{i}.c` | コード | 関係なし | u{i}.c:1 |\n" for i in range(1, 41))
+        hyp.write_text("# 影響仮説\n\n" + rows, encoding="utf-8")
+        extra = ("--hypotheses-file", str(hyp))
+        r1 = self._run(self._assemble_argv(extra=extra))
+        self.assertNotEqual(r1["inputs_fingerprint"], base["inputs_fingerprint"])
+        self._run(["commit-assemble-inputs", "--output-dir", str(self.out), "--fingerprint", r1["inputs_fingerprint"]])
+        self.assertFalse(self._run(self._assemble_argv(extra=extra))["inputs_changed"])
+        # 表に載らない行（31行目以降の仮説）だけを変えても入力が変わったとみなす
+        hyp.write_text(hyp.read_text(encoding="utf-8").replace("`u40.c`", "`u40b.c`"), encoding="utf-8")
+        self.assertTrue(self._run(self._assemble_argv(extra=extra))["inputs_changed"])
+        # 付けないときの指紋は今と同じ
+        self.assertEqual(self._run(self._assemble_argv())["inputs_fingerprint"], base["inputs_fingerprint"])
+        # 付けたがファイルが無いとき: 付けないときと違い、2回目は変わらない
+        missing = ("--hypotheses-file", str(self.out / "absent.md"))
+        m1 = self._run(self._assemble_argv(extra=missing))
+        self.assertNotEqual(m1["inputs_fingerprint"], base["inputs_fingerprint"])
+        self._run(["commit-assemble-inputs", "--output-dir", str(self.out), "--fingerprint", m1["inputs_fingerprint"]])
+        self.assertFalse(self._run(self._assemble_argv(extra=missing))["inputs_changed"])
+
+    def test_hypotheses_file_rejected_with_layout_only(self):
+        self._prepare()
+        code, _o, err = self._run_exit([*self._layout_argv(), "--hypotheses-file", "x.md"])
+        self.assertEqual(code, 2)
+        self.assertIn("--hypotheses-file", err)
+
     def test_hypotheses_section_file_rejected_with_layout_only(self):
         self._prepare()
         code, _o, err = self._run_exit([*self._layout_argv(), "--hypotheses-section-file", "x.md"])

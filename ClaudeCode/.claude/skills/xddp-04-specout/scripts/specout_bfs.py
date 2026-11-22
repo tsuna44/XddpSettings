@@ -94,7 +94,7 @@ Usage:
       [--detail-level standard|brief] --cr CR --today TODAY
       (--layout-only (--only seed-direct --max-files N | --only requested --files-file REQUEST_JSON)
        | --crs-file CRS_MD --entry-points EPS [--exclude PATTERNS] [--metrics METRICS_JSONL]
-         [--hypotheses-section-file SECTION_MD])
+         [--hypotheses-section-file SECTION_MD] [--hypotheses-file HYPOTHESES_MD])
   python3 specout_bfs.py doc-request --repo-dir OUTPUT_DIR --repo-path REPO_PATH --targets-file TXT
       [--exclude PATTERNS] [--include-ext EXTS] --soft-limit N --batch-size N [--append-file TXT] --out REQUEST_JSON
   python3 specout_bfs.py doc-suggest --repo-dir OUTPUT_DIR [--exclude PATTERNS] [--limit N]
@@ -7894,10 +7894,12 @@ def _doc_entry_points(work: Path, entry_points: str, adopted_seeds: list) -> lis
 
 
 def _inputs_fingerprint(ledger_path: Path, summary_json, no_ripple: bool, crs_path: Path, entry_points: list,
-                        request_log_path: Path = None, hypotheses_section: str = "") -> str:
+                        request_log_path: Path = None, hypotheses_section: str = "",
+                        hypotheses_file: Path = None) -> str:
     """document agent の入力の指紋（台帳・波紋調査の要約〔採用した調査の合算〕・初回の調査を作らない印の有無・CRS・
-    ENTRY_POINTS・依頼調査の記録・SPO §5.8 の本文〔--hypotheses-section-file〕の SHA-256）。
-    依頼調査の記録・§5.8 の本文が無ければ空として扱う。"""
+    ENTRY_POINTS・依頼調査の記録・SPO §5.8 の本文〔--hypotheses-section-file〕・影響仮説のファイル〔--hypotheses-file〕の SHA-256）。
+    依頼調査の記録・§5.8 の本文が無ければ空として扱う。影響仮説のファイルは、指定しなければ指紋の項目に入れず、
+    指定したがファイルが無ければ空の内容の SHA-256 を入れる。"""
     h = hashlib.sha256()
 
     def _put(name: str, value: bytes) -> None:
@@ -7910,6 +7912,9 @@ def _inputs_fingerprint(ledger_path: Path, summary_json, no_ripple: bool, crs_pa
     _put("entry_points", ",".join(entry_points).encode("utf-8"))
     _put("request_log", request_log_path.read_bytes() if request_log_path and request_log_path.is_file() else b"")
     _put("hypotheses_section", hypotheses_section.encode("utf-8"))
+    if hypotheses_file is not None:
+        content = hypotheses_file.read_bytes() if hypotheses_file.is_file() else b""
+        _put("hypotheses_file", hashlib.sha256(content).hexdigest().encode("utf-8"))
     return h.hexdigest()
 
 
@@ -7966,6 +7971,8 @@ def _assemble_usage(args) -> None:
     if args.layout_only:
         if args.hypotheses_section_file:
             _bad("--hypotheses-section-file は --layout-only と併用できません")
+        if args.hypotheses_file:
+            _bad("--hypotheses-file は --layout-only と併用できません")
         if args.only == "seed-direct":
             if args.max_files is None:
                 _bad("--layout-only --only seed-direct には --max-files が必要です")
@@ -8035,6 +8042,7 @@ def cmd_assemble_spo(args) -> None:
     指定なし: 台帳のファイルだけで配置を判定し、統合パスのモジュール資料の差し込み、モジュール資料の「波紋調査の結果」、
     SPO・モジュール資料の版の確定、SPO サマリーのスクリプトが書く欄（§1・§1.x・§5.0・§5.1・§5.2・§5.5・§8・§9）を書く。
     `--hypotheses-section-file` があれば §5.8（影響仮説）の注記の後をその内容で置き換え、入力の指紋に含める。
+    `--hypotheses-file` があれば影響仮説のファイルの内容を入力の指紋に含める（SPO の本文は変えない）。
     `--repo-dir` の採用した調査の合算で組み立てる（採用した調査が0件なら波紋調査なしとして書く。`work/no-ripple.json` の
     有無で文言を書き分ける）。合算の要約は `{repo-dir}/work/ripple-summary.json`（ripple-summary --repo-dir の出力）。
     LLM が書く欄は変えない。
@@ -8194,7 +8202,8 @@ def cmd_assemble_spo(args) -> None:
         adopted_seeds += info["entry_point_symbols"] if info["run"] == RUN_INITIAL else info["seeds"]
     entry_points = _doc_entry_points(work, args.entry_points, adopted_seeds)
     fingerprint = _inputs_fingerprint(ledger_path, summary_path, mark, crs_path, entry_points,
-                                      work / DOC_REQUEST_LOG_FILE, hyp_section)
+                                      work / DOC_REQUEST_LOG_FILE, hyp_section,
+                                      Path(args.hypotheses_file) if args.hypotheses_file else None)
     if args.metrics:
         line = {"event": "specout_doc_summary", "timestamp": datetime.datetime.now().isoformat(timespec="seconds"),
                 "repo": data.get("repo") or args.repo or "", "ripple": ripple,
@@ -9008,6 +9017,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_as.add_argument("--entry-points", default=None)
     # SPO §5.8 の本文（impact_hypotheses.py spo-section の --out）。未指定なら §5.8 を変えない。
     p_as.add_argument("--hypotheses-section-file", default=None)
+    # 影響仮説のファイル（document agent が §7・§9 を書く入力）。指定したときだけ内容を入力の指紋に入れる。
+    p_as.add_argument("--hypotheses-file", default=None)
     p_as.add_argument("--cr", required=True)
     p_as.add_argument("--today", required=True)
     p_as.set_defaults(func=cmd_assemble_spo)

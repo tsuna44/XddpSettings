@@ -69,7 +69,9 @@ Usage:
 
 定数: 見出し（HEADING_*）・列（FACT_COLUMNS・HYPOTHESIS_COLUMNS・NO_HYPOTHESIS_COLUMNS）・対象の種別（TARGET_KINDS）・
   変わり方（CHANGES）・判定（VERDICTS）・由来の語（ORIGIN_*）・§5.8 の節番号と見出し（SPO_SECTION_NUMBER・
-  SPO_SECTION_TITLE）・「影響仮説は作っていない」の文（NO_HYPOTHESES_TEXT・NO_HYPOTHESES_LINE）。
+  SPO_SECTION_TITLE）・「影響仮説は作っていない」の文（NO_HYPOTHESES_TEXT・NO_HYPOTHESES_LINE）・spo-section の要約の行の
+  書き出し（SPO_SUMMARY_PREFIX）・不足の種類（SHORTAGE_LABELS・SHORTAGE_KINDS）と各要素のキー（SHORTAGE_FIELDS。読む側が
+  使うキーは SHORTAGE_READER_KEYS）・knowledge_mismatch の reason の値（MISMATCH_REASON_*）。
   種類の語彙は cochange_knowledge.KINDS。
 
 標準ライブラリのみ。
@@ -173,6 +175,8 @@ SPO_SECTION_TITLE = "影響仮説"
 NO_HYPOTHESES_TEXT = "影響仮説は作っていない"
 NO_HYPOTHESES_LINE = NO_HYPOTHESES_TEXT + "（下調べの影響仮説のファイルが無い）"
 SPO_MAX_ROWS = 30
+# spo-section が必ず書く要約の行の書き出し（artifact_lint.py の S6 が使う）
+SPO_SUMMARY_PREFIX = "使う側の仮説 "
 SPO_COLUMNS = ("仮説ID", "変わる事実", "使う側", "由来", "判定", "資料", "根拠")
 DOC_YES = "あり"
 DOC_NO = "なし"
@@ -192,6 +196,30 @@ SHORTAGE_LABELS = {
     "human_rejected": "人の仮説の否定",
 }
 SHORTAGE_KINDS = tuple(SHORTAGE_LABELS)
+
+# 不足の各要素のキー（書く側 run_check が書くキーすべて。この順で書く）
+SHORTAGE_FIELDS = {
+    "knowledge_missing": ("fact_id", "target", "kind", "cc_id", "cochange", "knowledge_file", "knowledge_line"),
+    "knowledge_mismatch": ("hypothesis_id", "cc_id", "user", "cochange", "reason", "line"),
+    "fieldtrace_missing": ("key",),
+    "unverified": ("hypothesis_id", "fact_id", "user", "line"),
+    "facts_uncovered": ("fact_id", "target", "line"),
+    "related_not_located": ("hypothesis_id", "user", "line"),
+    "human_rejected": ("hypothesis_id", "user", "line"),
+}
+# 読む側（impact-hypotheses.md「## PRELIM_MODE: hypotheses の手順」）が使うキー。SHORTAGE_FIELDS の部分集合
+SHORTAGE_READER_KEYS = {
+    "knowledge_missing": ("fact_id", "cc_id", "cochange"),
+    "knowledge_mismatch": ("hypothesis_id", "cc_id", "cochange", "reason"),
+    "fieldtrace_missing": ("key",),
+    "unverified": ("hypothesis_id", "user"),
+    "facts_uncovered": ("fact_id", "target"),
+    "related_not_located": ("hypothesis_id", "user"),
+    "human_rejected": ("hypothesis_id", "user"),
+}
+# knowledge_mismatch の reason の値
+MISMATCH_REASON_NOT_IN_KNOWLEDGE = "知見に無い番号"
+MISMATCH_REASON_USER_DIFFERS = "使う側が一緒に直すもののキーと違う"
 
 METRICS_EVENT = "hypothesis_summary"
 LEDGER_FILE_COLUMN = "ファイルパス"
@@ -451,45 +479,41 @@ def run_check(data: dict, ledger_files: set, relations, required_keys) -> dict:
     no_hyp = {n["fact_id"] for n in data["no_hypothesis_facts"]}
     sh = {k: [] for k in SHORTAGE_KINDS}
 
+    def add(kind, *values):
+        sh[kind].append(dict(zip(SHORTAGE_FIELDS[kind], values)))
+
     if relations is not None:
         rel_by_id = {r["id"]: r for r in relations}
         for f in facts:
             have = {c for h in by_fact.get(f["id"], []) for c in h["cc_ids"]}
             for r in match_relations(relations, f["target"], f["kind"]):
                 if r["id"] not in have:
-                    sh["knowledge_missing"].append({"fact_id": f["id"], "target": f["target"], "kind": f["kind"],
-                                                    "cc_id": r["id"], "cochange": r["cochange"],
-                                                    "knowledge_file": r["file"], "knowledge_line": r["line"]})
+                    add("knowledge_missing", f["id"], f["target"], f["kind"], r["id"], r["cochange"], r["file"], r["line"])
         for h in hyps:
             for c in h["cc_ids"]:
                 r = rel_by_id.get(c)
                 if r is None:
-                    sh["knowledge_mismatch"].append({"hypothesis_id": h["id"], "cc_id": c, "user": h["user"],
-                                                     "cochange": None, "reason": "知見に無い番号",
-                                                     "line": h["line"]})
+                    add("knowledge_mismatch", h["id"], c, h["user"], None, MISMATCH_REASON_NOT_IN_KNOWLEDGE, h["line"])
                 elif h["user"] != r["cochange"]:
-                    sh["knowledge_mismatch"].append({"hypothesis_id": h["id"], "cc_id": c, "user": h["user"],
-                                                     "cochange": r["cochange"],
-                                                     "reason": "使う側が一緒に直すもののキーと違う", "line": h["line"]})
+                    add("knowledge_mismatch", h["id"], c, h["user"], r["cochange"], MISMATCH_REASON_USER_DIFFERS, h["line"])
 
     if required_keys is not None:
         users = {h["user"] for h in hyps if not h["user_is_rest"]}
         for key in required_keys:
             if key not in users:
-                sh["fieldtrace_missing"].append({"key": key})
+                add("fieldtrace_missing", key)
 
     for h in hyps:
         if h["verdict"] in ("", VERDICT_UNVERIFIED):
-            sh["unverified"].append({"hypothesis_id": h["id"], "fact_id": h["fact_id"], "user": h["user"],
-                                     "line": h["line"]})
+            add("unverified", h["id"], h["fact_id"], h["user"], h["line"])
         if h["verdict"] == VERDICT_RELATED and h["user_is_dir"]:
-            sh["related_not_located"].append({"hypothesis_id": h["id"], "user": h["user"], "line": h["line"]})
+            add("related_not_located", h["id"], h["user"], h["line"])
         if (ORIGIN_HUMAN in h["origins"] and h["verdict"] == VERDICT_UNRELATED
                 and not h["evidence"].startswith(HUMAN_JUDGEMENT_PREFIX)):
-            sh["human_rejected"].append({"hypothesis_id": h["id"], "user": h["user"], "line": h["line"]})
+            add("human_rejected", h["id"], h["user"], h["line"])
     for f in facts:
         if f["id"] not in by_fact and f["id"] not in no_hyp:
-            sh["facts_uncovered"].append({"fact_id": f["id"], "target": f["target"], "line": f["line"]})
+            add("facts_uncovered", f["id"], f["target"], f["line"])
 
     undocumented = []
     for h in hyps:
@@ -709,7 +733,7 @@ def render_spo_section(data, ledger_files: set, check: dict, hyp_name: str) -> s
                 h["id"], fact, user, h["origin_text"], h["verdict"], doc(h), h["evidence"])) + " |")
         lines.append("")
     rest = len(shown_pool) - len(shown)
-    summary = (f"使う側の仮説 {len(hyps)} 件（" + "・".join(f"{v} {counts[v]}" for v in VERDICTS) + "）。"
+    summary = (f"{SPO_SUMMARY_PREFIX}{len(hyps)} 件（" + "・".join(f"{v} {counts[v]}" for v in VERDICTS) + "）。"
                + (f"表に載せなかった 関係あり・確認できず {rest} 件。" if rest else "")
                + f"関係なし の仮説と根拠を含む全量は `{hyp_name}`。")
     lines.append(summary)

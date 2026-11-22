@@ -242,9 +242,9 @@ For each setup 対象 repo:
     （前回の追加下調べの「関係なし」の判断・途中で止まった下書き・前回の入力の指紋とエントリポイントの累積・同じ呼び出し口の
     関数の選択・影響仮説を、新しい下調べに持ち越さないため）
 
-0. Run via Bash（repo によらないので1回。下調べと手順5 の仮説の確認が使う）:
-   `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/impact_hypotheses.py usecases --docs {DOCS} --latest-specs {XDDP_DIR}/latest-specs --out {CR_PATH}/04_specout/work/usecases.md`
-   exit 0 なら `USE_CASES_FILE` = `{CR_PATH}/04_specout/work/usecases.md`、それ以外は `USE_CASES_FILE` を空にし、stderr を表示して続ける。
+0. setup 対象の全 repo（下調べを再利用と判定した repo を含む）について Run via Bash（下調べと手順5 の仮説の確認・Step A-Seed のやり直しが使う）:
+   `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/impact_hypotheses.py usecases --docs {DOCS} --latest-specs {XDDP_DIR}/latest-specs --out {CR_PATH}/04_specout/{repo}/work/usecases.md`
+   exit 0 なら `USE_CASES_FILE[repo]` = `{CR_PATH}/04_specout/{repo}/work/usecases.md`、それ以外はその repo の `USE_CASES_FILE[repo]` を空にし、stderr を表示して続ける。
 1. 起動対象の全 repo について Run via Bash:
    `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_metrics.py phase-start --cr-path {CR_PATH} --step 4a-prelim-{repo}`
    （計測の step 名は repo ごとに分ける。並列起動で開始マーカーが衝突しないようにするため。失敗しても続行し、stderr を表示する）
@@ -274,7 +274,7 @@ SPECOUT_MAX_FILES_PER_MODULE: {SPECOUT_MAX_FILES_PER_MODULE}
 SPECOUT_DIAGRAM_LEVEL: {EFFECTIVE_DIAGRAM_LEVEL}
 SPECOUT_SEQUENCE_LEVELS: {EFFECTIVE_SEQUENCE_LEVELS}
 SPO_DETAIL_LEVEL: {EFFECTIVE_SPO_DETAIL_LEVEL}
-USE_CASES_FILE: {USE_CASES_FILE}
+USE_CASES_FILE: {USE_CASES_FILE[repo]}
 KNOWLEDGE_DIR: {DOCS}/{repo}/knowledge/code-knowledge
 HYPOTHESES_TEMPLATE: ~/.claude/skills/xddp-04-specout/templates/04_specout-hypotheses-template.md
 ```
@@ -286,17 +286,32 @@ HYPOTHESES_TEMPLATE: ~/.claude/skills/xddp-04-specout/templates/04_specout-hypot
    - 無ければ（下調べの失敗）、上記の残骸のうち存在するものを削除し、当該 repo を `PRELIM_FAILED_REPOS` に加えて
      setup 対象から外す（discovery-setup・Step A-Seed・波ループの対象にしない。下調べは母体調査の本体であり、下調べの無い repo は
      SPO の資料を持てないため）。エージェントの返答を保持する（「**波ループ終了後**」で提示する）。他の repo は続ける。
-5. **仮説の確認:** `PRELIM_FAILED_REPOS` を除く setup 対象 repo（再利用と判定した repo を含む）のうち、`{HW}/check.json` が無い、
-   または `{OUT}/work/prelim-index.md`・`{OUT}/SPO-{CR}-hypotheses.md` のどちらかより古い repo について行う
-   （`{OUT}` = `{CR_PATH}/04_specout/{repo}`、`{HW}` = `{OUT}/work/hypotheses`、`PY` = `$(command -v python3 || command -v python)`。
-   `HYP_NOTES[repo]` は空で始め、Step A-Seed の提示に使う）。
-   `{OUT}/SPO-{CR}-hypotheses.md` が無ければ、`HYP_NOTES[repo]` に「影響仮説のファイルが無い。下調べからやり直すには `{OUT}/work/prelim-index.md` を消して `/xddp-04-specout {CR}` を再実行する」を足し、a〜d を行わない。
+5. **仮説の確認:**
+   `{OUT}` = `{CR_PATH}/04_specout/{repo}`、`{HW}` = `{OUT}/work/hypotheses`、`PY` = `$(command -v python3 || command -v python)`。
+   `PRELIM_FAILED_REPOS` を除く setup 対象の全 repo（再利用と判定した repo を含む）について、`HYP_NOTES[repo]` を空で始める
+   （Step A-Seed の提示に使う。(1) の判定より前に空にする）。
+   (1) 対象の判定: `PRELIM_FAILED_REPOS` を除く setup 対象 repo（再利用と判定した repo を含む）のうち、
+       次の「仮説の確認の対象の条件」に当てはまる repo を、先にすべて決める（以下の (2) で `{HW}/` を消すので、消す前に決める）。
+       **仮説の確認の対象の条件**（Step A-Seed の「編集した」の経路も同じ条件を使う）:
+       - `{OUT}/SPO-{CR}-hypotheses.md` がある: `{HW}/check.json` が無い、または `{OUT}/work/prelim-index.md`・
+         `{OUT}/SPO-{CR}-hypotheses.md` のどちらかより古い。
+       - `{OUT}/SPO-{CR}-hypotheses.md` が無い: `{HW}/` のディレクトリがある、または `HYP_NOTES[repo]` に
+         「影響仮説のファイルが無い」の行が無い（人が影響仮説のファイルを消した場合に、古い結果を消して案内を出すため）。
+   (2) 判定した各 repo について「仮説の確認の手順」を行う。
+   **仮説の確認の手順**（repo 1つについて。Step A-Seed のやり直しからも呼ぶ）:
+   - `HYP_NOTES[repo]` を空にする。
+   - `{HW}/` をディレクトリごと消す（中の `elements.json`・`cochange-candidates.json`・`cochange-candidates.md`・
+     `cochange-digest-SPO-{CR}.md`・`check.json`・`digest.md`・`spo-section.md` 等を含む。前の回の結果を提示・再利用しないため。
+     a〜c の各スクリプトは出力先の親ディレクトリを作る）。
+   - `{OUT}/SPO-{CR}-hypotheses.md` が無ければ、`HYP_NOTES[repo]` に「影響仮説のファイルが無い。下調べからやり直すには `{OUT}/work/prelim-index.md` を消して `/xddp-04-specout {CR}` を再実行する」を足し、a〜d を行わない。
+   - a〜d を行う。
    a. Run via Bash: `"$PY" ~/.claude/skills/xddp-common/scripts/impact_hypotheses.py elements --hypotheses {OUT}/SPO-{CR}-hypotheses.md --repo {repo} --cr {CR} --out {HW}/elements.json`
       exit 1（書式の誤り）なら `HYP_NOTES[repo]` に stderr を足し、b・c を行わない（人が Step A-Seed で直す）。
    b. a の stdout の `element_count` > 0 なら Run via Bash:
       `"{SLICE_PY}" ~/.claude/skills/xddp-04-specout/scripts/specout_fieldtrace.py candidates --stage specout --elements-file {HW}/elements.json --repo {repo} --repo-path {REPOS_MAP[repo]} --cr {CR} --engine {EFFECTIVE_SLICE_ENGINE} --slice-h-as {SPECOUT_SLICE_H_AS} --exclude '{EXCLUDE_PATTERNS}' --include-ext '{INCLUDE_EXTENSIONS}' --min-fields {DESIGN_COCHANGE_MIN_FIELDS} --max-depth {DESIGN_COCHANGE_MAX_DEPTH} --out-dir {HW} --human-out {HW}/cochange-candidates.md`
       exit 0 なら `{HW}/cochange-candidates.json` を c の `--cochange-candidates` に渡す（確認対象の候補があれば要約 `{HW}/cochange-digest-SPO-{CR}.md` もできる）。
       exit 1・5 は `HYP_NOTES[repo]` に stderr を足し、c で `--cochange-candidates` を渡さない。`element_count` = 0 なら b を行わず、c で `--cochange-candidates` を渡さない。
+      その他の exit 非0（2＝使い方の誤り等）: stderr を表示して停止する。
    c. Let `CHECK_CMD` = `"$PY" ~/.claude/skills/xddp-common/scripts/impact_hypotheses.py check --hypotheses {OUT}/SPO-{CR}-hypotheses.md --ledger {OUT}/work/documented-files.md --know-dir {DOCS}/{repo}/knowledge/code-knowledge （b が exit 0 の場合のみ）--cochange-candidates {HW}/cochange-candidates.json --out {HW}/check.json --digest-out {HW}/digest.md`。
       Run via Bash: `CHECK_CMD`。
       - exit 3（不足あり）: Agent `xddp-specout-prelim-agent` を1回起動する（下の入力）。返答が `OK:` で始まらなければ `HYP_NOTES[repo]` に返答を足す。
@@ -316,7 +331,7 @@ HYPOTHESES_TEMPLATE: ~/.claude/skills/xddp-04-specout/templates/04_specout-hypot
       TODAY: {TODAY}
       EXCLUDE_PATTERNS: {EXCLUDE_PATTERNS}
       INCLUDE_EXTENSIONS: {INCLUDE_EXTENSIONS}
-      USE_CASES_FILE: {USE_CASES_FILE}
+      USE_CASES_FILE: {USE_CASES_FILE[repo]}
       KNOWLEDGE_DIR: {DOCS}/{repo}/knowledge/code-knowledge
       HYPOTHESES_TEMPLATE: ~/.claude/skills/xddp-04-specout/templates/04_specout-hypotheses-template.md
       PRELIM_MODE: hypotheses
@@ -489,10 +504,9 @@ For each setup 対象 repo（discovery-setup を起動しなかった repo を�
   - 「仮説 `H-n` は関係あり／関係なし（理由）」: SKILL が影響仮説のファイルの `H-n` の行の「判定」をその値に、「根拠」を `人の判断: {理由}（{TODAY}）` に Edit する。
   - 「仮説を追加: `{使う側}` — {内容}（`F-n`）」: SKILL が「## 使う側の仮説」の表の末尾に1行足す（仮説ID は既存の最大＋1、事実ID `F-n`、
     使う側 `` `{使う側}` ``、仮説 {内容}、由来 `人が追加`、判定 `未確認`、根拠 空）。`F-n` が「## 変わる事実」に無ければ聞き直す。
-  どちらの後も、その repo で Step A-Prelim 5.c・5.d を行う（exit 3 なら下調べのエージェントを `PRELIM_MODE: hypotheses` で1回起動して、人が足した仮説を確かめさせる。
-  ただし `CHECK_CMD` には `--metrics` を付けない。5.a・5.b はやり直さず、`--cochange-candidates` は 5.b が exit 0 だった場合だけ渡す。
-  `HYP_NOTES[repo]` の 5.c・5.d で足した行は、やり直しの結果で置き換える）。手順1 へ戻る（再提示）。
-- 「編集した」と答えた場合: 手順1 へ戻る。
+  どちらの後も、その repo で Step A-Prelim 手順5 の「仮説の確認の手順」を行う。手順1 へ戻る（再提示）。
+- 「編集した」と答えた場合: setup 対象 repo（`PRELIM_FAILED_REPOS` を除く）のうち、Step A-Prelim 手順5 の
+  「仮説の確認の対象の条件」に当てはまる repo を先にすべて決め、それぞれで「仮説の確認の手順」を行う。手順1 へ戻る。
 - 「確定」の場合: 手順1 を全 setup 対象 repo について再実行し、最新の候補表で判定する。
   採用が0件の repo（`NO_RIPPLE_REPOS` に入っていない repo に限る）が残っている場合は確定させず、その repo の候補の追加か
   「波紋調査なし」を求めて再度尋ねる（`init` は起点なしでは開始できない）。0件の repo が無ければ:

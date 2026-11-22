@@ -1238,7 +1238,7 @@ class SpoLintTestCase(unittest.TestCase):
         self.assertNotIn(mod.SPO_DFD_PLACEHOLDER, replaced)
 
     def test_funcmap_missing_warning_and_s_checks_still_run(self):
-        spo = self._setup(summary=SPO_SUMMARY_OK.replace("### 5.7", "### 5.8"), funcmap=None)
+        spo = self._setup(summary=SPO_SUMMARY_OK.replace("### 5.7", "### 5.97"), funcmap=None)
         self.assertEqual(sorted(self._checks(spo)), [("F0", "warning"), ("S5", "warning")])
 
     def _assert_only_f4_skipped(self, runs):
@@ -1253,7 +1253,7 @@ class SpoLintTestCase(unittest.TestCase):
         self.assertEqual(r["issues"], [])
         self.assertEqual([(c["check"], c["applicable"]) for c in r["checks_skipped"]], [("F4", False)])
         fm_bad = fm.replace("| — | 変更必要 |", "|  | 変更必要 |").replace("CR-2026-970-SP-001-001.001", "CR-2026-970-SP-009-009.009")
-        spo = self._setup(funcmap=fm_bad, counts=None, summary=SPO_SUMMARY_OK.replace("### 5.7", "### 5.8"), runs=runs)
+        spo = self._setup(funcmap=fm_bad, counts=None, summary=SPO_SUMMARY_OK.replace("### 5.7", "### 5.97"), runs=runs)
         self.assertEqual(sorted(self._checks(spo)), [("F1", "error"), ("F2", "error"), ("S5", "warning")])
 
     def test_runs_json_missing_skips_only_f4(self):
@@ -1316,6 +1316,9 @@ class SpoLintTestCase(unittest.TestCase):
         filled = header + "| H-001 | F-001 | `b.c::g` | コード | 関係あり | なし | b.c:3 で {a, b} を写す |\n"
         self.assertEqual(self._checks(self._setup(summary=self._s58(filled))), [])
         self.assertEqual(self._checks(self._setup(summary=self._s58(mod.impact_hypotheses.NO_HYPOTHESES_LINE))), [])
+        summary = mod.impact_hypotheses.SPO_SUMMARY_PREFIX + "2 件（関係あり 0・関係なし 2）。全量は `x`。"
+        self.assertEqual(self._checks(self._setup(summary=self._s58(summary))), [])
+        self.assertIn(("S6", "warning"), self._checks(self._setup(summary=self._s58("あとで書く。"))))
 
     def test_s1_missing_and_empty(self):
         no_sec = SPO_SUMMARY_OK.replace("### 4.1", "### 4.9")

@@ -23,6 +23,6 @@
    Else: Let `EFFECTIVE_SLICE_ENGINE` = `rule`, `USE_PROBE_WARNING` = true（警告文は、調査ごとに書く probe の出力ファイルにあり、
    `init` が読む）。
 
-`EFFECTIVE_SLICE_ENGINE` は、状態ファイルを新しく作る調査の `seed-preview` と `init` に渡す。`seed-preview` は候補表の
+`EFFECTIVE_SLICE_ENGINE` は、状態ファイルを新しく作る調査の `seed-preview` と `init`、xddp-04-specout の仮説の確認の `specout_fieldtrace.py candidates --stage specout` に渡す。`seed-preview` は候補表の
 注記行の案内にこの値を使い、判定エンジンを state に保存するのは `init` である。既に状態ファイルがある調査の判定エンジンは
 state の `slice_engine` を正とする（"## Ripple Engine Check"）。

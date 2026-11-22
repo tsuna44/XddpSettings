@@ -131,7 +131,7 @@ KEY_DOCS = [
     {"key": "SPECOUT_SLICE", "default": "auto", "consumer": "波紋調査（xddp-04-specout・xddp-investigate・xddp-05-arch）・一緒に直す候補（xddp-06-design Step A2.5・Regression Status）（判定エンジン。auto＝tree-sitter があればスライス判定・無ければ規則判定／off＝常に規則判定）"},
     {"key": "SPECOUT_SLICE_IGNORE_CALLS", "default": "(空)", "consumer": "波紋調査（xddp-04-specout・xddp-investigate・xddp-05-arch）（スライス判定で影響なしとみなす呼び出しの正規表現）"},
     {"key": "SPECOUT_SLICE_H_AS", "default": "auto", "consumer": "波紋調査（xddp-04-specout・xddp-investigate・xddp-05-arch）・回帰の範囲（xddp-06-design Step A3・Regression Status）・一緒に直す候補（xddp-06-design Step A2.5・Regression Status）（.h の解析言語 auto/c/cpp）"},
-    {"key": "SPECOUT_SLICE_PYTHON_BIN", "default": "(空)", "consumer": "波紋調査（xddp-04-specout・xddp-investigate・xddp-05-arch）・一緒に直す候補（xddp-06-design Step A2.5）（specout_slice.py・specout_fieldtrace.py を実行する Python。tree-sitter を入れた Python）"},
+    {"key": "SPECOUT_SLICE_PYTHON_BIN", "default": "(空)", "consumer": "波紋調査（xddp-04-specout・xddp-investigate・xddp-05-arch）・一緒に直す候補（xddp-06-design Step A2.5）・影響仮説の確認（xddp-04-specout Step A-Prelim）（specout_slice.py・specout_fieldtrace.py を実行する Python。tree-sitter を入れた Python）"},
     {"key": "SPECOUT_CALLSLOT_MAX_PER_FIELD", "default": "30", "consumer": "Step A-Seed の同じ呼び出し口の関数（xddp-04-specout）（1つのフィールドのおすすめがこの件数を超えたらおすすめにしない。0 で無制限）"},
     {"key": "SPECOUT_CALLSLOT_MAX_WAVE_DEPTH", "default": "2", "consumer": "同じ呼び出し口の関数の調査 callslot の波数（xddp-04-specout・xddp-investigate）（初回の調査の波数とは別。既定 2＝第0〜1波）"},
     {"key": "DESIGN_MAX_SP_PER_FILE", "default": "10", "consumer": "xddp-06-design（CHDバッチ分割）"},

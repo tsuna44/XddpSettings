@@ -114,7 +114,8 @@ Let `OUT` = `{CR_PATH}/04_specout/{repo}`、`WORK` = `{OUT}/work`、
       exit 1 は手順4.9.1 の exit 1 と同じに扱う（`stopped`）。
 
 5. **組み立て（スクリプト）** — Run via Bash:
-   `"$PY" "$BFS" assemble-spo {TPL} {DOC_IN} --exclude '{EXCLUDE_PATTERNS}' --hypotheses-section-file {WORK}/hypotheses/spo-section.md`
+   `"$PY" "$BFS" assemble-spo {TPL} {DOC_IN} --exclude '{EXCLUDE_PATTERNS}' --hypotheses-section-file {WORK}/hypotheses/spo-section.md [--hypotheses-file {OUT}/SPO-{CR}-hypotheses.md]`
+   （`--hypotheses-file` は `{OUT}/SPO-{CR}-hypotheses.md` がある場合だけ付ける）
    配置は台帳のファイルだけで判定し（資料の無いモジュールの `modules/` は作らない）、統合パスなら追加下調べの資料を
    `SPO-{CR}.md` の §2.A… に差し込み、モジュール資料の「波紋調査の結果」、SPO とモジュール資料の版の確定、SPO のスクリプトが書く欄
    （§1・§1.x〔採用した調査ごとの1行〕・§5.0・§5.1・§5.2・§5.5・§5.8〔手順4.9.2 の本文〕・§8・§9〔採用した各調査の検証スイープの未記録・未実施の転記を含む〕）を書く。

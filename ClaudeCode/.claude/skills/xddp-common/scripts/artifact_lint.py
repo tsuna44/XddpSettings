@@ -37,7 +37,8 @@ xddp-reviewer（AIレビュアー）へ渡す前段の機械検査。検出の�
   §5.1 に行が無く counts にも行が無い識別子の両列 `—`、および counts の値が 0 の識別子の `0` と `—` は F4 を免除する
   （counts のファイルがある場合のみ）。S1〜S5＝§4.1・§4.2（`graph LR`・プレースホルダー残存なし）・§5.5 の
   「テスト可能性」・§5.6・§5.7 の存在と記入（該当なしの明記）。S6＝§5.8（影響仮説）の存在と記入
-  （プレースホルダーの行が残っていない。「影響仮説は作っていない」の1行も可。warning）。cross/ では F1〜F4・S6 を、採用した波紋調査が無い repo
+  （プレースホルダーの行が残っていない。表のデータ行・spo-section の要約の行〔SPO_SUMMARY_PREFIX〕・「影響仮説は作っていない」の
+  いずれかがある。warning）。cross/ では F1〜F4・S6 を、採用した波紋調査が無い repo
   （SPO と同じディレクトリの `ripple/runs.json` に `"adopted": true` の調査が無い。ファイルが無い・読めない場合を含む。
   §5.1 は下調べの台帳から作るため識別子を持たない）では F4 を
   対象外（`checks_skipped`）とし、
@@ -987,9 +988,18 @@ def _lint_spo(lines: list, doc_type: str, path: Path) -> dict:
             if any(placeholder_only(ln) for ln in body):
                 add("S6", "warning", f"§{num58} にプレースホルダー（{{…}}）の行が残っています"
                                      "（impact_hypotheses.py spo-section → assemble-spo を実行してください）")
-            elif not any(any(c.strip() for c in r) for r in rows) and not _spo_prose(sec).strip():
-                add("S6", "warning", f"§{num58} が空欄です（影響仮説のファイルが無い場合は"
-                                     f"「{impact_hypotheses.NO_HYPOTHESES_TEXT}」と書く。assemble-spo を実行してください）")
+            else:
+                has_rows = any(any(c.strip() for c in r) for r in rows)
+                prose = [ln for ln in _spo_prose(sec).split("\n") if ln]
+                has_script_text = any(ln.startswith((impact_hypotheses.NO_HYPOTHESES_TEXT,
+                                                     impact_hypotheses.SPO_SUMMARY_PREFIX)) for ln in prose)
+                if not has_rows and not prose:
+                    add("S6", "warning", f"§{num58} が空欄です（影響仮説のファイルが無い場合は"
+                                         f"「{impact_hypotheses.NO_HYPOTHESES_TEXT}」と書く。assemble-spo を実行してください）")
+                elif not has_rows and not has_script_text:
+                    add("S6", "warning", f"§{num58} に影響仮説の表の行・要約の行（「{impact_hypotheses.SPO_SUMMARY_PREFIX}…」）・"
+                                         f"「{impact_hypotheses.NO_HYPOTHESES_TEXT}」のいずれもありません"
+                                         "（impact_hypotheses.py spo-section → assemble-spo を実行してください）")
 
     result["issues"] = issues
     result["checks_skipped"] = skipped

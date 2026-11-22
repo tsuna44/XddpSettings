@@ -348,7 +348,7 @@ SPO のレビュアー（3.9）と下調べ（3.5）がこの節を読む。
 
 (a) **Step A-Prelim**
 - 冒頭の再利用する変数の一覧に `DESIGN_COCHANGE_MIN_FIELDS`・`DESIGN_COCHANGE_MAX_DEPTH` を足す（`## Load Config` の標準設定バンドルの値。①の設定を工程4a でも同じ値で使う）。
-- 下調べのエージェントの起動の前に Run via Bash: `"$PY" ~/.claude/skills/xddp-common/scripts/impact_hypotheses.py usecases --docs {DOCS} --latest-specs {XDDP_DIR}/latest-specs --out {CR_PATH}/04_specout/work/usecases.md`（repo によらないので1回。exit が 0 以外なら `USE_CASES_FILE` を空にする）。
+- 下調べのエージェントの起動の前に Run via Bash: `"$PY" ~/.claude/skills/xddp-common/scripts/impact_hypotheses.py usecases --docs {DOCS} --latest-specs {XDDP_DIR}/latest-specs --out {CR_PATH}/04_specout/work/usecases.md`（repo によらないので1回。exit が 0 以外なら `USE_CASES_FILE` を空にする）。（PLAN-20261122-impact-hypotheses-followup で repo ごとの `{CR_PATH}/04_specout/{repo}/work/usecases.md` に直した）
 - 下調べのエージェントの引数に `USE_CASES_FILE`・`KNOWLEDGE_DIR`・`HYPOTHESES_TEMPLATE` を足す（3.3）。
 - 前回の残骸の一覧に `SPO-{CR}-hypotheses.md`・`work/hypotheses/` を足す。
 - 手順4 の後に「5. 仮説の確認」を足す（`PRELIM_FAILED_REPOS` を除く setup 対象 repo。`{OUT}` = `{CR_PATH}/04_specout/{repo}`、`{HW}` = `{OUT}/work/hypotheses`、`PY` = `$(command -v python3 || command -v python)`）:

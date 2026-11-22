@@ -345,6 +345,59 @@ class CheckTest(_Base):
         self.assertEqual(code, 2)
 
 
+class ShortageContractTest(_Base):
+    """check.json の不足（書く側 run_check）→ 下調べのエージェント（読む側 impact-hypotheses.md）の組。"""
+
+    def _all_shortages(self):
+        self.write_ledger([])
+        self.write_knowledge([knowledge_row("CC-001", "`src/a/s.h::S`", cochange="`src/b/dump.c::dump_s`"),
+                              knowledge_row("CC-002", "`src/a/s.h::S::f`", cochange="`src/b/e.c::enc`")])
+        cand = self.root / "cochange-candidates.json"
+        cand.write_text(json.dumps({"candidates": [{"key": "src/b/conv.c::to_m", "treatment": "required"}]}),
+                        encoding="utf-8")
+        self.write_hyp(facts=[fact(), fact("F-002", "状態", "`src/c/st.c::Mode`", "型", "変更")],
+                       hyps=[hyp(verdict="未確認"),
+                             hyp("H-002", user="`src/b/`", verdict="関係あり"),
+                             hyp("H-003", user="`src/b/x.c::y`", origin="人が追加", verdict="関係なし",
+                                 evidence="y は S を使わない"),
+                             hyp("H-004", user="`src/b/dump.c`", origin="知見 CC-001"),
+                             hyp("H-005", user="`src/b/dump.c::dump_s`", origin="知見 CC-077")])
+        code, res, err = self.check("--cochange-candidates", str(cand))
+        self.assertEqual(code, 3, err)
+        return res["shortages"]
+
+    def test_writer_keys_match_fields(self):
+        sh = self._all_shortages()
+        self.assertEqual(set(mod.SHORTAGE_FIELDS), set(mod.SHORTAGE_KINDS))
+        for kind in mod.SHORTAGE_KINDS:
+            with self.subTest(kind=kind):
+                self.assertTrue(sh[kind], f"見本で {kind} が出ていない")
+                for item in sh[kind]:
+                    self.assertEqual(tuple(item), mod.SHORTAGE_FIELDS[kind])
+        reasons = {x["hypothesis_id"]: x["reason"] for x in sh["knowledge_mismatch"]}
+        self.assertEqual(reasons, {"H-004": mod.MISMATCH_REASON_USER_DIFFERS,
+                                   "H-005": mod.MISMATCH_REASON_NOT_IN_KNOWLEDGE})
+
+    def test_reader_keys_subset(self):
+        self.assertEqual(set(mod.SHORTAGE_READER_KEYS), set(mod.SHORTAGE_KINDS))
+        for kind, keys in mod.SHORTAGE_READER_KEYS.items():
+            with self.subTest(kind=kind):
+                self.assertLessEqual(set(keys), set(mod.SHORTAGE_FIELDS[kind]))
+
+    def test_reader_doc_mentions_kinds_keys_reasons(self):
+        text = (SPECOUT / "impact-hypotheses.md").read_text(encoding="utf-8")
+        start = text.index("## PRELIM_MODE: hypotheses の手順")
+        nxt = text.find("\n## ", start + 1)
+        sec = text[start:nxt if nxt >= 0 else len(text)]
+        for kind, keys in mod.SHORTAGE_READER_KEYS.items():
+            with self.subTest(kind=kind):
+                self.assertIn(f"`{kind}`", sec)
+                for k in keys:
+                    self.assertIn(f"`{k}`", sec)
+        self.assertIn(mod.MISMATCH_REASON_USER_DIFFERS, sec)
+        self.assertIn(mod.MISMATCH_REASON_NOT_IN_KNOWLEDGE, sec)
+
+
 # ---------------------------------------------------------------------------
 # H4: 提示の本文（--digest-out）
 # ---------------------------------------------------------------------------
@@ -505,14 +558,26 @@ class SpoSectionTest(_Base):
         d = self.root / "04_specout" / "repo-a"
         d.mkdir(parents=True)
         self.assertTrue(self._s6(d / "SPO-CR-1.md", tpl_lines))   # 組み立て前のひな形は空欄
-        for case in ("rows", "none"):
+        for case in ("rows", "none", "summary-only", "warning-first"):
             with self.subTest(case=case):
+                check = None
                 if case == "rows":
                     self.write_ledger([])
                     self.write_hyp(facts=[fact()], hyps=[hyp()])
-                else:
+                elif case == "none":
                     self.hyp.unlink(missing_ok=True)
-                path, lines = self._assembled_spo(self.section())
+                elif case == "summary-only":   # 表に載る仮説が無い（関係なしだけ）
+                    self.write_ledger([])
+                    self.write_hyp(facts=[fact()], hyps=[hyp(verdict="関係なし", evidence="b は S を使わない")])
+                else:                          # 「⚠️ 機械検査で残った不足」の行が先頭に来る
+                    self.write_ledger([])
+                    self.write_hyp(facts=[fact()], hyps=[hyp(verdict="関係なし", evidence="b は S を使わない")])
+                    check = self.root / "check.json"
+                    check.write_text(json.dumps({"shortage_counts": {"unverified": 1}}), encoding="utf-8")
+                text_sec = self.section(check)
+                if case == "warning-first":
+                    self.assertTrue(text_sec.startswith("⚠️"))
+                path, lines = self._assembled_spo(text_sec)
                 self.assertEqual(self._s6(path, lines), [])
                 text = "\n".join(lines)
                 start = text.index("### " + mod.SPO_SECTION_NUMBER)
