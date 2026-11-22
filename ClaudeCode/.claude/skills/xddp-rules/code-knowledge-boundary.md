@@ -50,15 +50,16 @@ SPO Section 5.6 / LL エントリを見て:
 
 ## 宛先ルーティング表
 
-> code-knowledge へ書き込む全経路（xddp-close Step C3.6・xddp-survey の knowledge 昇格・
+> code-knowledge へ書き込む全経路（xddp-close Step C3.6・xddp-close Step C3.7・xddp-survey の knowledge 昇格・
 > xddp-update-knowledge Step 3）はこの表を単一情報源とする。
 > 宛先パス・テンプレート・セクションをこの表以外の場所に定義してはならない。
 >
 > **経路ごとの拘束範囲:**
-> - **自動抽出経路**（xddp-close Step C3.6・xddp-survey の knowledge 昇格）:
+> - **自動抽出経路**（xddp-close Step C3.6・xddp-close Step C3.7・xddp-survey の knowledge 昇格）:
 >   全列に拘束される（**昇格条件列を含む**）。
 > - **手動登録経路**（xddp-update-knowledge）: **出力パス・テンプレート・セクション列のみ**に拘束される（出力パスの `{MODULE}` を決める「## 知見の置き場所（MODULE）」を含む）。
 >   昇格条件列は適用しない（人が登録対象を判断済みであるため、機械的な条件で拒否しない）。
+>   `cochange` 種別も `cochange_knowledge.py upsert --manual` で書く。
 
 **判断軸:** 宛先は次の2軸のいずれかに該当するかで決まる。
 
@@ -81,6 +82,7 @@ SPO Section 5.6 / LL エントリを見て:
 | 機能間フロー（シーケンス） | 複数モジュール／複数リポジトリにまたがるフローのみ | 2 | `{KNOW}/_flows/{DOMAIN}-{FLOW_NAME}-sequence.md` ／ `{XKNOW}/_flows/{DOMAIN}-{FLOW_NAME}-sequence.md` | `xddp-close/templates/code-knowledge-flows-sequence-template.md` | — |
 | データフロー図（DFD） | 複数モジュールにまたがる場合のみ | 2 | `{KNOW}/_flows/{DOMAIN}-{FLOW_NAME}-dfd.md` | `xddp-close/templates/code-knowledge-flows-dfd-template.md` | — |
 | 変数データフロー（callgraph） | モジュール横断で更新・参照される識別子のみ | 2 | `{KNOW}/_flows/{DOMAIN}-{VAR_NAME}-callgraph.md` | `xddp-update-knowledge/templates/callgraph-template.md` | — |
+| 一緒に直す箇所 | 関係として説明できるもの（自動抽出経路は xddp-close-cochange-agent が「登録する」としたもの） | 1・2 | `{KNOW}/_cochange/{MODULE}.md` | （テンプレートなし。`cochange_knowledge.py` が作る。形式は `change-facts.md`「## 一緒に直す箇所の知見」） | — |
 
 **per-repo / cross の使い分け:**
 単一リポジトリ内のモジュール間で共有される情報 → per-repo（`{KNOW}`）。
@@ -92,7 +94,7 @@ code-knowledge へは昇格しない。
 
 ## 知見の置き場所（MODULE）
 
-> 宛先ルーティング表の `{MODULE}` の決め方と読み方。書く側（xddp-close Step C3.6・xddp-survey の knowledge 昇格・
+> 宛先ルーティング表の `{MODULE}` の決め方と読み方。書く側（xddp-close Step C3.6・xddp-close Step C3.7・xddp-survey の knowledge 昇格・
 > xddp-update-knowledge）と読む側（工程4a の下調べ・AI_INDEX の作り直し〔`ai_index.py`〕・工程2 の参照先）はこの節に従う。
 
 ### 書く側: 置き場所は `knowledge_place.py place`、制約は `knowledge_place.py upsert` で書く
@@ -100,6 +102,7 @@ code-knowledge へは昇格しない。
 置き場所は `knowledge_place.py` で決める。手で当てない（正規化・実体の確認・知見1件の置き場所の決定はスクリプトが行う）。
 制約（`constraints.md` のエントリ）は `upsert` だけで書く。エージェント・スキルは `constraints.md` を直接 Edit・Write しない
 （採番・同じエントリかの照合・節と欄の書式はスクリプトが行う）。共有の知見（`_structures/`・`_constants/`・`_flows/`）は各経路が宛先ルーティング表に従って書く。
+一緒に直す箇所は `cochange_knowledge.py upsert` だけで書き、`{MODULE}` は `place_entries` で決める（変えるもののファイル・`fallback` は `_general`）。
 
 #### `place`（置き場所だけを決める）
 
@@ -176,6 +179,8 @@ PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-com
 | 〃 | TRS の NG | `constraint` | `{TRS のファイル名の拡張子を除いた部分}:{NG-NNN}` | `{CR_NUMBER} / {TRS のファイル名の拡張子を除いた部分} / {NG-NNN} / 発見日: {TODAY}` |
 | xddp-survey の knowledge 昇格（`--batch-survey {SURVEY_FILE}`） | §2.6 の項目 | 項目ごとに `constraint`（制約）か `assumption`（前提） | `2.6:{項目の順番}`（§2.6 の最上位の箇条書きの項目の順番。箇条書きが無ければ段落の順番。入れ子の箇条書きは親の項目に含める） | `SURVEY-{TODAY} / {SURVEY_FILE のファイル名}` |
 | xddp-update-knowledge（`--batch` なし） | 人の入力 | `constraint` | （書かない） | 人の入力のまま |
+
+一緒に直す箇所（xddp-close Step C3.7・xddp-update-knowledge の `cochange`）の同じ関係の判定と出典の書き方は `change-facts.md`「## 一緒に直す箇所の知見」に従う（この表の `section`・`key` は使わない）。
 
 **出典の書式（code-knowledge のすべての知識種別）:** CR の経路（xddp-close）は `{CR_NUMBER}`（CR フォルダ名のまま。`CR-` を足さない）に元の文書を添える
 （例: `{CR_NUMBER} / SPO §3`）。xddp-survey は `SURVEY-{TODAY} / {SURVEY_FILE のファイル名}`（`TODAY` は YYYY-MM-DD）。手での登録（xddp-update-knowledge）は人の入力のまま。

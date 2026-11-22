@@ -10,7 +10,7 @@
   {DOCS}/{repo}/specs/{module}/spec.md            latest-specs/{repo}/{module}/spec.md
   {DOCS}/system/specs/use-cases/{uc}/description.md   latest-specs/system/use-cases/{uc}/description.md
   {DOCS}/cross/specs/interfaces/{name}/spec.md    latest-specs/cross/interfaces/{name}/spec.md
-  {DOCS}/{area}/knowledge/code-knowledge/{_structures|_constants|_flows}/
+  {DOCS}/{area}/knowledge/code-knowledge/{_structures|_constants|_flows|_cochange}/
 
 工程11 の入力と記録の約束（`spec_version_delta.py`・`spec_changes.py`・`promote.py`・`collect_insights.py` が使う）:
   - モジュール仕様のディレクトリ名（`module_spec_dir_name`・`resolve_spec_dir`）と、同一性のキー `module-dir`
@@ -36,14 +36,17 @@ INTERFACE_DIR = "interfaces"
 INTERFACE_SPEC_FILE = "spec.md"
 INTERFACE_SCHEMA_FILE = "schema.md"
 
+# code-knowledge の一緒に直す箇所のディレクトリ名（`cochange_knowledge.py` が書き・読む）
+COCHANGE_DIR = "_cochange"
 # code-knowledge の共有の知見のディレクトリ名 → 種別名
 SHARED_KNOWLEDGE_DIRS = {
     "_structures": "共有構造体",
     "_constants": "共有定数",
     "_flows": "機能間フロー",
+    COCHANGE_DIR: "一緒に直す箇所",
 }
-# code-knowledge で制約（constraints.md）の置き場所にしないディレクトリ名（共有の知見と `_cochange`）
-NON_CONSTRAINT_KNOWLEDGE_DIRS = tuple(dict.fromkeys([*SHARED_KNOWLEDGE_DIRS, "_cochange"]))
+# code-knowledge で制約（constraints.md）の置き場所にしないディレクトリ名（共有の知見）
+NON_CONSTRAINT_KNOWLEDGE_DIRS = tuple(SHARED_KNOWLEDGE_DIRS)
 # code-knowledge の制約のファイル名（`{KNOW}/{MODULE}/constraints.md`）
 CONSTRAINTS_FILE = "constraints.md"
 

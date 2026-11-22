@@ -36,7 +36,8 @@ xddp-reviewer（AIレビュアー）へ渡す前段の機械検査。検出の�
   「影響種別」が §5.1 と一致する。counts に行が無い識別子の「直接呼び出し元数」`—`（未測定）は F2 を免除する。
   §5.1 に行が無く counts にも行が無い識別子の両列 `—`、および counts の値が 0 の識別子の `0` と `—` は F4 を免除する
   （counts のファイルがある場合のみ）。S1〜S5＝§4.1・§4.2（`graph LR`・プレースホルダー残存なし）・§5.5 の
-  「テスト可能性」・§5.6・§5.7 の存在と記入（該当なしの明記）。cross/ では F1〜F4 を、採用した波紋調査が無い repo
+  「テスト可能性」・§5.6・§5.7 の存在と記入（該当なしの明記）。S6＝§5.8（影響仮説）の存在と記入
+  （プレースホルダーの行が残っていない。「影響仮説は作っていない」の1行も可。warning）。cross/ では F1〜F4・S6 を、採用した波紋調査が無い repo
   （SPO と同じディレクトリの `ripple/runs.json` に `"adopted": true` の調査が無い。ファイルが無い・読めない場合を含む。
   §5.1 は下調べの台帳から作るため識別子を持たない）では F4 を
   対象外（`checks_skipped`）とし、
@@ -61,6 +62,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import docs_layout  # noqa: E402
+import impact_hypotheses  # noqa: E402
 
 BASE_FRONTMATTER_KEYS = ["version", "last-updated-cr", "last-verified-cr", "source", "has_insights"]
 
@@ -653,7 +655,7 @@ def _lint_ana(lines: list, doc_type: str) -> dict:
     return result
 
 
-# ── SPO 機械検査（F1〜F4: funcmap、S1〜S5: サマリーの必須セクション）──
+# ── SPO 機械検査（F1〜F4: funcmap、S1〜S6: サマリーの必須セクション）──
 SPO_PLACEHOLDER_RE = re.compile(r"\{[^{}]+\}")
 SPO_DFD_PLACEHOLDER = "{SIDE_EFFECTS_DFD_PLACEHOLDER}"
 SPO_COUNT_RE = re.compile(r"^(\d+)(\(確認済\))?$")
@@ -790,11 +792,11 @@ def _spo_has_adopted_run(spo_dir: Path) -> bool:
 
 
 def _lint_spo(lines: list, doc_type: str, path: Path) -> dict:
-    """SPO 機械検査（F1〜F4・S1〜S5）。`--doc-type SPO` 以外では applicable=False。
+    """SPO 機械検査（F1〜F4・S1〜S6）。`--doc-type SPO` 以外では applicable=False。
 
     F1〜F4 は同ディレクトリの funcmap（`SPO-{CR}-funcmap.md`）・`work/SPO-{CR}-funcmap-counts.md`・
     `{CR_PATH}/03_change-requirements/CRS-{CR}.md` を決定的に求めて突き合わせる。
-    cross/（パスに `/cross/` を含む）では F1〜F4 を `checks_skipped` に返し S1〜S5 のみ行う。
+    cross/（パスに `/cross/` を含む）では F1〜F4・S6 を `checks_skipped` に返し S1〜S5 のみ行う。
     採用した波紋調査が無い repo（同ディレクトリの `ripple/runs.json` に採用した調査が無い。ファイルが無い場合を含む）
     では F4 だけを `checks_skipped` に返す。
     """
@@ -919,7 +921,7 @@ def _lint_spo(lines: list, doc_type: str, path: Path) -> dict:
                         elif kind not in kinds:
                             add("F4", "error", f"影響種別「{kind}」が §5.1 の「{'／'.join(sorted(kinds))}」と一致しません（{name}）", cell(r, c_id))
 
-    # ── S1〜S5 ──
+    # ── S1〜S6 ──
     text_all = "\n".join(lines)
 
     def section_text(num):
@@ -967,6 +969,27 @@ def _lint_spo(lines: list, doc_type: str, path: Path) -> dict:
         _, rows = _spo_table(sec)
         if not any(_spo_row_filled(r) for r in rows) and marker not in _spo_prose(sec):
             add(check, "warning", f"§{num} が空欄です（該当なしの場合は「{marker}」と明記してください）")
+
+    num58 = impact_hypotheses.SPO_SECTION_NUMBER
+    if is_cross:
+        skipped.append({"check": "S6", "applicable": False, "reason": "cross/ は影響仮説を作らない"})
+    else:
+        sec = section_text(num58)
+        if sec is None:
+            add("S6", "warning", f"§{num58}（{impact_hypotheses.SPO_SECTION_TITLE}）がありません")
+        else:
+            body = [ln for ln in sec if ln.strip() and not ln.lstrip().startswith((">", "<!--"))]
+            _, rows = _spo_table(sec)
+            # プレースホルダーだけの行（表の行はセルがすべてプレースホルダー）。根拠の文中の `{` は対象にしない
+            def placeholder_only(text):
+                return bool(SPO_PLACEHOLDER_RE.search(text)) and not re.sub(r"[|\s]", "", SPO_PLACEHOLDER_RE.sub("", text))
+
+            if any(placeholder_only(ln) for ln in body):
+                add("S6", "warning", f"§{num58} にプレースホルダー（{{…}}）の行が残っています"
+                                     "（impact_hypotheses.py spo-section → assemble-spo を実行してください）")
+            elif not any(any(c.strip() for c in r) for r in rows) and not _spo_prose(sec).strip():
+                add("S6", "warning", f"§{num58} が空欄です（影響仮説のファイルが無い場合は"
+                                     f"「{impact_hypotheses.NO_HYPOTHESES_TEXT}」と書く。assemble-spo を実行してください）")
 
     result["issues"] = issues
     result["checks_skipped"] = skipped

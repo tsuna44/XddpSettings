@@ -6000,6 +6000,40 @@ class AssembleSummaryTest(_DocBase):
         spo = self._spo()
         return spo[spo.index(start):spo.index(end)]
 
+    def test_hypotheses_section_replaced_and_fingerprinted(self):
+        self._prepare()
+        base = self._run(self._assemble_argv())
+        self.assertNotIn("5.8", base["sections_written"])
+        sec = self.work / "hypotheses" / "spo-section.md"
+        sec.parent.mkdir(parents=True, exist_ok=True)
+        body = ("| 仮説ID | 変わる事実 | 使う側 | 由来 | 判定 | 資料 | 根拠 |\n|---|---|---|---|---|---|---|\n"
+                "| H-001 | F-001 `a.h::S::f`（データ・追加） | `b.c::g` | コード | 関係あり | なし | b.c:3 |\n\n"
+                "使う側の仮説 1 件。\n")
+        sec.write_text(body, encoding="utf-8")
+        extra = ("--hypotheses-section-file", str(sec))
+        r1 = self._run(self._assemble_argv(extra=extra))
+        self.assertIn("5.8", r1["sections_written"])
+        self.assertNotEqual(r1["inputs_fingerprint"], base["inputs_fingerprint"])
+        s58 = self._section("### 5.8", "## 6.")
+        self.assertIn("> 「資料」は", s58)
+        self.assertIn("| H-001 |", s58)
+        self.assertEqual(s58.count("| 仮説ID |"), 1)
+        # 再実行で同じ結果（注記を残し、本文だけを置き換える）
+        self._run(self._assemble_argv(extra=extra))
+        self.assertEqual(self._section("### 5.8", "## 6."), s58)
+        sec.write_text("影響仮説は作っていない（下調べの影響仮説のファイルが無い）\n", encoding="utf-8")
+        r2 = self._run(self._assemble_argv(extra=extra))
+        s58b = self._section("### 5.8", "## 6.")
+        self.assertNotIn("| H-001 |", s58b)
+        self.assertIn("影響仮説は作っていない", s58b)
+        self.assertNotEqual(r2["inputs_fingerprint"], r1["inputs_fingerprint"])
+
+    def test_hypotheses_section_file_rejected_with_layout_only(self):
+        self._prepare()
+        code, _o, err = self._run_exit([*self._layout_argv(), "--hypotheses-section-file", "x.md"])
+        self.assertEqual(code, 2)
+        self.assertIn("--hypotheses-section-file", err)
+
     def test_creates_spo_with_script_sections(self):
         self._prepare()
         r = self._run(self._assemble_argv())
@@ -6353,7 +6387,7 @@ class AssembleSummaryTest(_DocBase):
         h = hashlib.sha256()
         for name, value in (("ledger", self.ledger.read_bytes()), ("ripple_summary", self.summary_json.read_bytes()),
                             ("no_ripple", b"0"), ("crs", self.crs.read_bytes()), ("entry_points", b"a,b"),
-                            ("request_log", b"")):
+                            ("request_log", b""), ("hypotheses_section", b"")):
             h.update(name.encode("utf-8") + b"\n" + value + b"\n")
         self.assertEqual(r["inputs_fingerprint"], h.hexdigest())
 
@@ -6437,7 +6471,8 @@ class AssembleSummaryTest(_DocBase):
         h = hashlib.sha256()
         for name, value in (("ledger", self.ledger.read_bytes()), ("ripple_summary", self.summary_json.read_bytes()),
                             ("no_ripple", b"1"),
-                            ("crs", self.crs.read_bytes()), ("entry_points", b""), ("request_log", b"")):
+                            ("crs", self.crs.read_bytes()), ("entry_points", b""), ("request_log", b""),
+                            ("hypotheses_section", b"")):
             h.update(name.encode("utf-8") + b"\n" + value + b"\n")
         self.assertEqual(r["inputs_fingerprint"], h.hexdigest())
 

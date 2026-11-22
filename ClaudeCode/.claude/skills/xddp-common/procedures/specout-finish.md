@@ -104,11 +104,20 @@ Let `OUT` = `{CR_PATH}/04_specout/{repo}`、`WORK` = `{OUT}/work`、
       > SPO §5.0 の「シードの直接参照」列（⚠️）と `{OUT}/ripple-summary.md` を確認してください。`{RERUN_COMMAND}` を再実行すると、
       > 上限（`SPECOUT_MAX_AFFECTED_FILES`。この repo の累計）の残りの範囲で追加下調べをやり直します。
 
+4.9. **影響仮説の再検査と §5.8 の本文（スクリプト。手順4 を行ったかによらず行う）** — `HW` = `{WORK}/hypotheses`。
+   1. `{OUT}/SPO-{CR}-hypotheses.md` があり、`{HW}/check.json` が無いか影響仮説のファイルより古ければ（人が影響仮説のファイルを直した場合等）、Run via Bash:
+      `"$PY" ~/.claude/skills/xddp-common/scripts/impact_hypotheses.py check --hypotheses {OUT}/SPO-{CR}-hypotheses.md --ledger {WORK}/documented-files.md --know-dir {DOCS}/{repo}/knowledge/code-knowledge （{HW}/cochange-candidates.json がある場合のみ）--cochange-candidates {HW}/cochange-candidates.json --out {HW}/check.json --digest-out {HW}/digest.md`
+      （`--metrics` は付けない）。exit 0・3 は続ける（不足が残っても下調べのエージェントは起動しない。§5.8 の ⚠️ で示す）。
+      exit 1（影響仮説のファイルの書式の誤り）は stderr を示し、`{OUT}/SPO-{CR}-hypotheses.md` の該当行を人が直して `{RERUN_COMMAND}` を再実行するよう案内して `stopped`。
+   2. Run via Bash（影響仮説のファイルが無い repo でも実行する。その場合は「影響仮説は作っていない」の1行になる）:
+      `"$PY" ~/.claude/skills/xddp-common/scripts/impact_hypotheses.py spo-section --hypotheses {OUT}/SPO-{CR}-hypotheses.md --ledger {WORK}/documented-files.md （{HW}/check.json がある場合のみ）--check-json {HW}/check.json --out {HW}/spo-section.md`
+      exit 1 は手順4.9.1 の exit 1 と同じに扱う（`stopped`）。
+
 5. **組み立て（スクリプト）** — Run via Bash:
-   `"$PY" "$BFS" assemble-spo {TPL} {DOC_IN} --exclude '{EXCLUDE_PATTERNS}'`
+   `"$PY" "$BFS" assemble-spo {TPL} {DOC_IN} --exclude '{EXCLUDE_PATTERNS}' --hypotheses-section-file {WORK}/hypotheses/spo-section.md`
    配置は台帳のファイルだけで判定し（資料の無いモジュールの `modules/` は作らない）、統合パスなら追加下調べの資料を
    `SPO-{CR}.md` の §2.A… に差し込み、モジュール資料の「波紋調査の結果」、SPO とモジュール資料の版の確定、SPO のスクリプトが書く欄
-   （§1・§1.x〔採用した調査ごとの1行〕・§5.0・§5.1・§5.2・§5.5・§8・§9〔採用した各調査の検証スイープの未記録・未実施の転記を含む〕）を書く。
+   （§1・§1.x〔採用した調査ごとの1行〕・§5.0・§5.1・§5.2・§5.5・§5.8〔手順4.9.2 の本文〕・§8・§9〔採用した各調査の検証スイープの未記録・未実施の転記を含む〕）を書く。
    名指しで調べた除外パターンのファイル（台帳の工程 `依頼調査` の行のうち除外パターンに一致するもの）は、§5.5・影響の一覧
    （§1 の検出モジュール数・採用した調査が0件の §5.0・§5.1）から外し、§8 に注記する。
    stdout の `sections_written`・`inputs_changed`・`inputs_fingerprint`・`doc_entry_points`・`missing_drafts`・`pattern_override_files` を保持する。
@@ -126,7 +135,7 @@ Let `OUT` = `{CR_PATH}/04_specout/{repo}`、`WORK` = `{OUT}/work`、
    失敗しても止まらず、警告だけを出す。
 
 8. **成功の記録** — Run via Bash: `"$PY" "$BFS" finish-record --repo-dir {OUT} --status ok --today {TODAY}`。
-   `FINISH_STATUS` = `ok`。`REWRITTEN_SECTIONS` = 手順5 の `sections_written` と、document agent を起動した場合は LLM が書く欄
+   `FINISH_STATUS` = `ok`。`REWRITTEN_SECTIONS` = 手順5 の `sections_written`（スクリプトが書く節。§5.8 を含む）と、document agent を起動した場合は LLM が書く欄
    （§2〜§4・§5.3・§5.4・§5.6・§5.7・§7）。
 
 ### document agent の起動と lint
@@ -142,6 +151,7 @@ MODULE_DOC_FILES: {資料のあるモジュールの資料の一覧。統合パ�
 PATTERN_OVERRIDE_FILES: {pattern_override_files（組み立ての stdout）をカンマ区切り。空可}
 FUNCMAP_COUNTS_FILE: {FUNCMAP_COUNTS_FILE}
 DISCOVERY_LOGS: {DISCOVERY_LOGS（採用した調査が0件なら空）}
+HYPOTHESES_FILE: {{OUT}/SPO-{CR}-hypotheses.md があればそのパス、無ければ空}
 SUMMARY_TEMPLATE: ~/.claude/skills/xddp-04-specout/templates/04_specout-summary-template.md
 FUNCMAP_TEMPLATE: ~/.claude/skills/xddp-04-specout/templates/04_specout-funcmap-template.md
 SUMMARY_FILE: {OUT}/SPO-{CR}.md
@@ -180,10 +190,10 @@ agent を起動し、返答が `OK:` で、lint に F0 が無く止まらなか�
 `{RERUN_COMMAND}` の再実行で本プロシージャが先頭から走る（波紋調査の波ループは再実行しない）。`finish-needed` は、前回の SPO の仕上げが
 `ok` で終わっていなければ `needed: true` を返す。
 
-- 手順1（`doc-targets --auto-assign`）・手順2（`funcmap-counts`）・手順3（`ripple-summary`）・手順5（`assemble-spo`）・
+- 手順1（`doc-targets --auto-assign`）・手順2（`funcmap-counts`）・手順3（`ripple-summary`）・手順4.9（影響仮説の再検査と §5.8 の本文）・手順5（`assemble-spo`）・
   手順7（調査ごとの要約）はスクリプトで冪等であり、先頭から再実行してよい。人が `work/module-assignments.json` に書いた組は変わらない
   （自動の割り当ては採用した調査で作り直す）。モジュール資料・台帳・累積観察メモは変えず、スクリプトが書く欄（SPO の §1・§1.x・§5.0・
-  §5.1・§5.2・§8・§9 の自動転記の行と、モジュール資料の「波紋調査の結果」）だけを作り直す。SPO §5.5 は行を作り直し、累積観察メモに
+  §5.1・§5.2・§5.8・§8・§9 の自動転記の行と、モジュール資料の「波紋調査の結果」）だけを作り直す。SPO §5.5 は行を作り直し、累積観察メモに
   行の無いファイルは既存の値（`未確認` 以外）を残す。
 - 手順4（追加下調べ）の途中で止まった場合: 再実行すると、手順3 の `prelim_gap_files` に残ったファイルだけが再び対象になる
   （台帳に行のあるファイルと `work/prelim-gap-reviewed.md` に記録したファイルは対象外。下調べのエージェントは資料・観察メモを

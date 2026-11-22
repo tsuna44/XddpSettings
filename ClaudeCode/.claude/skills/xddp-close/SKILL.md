@@ -363,7 +363,7 @@ If `OVERLAP_FILES` is non-empty:
 
 ## Step C3.5, C3.6: Knowledge Capture
 
-Step C3.5・C3.6（knowledge agent が rulebook・code-knowledge に書く）は、Step C2〜C7 の `promote.py run`（`{DOCS}` への写し）より前に行う。
+Step C3.5・C3.6（knowledge agent が rulebook・code-knowledge に書く）と Step C3.7（一緒に直す箇所。下の「### Step C3.7: Co-change Knowledge」）は、Step C2〜C7 の `promote.py run`（`{DOCS}` への写し）より前に行う。
 
 Run via Bash:
 `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_progress.py close-state --cr-path {CR_PATH} --state "🔄 進行中" --detail "Step C: 昇格処理中"`
@@ -377,7 +377,13 @@ Run via Bash:
 
 成功したら stdout の JSON の `unparsed` を Let `LL_UNPARSED`、`dropped` を Let `LL_DROPPED`、`unrouted` を Let `LL_UNROUTED`、`count` を Let `LL_CR_COUNT` とする（Step D で使う）。
 
+下の「### Step C3.7: Co-change Knowledge」の冒頭（既定値・`DEVELOPMENT_MODE` の分岐・`CW`・`COCHANGE_REPOS`・`PROPOSALS`）と「#### C3.7-collect」を行う。
+
 Let `KNOWLEDGE_STARTED_AT` = output of `date +%s` (Bash), recorded immediately before the agent call.
+
+**次の2つの Agent tool を同じメッセージで起動する**（`COCHANGE_TARGET_REPOS` が空なら knowledge agent だけ）:
+1. 下の knowledge agent
+2. 「#### C3.7-agent」の xddp-close-cochange-agent
 
 **Agent tool** `subagent_type=xddp-close-knowledge-agent`:
 ```
@@ -396,7 +402,7 @@ TRS_PATTERN: {CR_PATH}/10_test-results/{repo}/TRS-{CR}-*.md
 OUTPUT_FILE: {CR_PATH}/pending-items/PENDING-KNOWLEDGE-{CR}.md
 ```
 
-Wait for completion. エージェントは `_domain名要確認一覧`（_flows/_constants/_structures 生成時の暫定ドメイン名）を
+Wait for completion of all agents launched above. knowledge agent は `_domain名要確認一覧`（_flows/_constants/_structures 生成時の暫定ドメイン名）を
 OUTPUT_FILE に書き込む（人の命名確認待ち。内部で対話しない）。
 オーケストレーターは Agent tool 完了後に `{CR_PATH}/pending-items/PENDING-KNOWLEDGE-{CR}.md` を Read し、
 内容を Let `KNOWLEDGE_RESULT` に保持し、Step D で人に提示する。
@@ -407,7 +413,95 @@ Let `KNOWLEDGE_FAILED` = true if any of the following holds, otherwise false（�
 - its mtime（Bash: `stat -f %m` on macOS / `stat -c %Y` on Linux）is earlier than `KNOWLEDGE_STARTED_AT`
 - its last non-empty line is not `## 完了`（エージェントの完了の印。途中まで書いて失敗した場合に無い）
 
+次に、下の「#### C3.7-agent の判定」と「#### C3.7-upsert」を行う。
+
 `KNOWLEDGE_FAILED` が true でも Step C2〜C7 は続ける（rulebook だけを写さない）。
+
+### Step C3.7: Co-change Knowledge
+
+一緒に直す箇所（`code-knowledge-boundary.md`「## 宛先ルーティング表」の「一緒に直す箇所」の行）を、この CR の出どころから昇格する。
+
+最初に既定値を置く（残りを行わない分岐でも、後の起動の判断・C3.7-upsert・Step D・E・F はこの値を読む）:
+Let `COCHANGE_TARGET_REPOS` = []、`COCHANGE_RECONFIRM_REPOS` = []、`COCHANGE_UPSERT` = {}、`COCHANGE_NOTES` = []、`COCHANGE_SKIPPED` = []、`COCHANGE_AGENT_FAILED` = false、
+`COCHANGE_RESULT` = 「行わなかった（{理由}）」（理由は残りを行わなかった分岐で書く。最後まで行えば「#### C3.7-upsert」の末尾で上書きする）。
+
+If `DEVELOPMENT_MODE` = `new`: Let `COCHANGE_RESULT` = 「対象外（新規開発）」とし、C3.7-collect・C3.7-agent・C3.7-upsert を行わない。
+
+以下の Run via Bash の `"$PY"` は、各コマンドの先頭に `PY=$(command -v python3 || command -v python) && ` を付けて実行する。
+Let `CW` = `{CR_PATH}/pending-items/cochange`. Let `COCHANGE_REPOS` = AFFECTED_REPOS から cross を除いたもの。
+`COCHANGE_REPOS` が空なら Let `COCHANGE_RESULT` = 「行わなかった（対象の repo が無い）」とし、C3.7 の残りを行わない。
+Let `PROPOSALS` = `{CR_PATH}/pending-items/COCHANGE-{CR}.md`。
+
+#### C3.7-collect
+
+`KNOWLEDGE_STARTED_AT` の記録と2つのエージェントの起動の前に行う。
+
+Run via Bash: `mkdir -p {CW} && "$PY" ~/.claude/skills/xddp-common/scripts/cochange_knowledge.py init-proposals --cr {CR} --out {PROPOSALS}`
+（前回の close の提案のファイルがあれば、表の頭だけのファイルで上書きする。終了コードが 0 以外なら `COCHANGE_NOTES` に stderr を足し、Let `COCHANGE_RESULT` = 「行わなかった（提案のファイルを作れない）」とし、C3.7 の残りを行わない）
+
+For each `{repo}` in `COCHANGE_REPOS`:
+1. Run via Bash: `"$PY" ~/.claude/skills/xddp-06-design/scripts/chd_regression.py elements --design-dir {CR_PATH}/06_design --specout-dir {CR_PATH}/04_specout --repos {REPOS_KEYS をカンマ区切り} --repo {repo} --cr {CR} --out {CW}/{repo}-elements.json`
+   終了コードが 0 以外（CHD §4 の書式の誤り・CHD が無い等）: `COCHANGE_NOTES` に「{repo}: CHD §4 を読めないため一緒に直す箇所を昇格しない: {stderr}」を足し、この repo の残りを行わない。
+2. `{CR_PATH}/06_design/{repo}/work/cochange/cochange-candidates.json` があれば Run via Bash:
+   `"$PY" ~/.claude/skills/xddp-06-design/scripts/chd_cochange.py check --candidates {CR_PATH}/06_design/{repo}/work/cochange/cochange-candidates.json --design-dir {CR_PATH}/06_design --repo {repo} --cr {CR} --status-out {CW}/{repo}-cochange-status.json`
+   終了コードが 0 でなければ `COCHANGE_NOTES` に「{repo}: 一緒に直す候補を照合できないため、出どころ (a) を使わない: {stderr}」を足し、3. に `--cochange-candidates`・`--cochange-status` を渡さない。
+3. Run via Bash（`--ledger`・`--hypotheses`・`--cochange-candidates`／`--cochange-status`・`--trs-dir` は、そのファイル・ディレクトリがあるものだけ付ける）:
+   `"$PY" ~/.claude/skills/xddp-common/scripts/cochange_knowledge.py collect --cr {CR} --repo {repo} --elements-file {CW}/{repo}-elements.json --ledger {CR_PATH}/04_specout/{repo}/work/documented-files.md --hypotheses {CR_PATH}/04_specout/{repo}/SPO-{CR}-hypotheses.md --cochange-candidates {CR_PATH}/06_design/{repo}/work/cochange/cochange-candidates.json --cochange-status {CW}/{repo}-cochange-status.json --trs-dir {CR_PATH}/10_test-results/{repo} --know-dir {DOCS}/{repo}/knowledge/code-knowledge --out-json {CW}/{repo}-sources.json --digest-out {CW}/{repo}-sources.md`
+   → stdout の JSON を `COLLECT[repo]` とする。終了コードが 0 以外なら `COCHANGE_NOTES` に「{repo}: 出どころを集められない: {stderr}」を足し、この repo の残りを行わない。
+   `COLLECT[repo].skipped_sources` の各項目を `COCHANGE_SKIPPED` に「{repo}: ({source}) {name}（{reason}）」で足す（失敗ではなく、行わなかった出どころ。`COCHANGE_NOTES` には入れない）。
+
+Let `COCHANGE_TARGET_REPOS` = `COLLECT` が成功し、`counts` の値の合計が1以上の repo。
+Let `COCHANGE_RECONFIRM_REPOS` = `COLLECT` が成功し、`counts` の値の合計が0で `reconfirm_count` が1以上の repo。
+
+#### C3.7-agent
+
+knowledge agent と同じメッセージで起動する。`COCHANGE_TARGET_REPOS` が空なら起動しない。
+
+**Agent tool** `subagent_type=xddp-close-cochange-agent`:
+```
+CR_NUMBER: {CR}
+CR_PATH: {CR_PATH}
+REPOS_MAP: {REPOS_MAP}
+SOURCES: {COCHANGE_TARGET_REPOS の各 repo について「{repo}: 要約 {CW}/{repo}-sources.md（全量 {CW}/{repo}-sources.json）」}
+OUTPUT_FILE: {PROPOSALS}
+TODAY: {TODAY}
+```
+
+#### C3.7-agent の判定
+
+両方のエージェントの完了の後に行う。
+Let `COCHANGE_AGENT_FAILED` = true if C3.7-agent を起動し、次のいずれかに当たる。otherwise false:
+- the Agent tool ended with an error
+- 返答の1行目が `OK:` で始まらない（`NG: {原因}` を含む）
+
+`COCHANGE_AGENT_FAILED` が true のとき: `COCHANGE_NOTES` に「提案を作れなかったため、{COCHANGE_TARGET_REPOS} の一緒に直す箇所を昇格しない（再確認も行わない）: {返答またはエラー}。/xddp-close {CR} の再実行で取り直す」を足し、
+`COCHANGE_TARGET_REPOS` を空にする（C3.7-upsert は `COCHANGE_RECONFIRM_REPOS` だけに行う）。
+
+#### C3.7-upsert
+
+C3.7-agent の判定の後、Step C2〜C7 の前に行う。
+Let `UPSERT_REPOS` = `COCHANGE_TARGET_REPOS` ∪ `COCHANGE_RECONFIRM_REPOS`。各 repo の upsert の引数 `UPSERT_ARGS[repo]` を
+`--proposals {PROPOSALS} --know-dir {DOCS}/{repo}/knowledge/code-knowledge --repo {repo} --cr {CR} --today {TODAY} --repo-root {REPOS_MAP[repo]} --workspace-root {WORKSPACE_ROOT} --sources-json {CW}/{repo}-sources.json` とする。
+
+1. 検査: For each `{repo}` in `UPSERT_REPOS`: Run via Bash: `"$PY" ~/.claude/skills/xddp-common/scripts/cochange_knowledge.py upsert {UPSERT_ARGS[repo]} --check-only`。
+   - exit 3: stdout の `missing_sources` を repo ごとに集める。
+   - exit 1: stderr と stdout の `missing_sources` を repo ごとに集める。
+   - exit 2（使い方の誤り）: `COCHANGE_NOTES` に「{repo}: {stderr}」を足し、その repo を `UPSERT_REPOS` から外す（エージェントの再度の呼び出しでは直せない）。
+2. 1. で exit 1・3 の repo が1つ以上あり、C3.7-agent を起動していた場合: C3.7-agent と同じ入力に
+   `MISSING_SOURCES: {repo ごとの missing_sources}`・`FORMAT_ERRORS: {repo ごとの stderr}`（どちらも、誤りのあった全 repo の分をまとめる）を足して、エージェントを**1回だけ**再度呼ぶ。
+   再度呼んだエージェントにも「#### C3.7-agent の判定」を当てる。`COCHANGE_AGENT_FAILED` が true になったら、4. の書き込みを `COCHANGE_RECONFIRM_REPOS` だけに行う（`UPSERT_REPOS` から `COCHANGE_TARGET_REPOS` だった repo を外す）。
+   そうでなければ 1. の検査をもう一度行う（もう一度誤りがあっても、エージェントは再度呼ばない）。
+3. 検査でまだ exit 1・3 の repo: `COCHANGE_NOTES` に「{repo}: 提案の誤りが残ったため書かない: {missing_sources}・{stderr}」を足し、その repo は書かない。
+4. 書き込み: 検査が exit 0 の各 repo に Run via Bash: `"$PY" ~/.claude/skills/xddp-common/scripts/cochange_knowledge.py upsert {UPSERT_ARGS[repo]}`。
+   exit 0 なら stdout の JSON を `COCHANGE_UPSERT[repo]` に保持する。exit が 0 以外なら `COCHANGE_NOTES` に「{repo}: {stderr}」を足す。
+
+Let `COCHANGE_RESULT` を次のとおりにする:
+- `COCHANGE_UPSERT` が空（4. で書いた repo が無い）で `COCHANGE_NOTES` が空でない: 「登録しなかった（理由は下の注記）」と `COCHANGE_NOTES` の各項目。
+- `COCHANGE_UPSERT` が空で `COCHANGE_NOTES` も空: 「登録する出どころ・再確認が無い」。
+- それ以外: `COCHANGE_UPSERT` の repo ごとに「{repo}: 登録 {added} 件（新規）・{updated} 件（既存の関係に出典を追加）・変更なし {unchanged} 件・再確認 {reconfirmed} 件・登録しない {not_registered} 件・書いたファイル {files}」と、
+  空でなければ `warnings`・`reconfirm_missing`（知見に無い CC-NNN）・`reconfirm_mismatch`（ID が別の関係になっている CC-NNN）、続けて `COCHANGE_NOTES` の各項目。
+
+最後に、`COCHANGE_SKIPPED` が空でなければ、`COCHANGE_RESULT` の末尾に「行わなかった出どころ: {COCHANGE_SKIPPED}」を添える（失敗とは分けて示す）。
 
 ## Step C2, C3, C4, C5, C6, C7: Promote All Artifacts → DOCS_DIR
 
@@ -504,6 +598,10 @@ Tell the user:
 > **ドメイン名要確認（_flows/_constants/_structures の暫定ドメイン名）:**
 > {KNOWLEDGE_RESULT の _domain名要確認一覧, or "なし"}
 >
+> **一緒に直す箇所（宛先ルーティング表「一緒に直す箇所」）：**
+> {COCHANGE_RESULT}
+> {提案に「登録しない」の行がある場合:} 登録しない理由は `{PROPOSALS}` を参照。登録する場合は、`COCHANGE_UPSERT` の `files` の知見のファイルに行を足すか、`/xddp-update-knowledge {repo} cochange` を実行してください
+>
 > **置き場所の確認が要る制約:**
 > {KNOWLEDGE_RESULT の「## 置き場所の確認が要る制約」, or "なし"}
 >
@@ -559,13 +657,14 @@ Append at the end:
 - **クローズ日：** {TODAY}
 - **改善バックログ（今の CR の IDEA）：** {INDEX_RESULT.cr_idea_count} 件（要確認: {k} 件）
 - **知見ログ（今の CR の LL）：** {INDEX_RESULT.cr_ll_count} 件（要確認: {k} 件）
+- **一緒に直す箇所：** {COCHANGE_UPSERT の repo ごとに「{repo}: 登録 新規 {added} 件・出典の追加 {updated} 件・再確認 {reconfirmed} 件」。COCHANGE_UPSERT が空なら COCHANGE_RESULT の1行目}
 - **AI_INDEX.md：** {AI_INDEX_RESULT が成功なら "作り直し済み"／失敗なら "⚠️ 作り直しに失敗（{stderr の1行目}）。`ai_index.py build` を再実行してください"}
 - **ステータス：** {if FAILED_TARGETS が空: "✅ 完了・クローズ済み"}{if FAILED_TARGETS が空でない: "⚠️ 完了・クローズ済み（{FAILED_TARGETS} の昇格が未完了。`{DOCS}` の該当する場所の問題を解消して `/xddp-close {CR}` を再実行することを推奨）"}
 ```
 
 ## Step F: Report in Japanese
 
-Report: IDEA/LL entries added per repo, main lesson titles, breaking-change alerts (if any).
+Report: IDEA/LL entries added per repo, main lesson titles, breaking-change alerts (if any), and `COCHANGE_RESULT`（一緒に直す箇所の昇格の結果）.
 
 If `AI_INDEX_RESULT` is 失敗: show stderr and the command to re-run（Step D2 と同じコマンド）.
 

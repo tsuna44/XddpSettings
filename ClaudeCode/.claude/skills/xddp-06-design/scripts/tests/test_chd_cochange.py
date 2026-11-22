@@ -127,6 +127,30 @@ class ChdCochangeTest(unittest.TestCase):
         self.assertEqual((out["mapped_count"], out["excluded_count"], out["unconfirmed_count"]), (1, 1, 0))
         self.assertEqual(sorted(c["key"] for c in out["conflicts"]), ["conv.c::dump", "conv.c::to_msg"])
 
+    def test_status_out_all_candidates_same_as_human_out(self):
+        cands = self._cands([("a.c::r1",), ("a.c::o1", "関数", "over-limit", 2), ("a.c::o2", "関数", "over-limit", 2),
+                             ("a.c::far", "関数", "name-only-far", 2), ("a.c::u1",)])
+        self._chd(self.b1, [("types.h", "S::e", "データ構造", "追加"), ("a.c", "r1", "関数", "振る舞い")],
+                  [("a.c::o1", "不要"), ("a.c::u1", "確認できず"), ("a.c::r1", "不要")])
+        status = self.root / "work" / "status.json"
+        human = self.root / "human.md"
+        code, out, err = self._check(cands, "--status-out", str(status), "--human-out", str(human))
+        self.assertEqual(code, 0, err)
+        got = json.loads(status.read_text(encoding="utf-8"))
+        self.assertEqual(got, {"a.c::r1": mod.STATUS_S4, "a.c::o1": mod.STATUS_UNNEEDED, "a.c::o2": mod.STATUS_OPEN,
+                               "a.c::far": mod.STATUS_OPEN, "a.c::u1": mod.STATUS_UNCONFIRMED})
+        text = human.read_text(encoding="utf-8")
+        for key, st in got.items():
+            row = next(ln for ln in text.splitlines() if f"`{key}`" in ln)
+            self.assertTrue(row.startswith(f"| {st} |"), row)
+        self.assertNotIn("_status", out)
+
+    def test_status_out_omitted_writes_nothing(self):
+        cands = self._cands([("a.c::r1",)])
+        code, _out, err = self._check(cands)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(sorted(p.name for p in self.root.iterdir()), ["04_specout", "06_design", "cands.json"])
+
     def test_over_limit_open_and_human_out(self):
         cands = self._cands([("a.c::r1",), ("a.c::o1", "関数", "over-limit", 2), ("a.c::o2", "関数", "over-limit", 2),
                              ("a.c::o3", "関数", "over-limit", 1)])

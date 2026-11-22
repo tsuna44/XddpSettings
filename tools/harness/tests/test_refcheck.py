@@ -361,6 +361,12 @@ class TestCheckH(unittest.TestCase):
                 vs = self._check("skills/demo/SKILL.md", line + "\n")
                 self.assertEqual([v["check"] for v in _errors(vs)], ["H"], vs)
 
+    def test_detects_cochange_path(self):
+        line = "`{KNOW}/_cochange/{MODULE}.md` に書く\n"
+        vs = self._check("skills/demo/SKILL.md", line)
+        self.assertEqual([v["check"] for v in _errors(vs)], ["H"], vs)
+        self.assertEqual(self._check("skills/xddp-rules/code-knowledge-boundary.md", line), [])
+
     def test_ignores_directory_names_boundary_and_templates(self):
         self.assertEqual(self._check("agents/demo.md", "`_structures/` と `_flows/` の直下\n"), [])
         line = "`{KNOW}/_flows/{DOMAIN}-{FLOW_NAME}-sequence.md`\n"

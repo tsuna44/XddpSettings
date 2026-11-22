@@ -26,12 +26,14 @@ MAX_WAVE_DEPTH, SPECOUT_MAX_AFFECTED_FILES, SPECOUT_MAX_FILES_PER_MODULE, SPECOU
 SPECOUT_SEQUENCE_LEVELS, SPECOUT_BACKEND, SPECOUT_BACKEND_OVERRIDES, SPECOUT_HIT_FILTER,
 SPECOUT_CROSS_PROPAGATE, SPECOUT_CLASSIFY_CHUNK_SIZE, SPECOUT_CLASSIFY_PARALLEL, SPECOUT_SEED_GATE,
 SPECOUT_WAVE_HIT_BUDGET, SPECOUT_LLM_HIT_BUDGET, SPECOUT_SLICE, SPECOUT_SLICE_IGNORE_CALLS, SPECOUT_SLICE_H_AS,
-SPECOUT_SLICE_PYTHON_BIN, SPECOUT_CALLSLOT_MAX_PER_FIELD, SPECOUT_CALLSLOT_MAX_WAVE_DEPTH, CR_PROFILE.
+SPECOUT_SLICE_PYTHON_BIN, SPECOUT_CALLSLOT_MAX_PER_FIELD, SPECOUT_CALLSLOT_MAX_WAVE_DEPTH, DESIGN_COCHANGE_MIN_FIELDS,
+DESIGN_COCHANGE_MAX_DEPTH, CR_PROFILE.
 `SPECOUT_HIT_FILTER` は未指定時 `conservative`。`SPECOUT_CLASSIFY_CHUNK_SIZE` は未指定時 `40`、
 `SPECOUT_CLASSIFY_PARALLEL` は未指定時 `4`。`SPECOUT_SEED_GATE` は未指定時 `true`。`MAX_WAVE_DEPTH` は未指定時 `6`、
 `SPECOUT_WAVE_HIT_BUDGET` は未指定時 `10000`、`SPECOUT_LLM_HIT_BUDGET` は未指定時 `160`、`SPECOUT_SLICE` は未指定時 `auto`、
 `SPECOUT_SLICE_IGNORE_CALLS` は未指定時 空、`SPECOUT_SLICE_H_AS` は未指定時 `auto`、`SPECOUT_SLICE_PYTHON_BIN` は未指定時 空、
 `SPECOUT_CALLSLOT_MAX_PER_FIELD` は未指定時 `30`、`SPECOUT_CALLSLOT_MAX_WAVE_DEPTH` は未指定時 `2`、
+`DESIGN_COCHANGE_MIN_FIELDS` は未指定時 `3`、`DESIGN_COCHANGE_MAX_DEPTH` は未指定時 `4`（Step A-Prelim 5. の仮説の確認で使う）、
 `SPECOUT_MAX_AFFECTED_FILES` は未指定時 `20`（変更の中心として扱うファイル数の目安。Step A-Document の CR 分割の警告と、
 追加下調べの上限〔repo ごとの累計〕に使う）。)
 Let `CR_PATH` = `{WORKSPACE_ROOT}/{XDDP_DIR}/{CR}`.
@@ -127,8 +129,8 @@ Else:
 Read `~/.claude/skills/xddp-common/procedures/ripple-engine-setup.md`, apply "## Ripple Engine Setup" with:
   SPECOUT_SLICE: {SPECOUT_SLICE}, SPECOUT_SLICE_PYTHON_BIN: {SPECOUT_SLICE_PYTHON_BIN}
 → let `SLICE_PY`, `PROBE_ENGINE`, `EFFECTIVE_SLICE_ENGINE`, `USE_PROBE_WARNING`.
-`EFFECTIVE_SLICE_ENGINE` は、Step A-Seed（初回の調査を新しく作る repo）の `seed-preview` と `init`、Step A-cross-propagate が作る調査の
-`init`（"## Ripple Run"）に渡す。既に状態ファイルがある調査の判定エンジンは state の `slice_engine` を正とする（"## Ripple Engine Check"）。
+`EFFECTIVE_SLICE_ENGINE` は、Step A-Prelim 5.b の `specout_fieldtrace.py candidates --stage specout`、Step A-Seed（初回の調査を新しく作る repo）の
+`seed-preview` と `init`、Step A-cross-propagate が作る調査の `init`（"## Ripple Run"）に渡す。既に状態ファイルがある調査の判定エンジンは state の `slice_engine` を正とする（"## Ripple Engine Check"）。
 
 `specout_bfs.py init`（Step A-Seed で SKILL が実行する）では `EFFECTIVE_MAX_WAVE_DEPTH` / `EFFECTIVE_HIT_FILTER` /
 `EFFECTIVE_SLICE_ENGINE` / `SPECOUT_WAVE_HIT_BUDGET` / `SPECOUT_LLM_HIT_BUDGET` / `SPECOUT_SLICE_H_AS` /
@@ -235,10 +237,14 @@ For each setup 対象 repo:
     `{CR_PATH}/04_specout/{repo}/` 配下の `SPO-{CR}.md`、`modules/`、`work/prelim-index.md`、`work/observation-memo.md`、
     `work/documented-files.md`、`work/module-assignments.json`、`work/seed-candidates.md`、`work/seed-unsupported.json`、
     `work/prelim-gap-reviewed.md`、`work/module-drafts/`、`work/assemble-inputs.json`、`work/doc-entry-points.json`、
-    `work/specout-finish.json`、`work/callslot-candidates.md`、`work/callslot-candidates.json`、`work/callslot-seeds.json`
+    `work/specout-finish.json`、`work/callslot-candidates.md`、`work/callslot-candidates.json`、`work/callslot-seeds.json`、
+    `SPO-{CR}-hypotheses.md`、`work/hypotheses/`
     （前回の追加下調べの「関係なし」の判断・途中で止まった下書き・前回の入力の指紋とエントリポイントの累積・同じ呼び出し口の
-    関数の選択を、新しい下調べに持ち越さないため）
+    関数の選択・影響仮説を、新しい下調べに持ち越さないため）
 
+0. Run via Bash（repo によらないので1回。下調べと手順5 の仮説の確認が使う）:
+   `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/impact_hypotheses.py usecases --docs {DOCS} --latest-specs {XDDP_DIR}/latest-specs --out {CR_PATH}/04_specout/work/usecases.md`
+   exit 0 なら `USE_CASES_FILE` = `{CR_PATH}/04_specout/work/usecases.md`、それ以外は `USE_CASES_FILE` を空にし、stderr を表示して続ける。
 1. 起動対象の全 repo について Run via Bash:
    `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_metrics.py phase-start --cr-path {CR_PATH} --step 4a-prelim-{repo}`
    （計測の step 名は repo ごとに分ける。並列起動で開始マーカーが衝突しないようにするため。失敗しても続行し、stderr を表示する）
@@ -268,6 +274,9 @@ SPECOUT_MAX_FILES_PER_MODULE: {SPECOUT_MAX_FILES_PER_MODULE}
 SPECOUT_DIAGRAM_LEVEL: {EFFECTIVE_DIAGRAM_LEVEL}
 SPECOUT_SEQUENCE_LEVELS: {EFFECTIVE_SEQUENCE_LEVELS}
 SPO_DETAIL_LEVEL: {EFFECTIVE_SPO_DETAIL_LEVEL}
+USE_CASES_FILE: {USE_CASES_FILE}
+KNOWLEDGE_DIR: {DOCS}/{repo}/knowledge/code-knowledge
+HYPOTHESES_TEMPLATE: ~/.claude/skills/xddp-04-specout/templates/04_specout-hypotheses-template.md
 ```
 
 3. 各 repo のエージェントが戻ったら Run via Bash（失敗しても続行し、stderr を表示する）:
@@ -277,6 +286,44 @@ SPO_DETAIL_LEVEL: {EFFECTIVE_SPO_DETAIL_LEVEL}
    - 無ければ（下調べの失敗）、上記の残骸のうち存在するものを削除し、当該 repo を `PRELIM_FAILED_REPOS` に加えて
      setup 対象から外す（discovery-setup・Step A-Seed・波ループの対象にしない。下調べは母体調査の本体であり、下調べの無い repo は
      SPO の資料を持てないため）。エージェントの返答を保持する（「**波ループ終了後**」で提示する）。他の repo は続ける。
+5. **仮説の確認:** `PRELIM_FAILED_REPOS` を除く setup 対象 repo（再利用と判定した repo を含む）のうち、`{HW}/check.json` が無い、
+   または `{OUT}/work/prelim-index.md`・`{OUT}/SPO-{CR}-hypotheses.md` のどちらかより古い repo について行う
+   （`{OUT}` = `{CR_PATH}/04_specout/{repo}`、`{HW}` = `{OUT}/work/hypotheses`、`PY` = `$(command -v python3 || command -v python)`。
+   `HYP_NOTES[repo]` は空で始め、Step A-Seed の提示に使う）。
+   `{OUT}/SPO-{CR}-hypotheses.md` が無ければ、`HYP_NOTES[repo]` に「影響仮説のファイルが無い。下調べからやり直すには `{OUT}/work/prelim-index.md` を消して `/xddp-04-specout {CR}` を再実行する」を足し、a〜d を行わない。
+   a. Run via Bash: `"$PY" ~/.claude/skills/xddp-common/scripts/impact_hypotheses.py elements --hypotheses {OUT}/SPO-{CR}-hypotheses.md --repo {repo} --cr {CR} --out {HW}/elements.json`
+      exit 1（書式の誤り）なら `HYP_NOTES[repo]` に stderr を足し、b・c を行わない（人が Step A-Seed で直す）。
+   b. a の stdout の `element_count` > 0 なら Run via Bash:
+      `"{SLICE_PY}" ~/.claude/skills/xddp-04-specout/scripts/specout_fieldtrace.py candidates --stage specout --elements-file {HW}/elements.json --repo {repo} --repo-path {REPOS_MAP[repo]} --cr {CR} --engine {EFFECTIVE_SLICE_ENGINE} --slice-h-as {SPECOUT_SLICE_H_AS} --exclude '{EXCLUDE_PATTERNS}' --include-ext '{INCLUDE_EXTENSIONS}' --min-fields {DESIGN_COCHANGE_MIN_FIELDS} --max-depth {DESIGN_COCHANGE_MAX_DEPTH} --out-dir {HW} --human-out {HW}/cochange-candidates.md`
+      exit 0 なら `{HW}/cochange-candidates.json` を c の `--cochange-candidates` に渡す（確認対象の候補があれば要約 `{HW}/cochange-digest-SPO-{CR}.md` もできる）。
+      exit 1・5 は `HYP_NOTES[repo]` に stderr を足し、c で `--cochange-candidates` を渡さない。`element_count` = 0 なら b を行わず、c で `--cochange-candidates` を渡さない。
+   c. Let `CHECK_CMD` = `"$PY" ~/.claude/skills/xddp-common/scripts/impact_hypotheses.py check --hypotheses {OUT}/SPO-{CR}-hypotheses.md --ledger {OUT}/work/documented-files.md --know-dir {DOCS}/{repo}/knowledge/code-knowledge （b が exit 0 の場合のみ）--cochange-candidates {HW}/cochange-candidates.json --out {HW}/check.json --digest-out {HW}/digest.md`。
+      Run via Bash: `CHECK_CMD`。
+      - exit 3（不足あり）: Agent `xddp-specout-prelim-agent` を1回起動する（下の入力）。返答が `OK:` で始まらなければ `HYP_NOTES[repo]` に返答を足す。
+        続けて Run via Bash: `CHECK_CMD --metrics {CR_PATH}/metrics.jsonl --repo {repo} --cr {CR} --today {TODAY}`。
+      - exit 0（不足なし）: Run via Bash: `CHECK_CMD --metrics {CR_PATH}/metrics.jsonl --repo {repo} --cr {CR} --today {TODAY}`
+        （metrics の行を repo ごとに1行にするため最後の check にだけ `--metrics` を付ける。同じ CR・repo の行は `check` が置き換える）。
+      - exit 1（書式の誤り）: `HYP_NOTES[repo]` に stderr を足す（人が Step A-Seed で直す）。`--metrics` の実行が exit 1 の場合も同じ。
+      - その他の exit 非0: stderr を表示して停止する。
+
+      Use the **Agent tool** with `subagent_type=xddp-specout-prelim-agent` and pass:
+      ```
+      CR_NUMBER: {CR}
+      REPO_NAME: {repo}
+      REPO_PATH: {REPOS_MAP[repo]}
+      CRS_FILE: {CR_PATH}/03_change-requirements/CRS-{CR}.md
+      OUTPUT_DIR: {OUT}/
+      TODAY: {TODAY}
+      EXCLUDE_PATTERNS: {EXCLUDE_PATTERNS}
+      INCLUDE_EXTENSIONS: {INCLUDE_EXTENSIONS}
+      USE_CASES_FILE: {USE_CASES_FILE}
+      KNOWLEDGE_DIR: {DOCS}/{repo}/knowledge/code-knowledge
+      HYPOTHESES_TEMPLATE: ~/.claude/skills/xddp-04-specout/templates/04_specout-hypotheses-template.md
+      PRELIM_MODE: hypotheses
+      HYPOTHESIS_TARGETS_FILE: {HW}/check.json
+      COCHANGE_DIGEST: {{HW}/cochange-digest-SPO-{CR}.md があればそのパス、無ければ空}
+      ```
+   d. 最後の check が exit 3 なら、`HYP_NOTES[repo]` に「機械検査で残った不足があります（`{HW}/digest.md` の「残った不足」）」を足す。
 
 **Setup: discovery-setup（シード候補表の作成・初回のみ）**
 
@@ -369,7 +416,13 @@ For each setup 対象 repo（discovery-setup を起動しなかった repo を�
    `adopted_count` = 0 または `all_adopted_noisy_or_over_budget` = true。
    `NO_RIPPLE_REPOS`（波紋調査を行わないと人が指示した repo）は空で始める。
 
-全 setup 対象 repo 分をまとめて提示する（repo ごとに。候補表を Read して転記する）:
+全 setup 対象 repo 分をまとめて提示する（repo ごとに。候補表を Read して転記する）。repo ごとに、候補表の前に影響仮説を示す
+（本文は `{CR_PATH}/04_specout/{repo}/work/hypotheses/digest.md`〔Step A-Prelim 5.c の `check --digest-out`〕をそのまま転記し、件数・行を自分で数えたり選んだりしない）:
+> 🧭 **{repo} の影響仮説**（`{CR_PATH}/04_specout/{repo}/SPO-{CR}-hypotheses.md`）
+> {`digest.md` があればその内容の転記}
+> {`digest.md` に関係ありで資料の無い使う側があれば: 資料にする場合は、工程4a の後に `/xddp-investigate {CR} document --repo {repo} {パス…}`}
+> {`HYP_NOTES[repo]` が空でなければ: ⚠️ {各要素}}
+
 > 📋 **{repo} の波紋調査シード候補**（波紋調査: {`NO_RIPPLE_REPOS` に入っていれば「行わない（人の指示）」、それ以外は「行う（既定）」}）
 > 下調べ資料: `{CR_PATH}/04_specout/{repo}/SPO-{CR}.md`{`modules/` があれば「・`{CR_PATH}/04_specout/{repo}/modules/`」}（{prelim_module_count} モジュール・{prelim_file_count} ファイル）
 > {候補表の「## 候補」の転記（表の直前の注記行を含む）}
@@ -413,6 +466,8 @@ For each setup 対象 repo（discovery-setup を起動しなかった repo を�
 > 「`{repo}`: `X` を除外（理由）、`Y` を追加」の形で指示してください。
 > 波紋調査（シードからの機械的な調査）は既定で行います。行わない repo は「`{repo}`: 波紋調査なし」と指示してください
 > （その repo は下調べ資料で工程4a を完了します。影響範囲は下調べで読んだ範囲に限られます）。
+> 影響仮説の判定を直す場合は「`{repo}`: 仮説 `H-n` は関係あり（理由）」／「`{repo}`: 仮説 `H-n` は関係なし（理由）」、
+> 仮説を足す場合は「`{repo}`: 仮説を追加: `{使う側}` — {内容}（`F-n`）」と指示してください。
 > - **確定** → 「行う」の repo は採用した候補で波紋調査を開始し、「行わない」の repo は下調べ資料で SPO を仕上げます
 > - **編集した／指示した** → ヒット数を再試算して再提示します
 > - **中断する** → 波紋調査を始めずに中断します（`/xddp-04-specout {CR}` で、この確認から再開します）
@@ -430,6 +485,13 @@ For each setup 対象 repo（discovery-setup を起動しなかった repo を�
   （「行わない」＝`none`、「おすすめで行う」＝`recommended`、「`X`, `Y` で行う」＝
   `selected --symbols 'X,Y'`〔候補の表記のまま。`[FILE:…]` を含む〕）。exit 1（候補に無い名前・おすすめが0件）は stderr を示して
   聞き直す。手順1 へ戻る。
+  影響仮説の指示（`{CR_PATH}/04_specout/{repo}/SPO-{CR}-hypotheses.md` がある repo だけ受け付ける。無ければその旨を伝えて聞き直す）:
+  - 「仮説 `H-n` は関係あり／関係なし（理由）」: SKILL が影響仮説のファイルの `H-n` の行の「判定」をその値に、「根拠」を `人の判断: {理由}（{TODAY}）` に Edit する。
+  - 「仮説を追加: `{使う側}` — {内容}（`F-n`）」: SKILL が「## 使う側の仮説」の表の末尾に1行足す（仮説ID は既存の最大＋1、事実ID `F-n`、
+    使う側 `` `{使う側}` ``、仮説 {内容}、由来 `人が追加`、判定 `未確認`、根拠 空）。`F-n` が「## 変わる事実」に無ければ聞き直す。
+  どちらの後も、その repo で Step A-Prelim 5.c・5.d を行う（exit 3 なら下調べのエージェントを `PRELIM_MODE: hypotheses` で1回起動して、人が足した仮説を確かめさせる。
+  ただし `CHECK_CMD` には `--metrics` を付けない。5.a・5.b はやり直さず、`--cochange-candidates` は 5.b が exit 0 だった場合だけ渡す。
+  `HYP_NOTES[repo]` の 5.c・5.d で足した行は、やり直しの結果で置き換える）。手順1 へ戻る（再提示）。
 - 「編集した」と答えた場合: 手順1 へ戻る。
 - 「確定」の場合: 手順1 を全 setup 対象 repo について再実行し、最新の候補表で判定する。
   採用が0件の repo（`NO_RIPPLE_REPOS` に入っていない repo に限る）が残っている場合は確定させず、その repo の候補の追加か
@@ -513,7 +575,7 @@ discovery-setup・document フェーズは `init` を実行しないため、こ
 （`SPECOUT_HIT_FILTER` は Discovery BFS の保守的ヒット事前フィルタ（既定 `conservative`／`off`）。
 `SPECOUT_BACKEND` と同様、Step A-Seed の `seed-preview`・`init` にのみ渡す。）
 
-（`SPECOUT_SLICE_H_AS` は `.h` の解析言語（既定 `auto`）。`SPECOUT_BACKEND` と同様、Step A-Seed の `seed-preview`・`init` にのみ渡す。
+（`SPECOUT_SLICE_H_AS` は `.h` の解析言語（既定 `auto`）。Step A-Seed の `seed-preview`・`init` と、Step A-Prelim 5.b の `specout_fieldtrace.py candidates` に渡す。
 `seed-preview` は `name[CLASS:X]` の候補を検索する C++ のファイルの範囲を決めるのに使う。）
 
 （`--module-catalog` を渡すと、Wave 0 の `commit-wave` 時にモジュール優先度の算出と以後の波での frontier の振り分けを
@@ -852,6 +914,7 @@ While `issues_remain` and `round ≤ max_rounds`:
      {CR_PATH}/01_requirements/ (all .md),
      {CR_PATH}/03_change-requirements/CRS-{CR}.md,
      （repo が "cross" 以外の場合のみ追加）{DIRECT_MODULE_DOCS},
+     （repo が "cross" 以外で、存在する場合のみ追加）{CR_PATH}/04_specout/{repo}/SPO-{CR}-hypotheses.md,
      （repo が "cross" の場合のみ追加）{CR_PATH}/04_specout/{repo}/modules/ (all .md, including subdirectories)
    ],
    REVIEW_ROUND: {round}, OUTPUT_FILE: {CR_PATH}/04_specout/{repo}/review/04_specout-review.md,
@@ -895,6 +958,7 @@ in this skill's scope; the expanded result is a plain multi-line string, not a t
 {for each repo in AFFECTED_REPOS:}
 - {repo}: `{CR_PATH}/04_specout/{repo}/SPO-{CR}.md`{`work/no-ripple.json` がある repo は「（初回の波紋調査なし・人の判断）」}{採用した調査があれば「（採用した調査 {件数} 件: {名前…}）」}
   {`modules/` がある場合のみ}- モジュール: `{CR_PATH}/04_specout/{repo}/modules/`
+  {`SPO-{CR}-hypotheses.md` がある場合のみ}- 影響仮説（全量。人が判定を直してよい。直したら SPO の仕上げで再検査され §5.8 に反映される）: `{CR_PATH}/04_specout/{repo}/SPO-{CR}-hypotheses.md`
   {採用した調査がある repo のみ}- 波紋調査の結果（採用した調査の合算の全量）: `{CR_PATH}/04_specout/{repo}/ripple-summary.md`
   {採用した調査ごとに、`ripple-graph.md` と `ripple-tree.md` の両方がある場合のみ}- 伝播の経路（{名前}）: `{CR_PATH}/04_specout/{repo}/ripple/{名前}/ripple-graph.md`（モジュール単位）・`{CR_PATH}/04_specout/{repo}/ripple/{名前}/ripple-tree.md`（関数単位）
   {採用した調査ごとに}- Discovery ログ（{名前}）: `{CR_PATH}/04_specout/{repo}/ripple/{名前}/discovery-log.md`
@@ -903,7 +967,7 @@ in this skill's scope; the expanded result is a plain multi-line string, not a t
 - cross: `{CR_PATH}/04_specout/cross/SPO-{CR}-cross.md`
   - AIレビュー: `{CR_PATH}/04_specout/cross/review/04_specout-cross-review.md`
 
-モジュール資料への修正は再実行でも残ります。再実行で調査結果・CRS・エントリポイントが変わると、SPO の §2〜§4・§5.3・§5.4・§5.6・§5.7・§7 は書き直されます。
+モジュール資料への修正は再実行でも残ります。再実行で調査結果・CRS・エントリポイント・影響仮説が変わると、SPO の §2〜§4・§5.3・§5.4・§5.6・§5.7・§7 は書き直されます（§5.8 は毎回スクリプトが書き直します）。
 工程4a の完了後にシンボルを足して調べる・調査を採用する・取り消す場合は `/xddp-investigate {CR}` を使います。
 ```
 
@@ -1028,8 +1092,9 @@ Else:
 Report: repos investigated, waves executed per repo, affected file count per repo, cross/ synthesis result, review rounds.
 加えて repo ごとに次を報告する（値は `specout_bfs.py run-list --repo-dir {CR_PATH}/04_specout/{repo}` の出力・採用した各調査の
 `ripple/{名前}/discovery-log.md`・`ripple/{名前}/work/metrics.jsonl`・`ripple/{名前}/work/verify-sweep.json`・`work/ripple-summary.json`・
-`work/documented-files.md`・`work/prelim-gap-reviewed.md`・`{CR_PATH}/metrics.jsonl` の `specout_doc_summary` の最新の行から転記する。
+`work/documented-files.md`・`work/prelim-gap-reviewed.md`・`work/hypotheses/digest.md`・`{CR_PATH}/metrics.jsonl` の `specout_doc_summary` の最新の行から転記する。
 自分で数え直さない）:
+- 影響仮説（cross 以外）: `{CR_PATH}/04_specout/{repo}/work/hypotheses/digest.md` の1行目（件数の行）と「残った不足:」の行をそのまま転記する（無ければ「影響仮説のファイルが無い」）。
 - 波紋調査: 調査ごとに名前・由来・状態・採用の有無（`run-list`）。初回の調査を作らなかった repo は「未実施（人の判断。`work/no-ripple.json`）」。
   以下の判定エンジン〜再訪の項目は採用した調査ごとに出す（採用した調査が無い repo は出さない）。
 - 同じ呼び出し口の関数（`work/callslot-seeds.json` がある repo だけ。1行）: 選択（`choice` が `none`＝行わない／`recommended`＝おすすめ／

@@ -1051,6 +1051,15 @@ graph LR
 
 対象外（code-knowledge 未整備）
 
+### 5.8 影響仮説
+<!-- 書き手: スクリプト -->
+
+> 全量は `SPO-{CR番号}-hypotheses.md`。
+
+影響仮説は作っていない（下調べの影響仮説のファイルが無い）
+
+---
+
 ## 6. 機能ソースコード対応表
 """
 
@@ -1285,8 +1294,28 @@ class SpoLintTestCase(unittest.TestCase):
         spo = self._setup(repo="cross", funcmap=None)
         r = self._run(spo)["spo"]
         self.assertEqual(r["issues"], [])
-        self.assertEqual([c["check"] for c in r["checks_skipped"]], ["F1", "F2", "F3", "F4"])
+        self.assertEqual([c["check"] for c in r["checks_skipped"]], ["F1", "F2", "F3", "F4", "S6"])
         self.assertTrue(all(c["applicable"] is False for c in r["checks_skipped"]))
+        # cross は §5.8 が無くても S6 を出さない
+        spo = self._setup(repo="cross", funcmap=None, summary=SPO_SUMMARY_OK.replace("### 5.8", "### 5.98"))
+        self.assertEqual(self._run(spo)["spo"]["issues"], [])
+
+    def _s58(self, body):
+        start = SPO_SUMMARY_OK.index("> 全量は")
+        end = SPO_SUMMARY_OK.index("---\n\n## 6.")
+        head = SPO_SUMMARY_OK[:start] + "> 全量は `SPO-{CR番号}-hypotheses.md`。\n\n"
+        return head + body + "\n" + SPO_SUMMARY_OK[end:]
+
+    def test_s6_section_missing_empty_placeholder(self):
+        self.assertIn(("S6", "warning"),
+                      self._checks(self._setup(summary=SPO_SUMMARY_OK.replace("### 5.8", "### 5.98"))))
+        header = "| 仮説ID | 変わる事実 | 使う側 | 由来 | 判定 | 資料 | 根拠 |\n|---|---|---|---|---|---|---|\n"
+        self.assertIn(("S6", "warning"), self._checks(self._setup(summary=self._s58(header))))
+        placeholder = header + "| {仮説ID} | {変わる事実} | {使う側} | {由来} | {判定} | {資料} | {根拠} |\n"
+        self.assertIn(("S6", "warning"), self._checks(self._setup(summary=self._s58(placeholder))))
+        filled = header + "| H-001 | F-001 | `b.c::g` | コード | 関係あり | なし | b.c:3 で {a, b} を写す |\n"
+        self.assertEqual(self._checks(self._setup(summary=self._s58(filled))), [])
+        self.assertEqual(self._checks(self._setup(summary=self._s58(mod.impact_hypotheses.NO_HYPOTHESES_LINE))), [])
 
     def test_s1_missing_and_empty(self):
         no_sec = SPO_SUMMARY_OK.replace("### 4.1", "### 4.9")

@@ -240,6 +240,63 @@ class DigestAndLimitTest(_Runner, unittest.TestCase):
         self.assertIn("なし", human.read_text(encoding="utf-8"))
 
 
+class StageSpecoutTest(unittest.TestCase):
+    """--stage specout: --design-dir 無しで動く・文面が工程4a 用・候補の JSON は design と同じ（batch_file を除く）。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _run(self, name, stage_args):
+        el = self.root / "elements.json"
+        spo_batch = "SPO-CR-1.md"
+        el.write_text(json.dumps({"elements": [_el("S::e", batch=spo_batch)]}), encoding="utf-8")
+        out_dir, human = self.root / name, self.root / f"{name}.md"
+        argv = ["candidates", "--elements-file", str(el), "--repo", "r", "--repo-path", str(FIXTURES / "c"),
+                "--cr", "CR-1", "--engine", "rule", "--out-dir", str(out_dir), "--human-out", str(human), *stage_args]
+        out, err = io.StringIO(), io.StringIO()
+        code = 0
+        with redirect_stdout(out), redirect_stderr(err):
+            try:
+                mod.main(argv)
+            except SystemExit as e:
+                code = e.code
+        return code, out.getvalue(), err.getvalue(), out_dir, human
+
+    def test_specout_without_design_dir(self):
+        code, out, err, out_dir, human = self._run("s", ["--stage", "specout"])
+        self.assertEqual(code, 0, err)
+        o = json.loads(out)
+        self.assertEqual(o["batches"][0]["batch_file"], "")
+        digest = (out_dir / "cochange-digest-SPO-CR-1.md").read_text(encoding="utf-8")
+        self.assertIn("影響仮説（由来 `写しの追跡`）", digest)
+        self.assertNotIn("§4.1", digest)
+        self.assertIn("--stage specout", human.read_text(encoding="utf-8"))
+        data = json.loads((out_dir / "cochange-candidates.json").read_text(encoding="utf-8"))
+        self.assertTrue(all(c["batch_file"] == "" for c in data["candidates"]))
+
+    def test_candidates_same_as_design(self):
+        _c1, _o1, _e1, s_dir, _h1 = self._run("s", ["--stage", "specout"])
+        code, _o2, err, d_dir, d_human = self._run("d", ["--design-dir", str(self.root / "design")])
+        self.assertEqual(code, 0, err)
+        self.assertIn("§4.1", (d_dir / "cochange-digest-SPO-CR-1.md").read_text(encoding="utf-8"))
+        self.assertIn("chd_cochange.py check", d_human.read_text(encoding="utf-8"))
+        s = json.loads((s_dir / "cochange-candidates.json").read_text(encoding="utf-8"))
+        d = json.loads((d_dir / "cochange-candidates.json").read_text(encoding="utf-8"))
+        self.assertEqual(set(s), set(d))
+        strip = [{k: v for k, v in c.items() if k != "batch_file"} for c in s["candidates"]]
+        self.assertEqual(strip, [{k: v for k, v in c.items() if k != "batch_file"} for c in d["candidates"]])
+        self.assertTrue(strip)
+
+    def test_design_requires_design_dir(self):
+        code, _o, err, _d, _h = self._run("x", [])
+        self.assertEqual(code, 2)
+        self.assertIn("--design-dir", err)
+
+
 class NormalizeTest(unittest.TestCase):
     def test_split_qual(self):
         self.assertEqual(mod.split_qual("ns::Foo<A, B>::bar(int)"), ["ns", "Foo", "bar"])

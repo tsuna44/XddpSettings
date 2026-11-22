@@ -1,7 +1,7 @@
 ---
 name: xddp-update-knowledge
 description: 任意のタイミングで baseline_docs/ の knowledge ディレクトリに知識を追加・更新する。CR 非依存。対話形式と引数形式に対応。「知識を登録して」「callgraph を記録して」「メモを保存して」などで起動する。
-argument-hint: "[repo名] [constraint|flow|callgraph|lesson|note|glossary|structure]"
+argument-hint: "[repo名] [constraint|flow|callgraph|lesson|note|glossary|structure|cochange]"
 ---
 
 You are executing **XDDP Update Knowledge — Persist Investigation Results**.
@@ -12,7 +12,7 @@ You are executing **XDDP Update Knowledge — Persist Investigation Results**.
 - No args → interactive mode: ask repo, type, content sequentially
 - `{repo}` → specific repository (matches a REPOS: key); then ask type and content interactively
 - `{repo} {type}` → specific repo and type; ask content interactively
-  Valid types: `constraint` | `flow` | `callgraph` | `lesson` | `note` | `glossary` | `structure`
+  Valid types: `constraint` | `flow` | `callgraph` | `lesson` | `note` | `glossary` | `structure` | `cochange`
 - Type alone without repo → if REPOS_KEYS has 1 entry, auto-confirm repo; else ask
 
 ---
@@ -29,8 +29,8 @@ Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Load Config"
 - If no repo specified and REPOS_KEYS has ≥2 entries: show numbered list and ask user to select.
 
 **Resolve type (`TARGET_TYPE`):**
-- If `{type}` in args and is one of `constraint|flow|callgraph|lesson|note|glossary|structure`: `TARGET_TYPE` = {type}.
-- If not specified: ask user to select from numbered list.
+- If `{type}` in args and is one of `constraint|flow|callgraph|lesson|note|glossary|structure|cochange`: `TARGET_TYPE` = {type}.
+- If not specified: ask user to select from numbered list（1. constraint 2. flow 3. callgraph 4. lesson 5. note 6. glossary 7. structure 8. cochange）.
 
 Let `KNOW_DIR` = `{DOCS}/{TARGET_REPO}/knowledge`.
 Let `TODAY` = today's date (YYYY-MM-DD).
@@ -147,6 +147,17 @@ Show the appropriate prompt based on `TARGET_TYPE`:
 「落とし穴・注意点」以外の6項目（対象言語のパラダイム・含まれるモジュール一覧・ドメイン名・
 対象データ型/構造体・モジュール間の依存関係・出典）は必須入力とする。空の場合は理由を示して再入力を求める。
 
+**cochange:**
+Read `~/.claude/skills/xddp-rules/change-facts.md`（「## 種類」「## キー」）。キーの書式・種類の語は、このファイルに従って人に案内する。
+```
+変えるもの（`{ファイル}::{名前}`。名前空間・引数の並びは書かない）:
+種類（データ／状態／単位／タイミング／列挙値／その他）:
+一緒に直すもの（`{ファイル}::{名前}`）:
+理由（一緒に直す必要がある理由。1〜2文）:
+出典（例: manual/2026-11-02、打ち合わせ 2026-11-02）:
+```
+5項目とも必須入力とする。空の場合は理由を示して再入力を求める。
+
 ---
 
 ### Step 1.5（constraint のみ）: 書き先の決定（`upsert --dry-run`）
@@ -179,6 +190,7 @@ EOF
 Show a preview of the content to be written and the target file path.
 - constraint: 書き先 `TARGET_FILE`（Step 1.5 の `upsert --dry-run` の出力）と `EXISTING_ENTRIES`（`[CK-NNN]` とタイトル）を示し、
   「新しいエントリとして足す（既定）／既存の [CK-NNN] を置き換える」を人に尋ねる。置き換える場合は番号を選ばせ、`REPLACE_CK` とする。
+- cochange: 入力の5項目と「置き場所はスクリプトが変えるもののファイルから決める（宛先ルーティング表「一緒に直す箇所」）」を示す。
 Ask user to confirm. If denied or cancelled: stop.
 
 ---
@@ -251,6 +263,21 @@ Based on `TARGET_TYPE`:
     ← 入力された「落とし穴・注意点」（`_structures/` 存在意義の中核フィールド。Step 1 で空欄のまま
     続行が選択された場合は、その旨を明記した上で節を空のまま作成する）
 
+**cochange:**
+提案の表は `{KNOW_DIR}` の外の一時ディレクトリに作る。
+1. Run via Bash: `PY=$(command -v python3 || command -v python) && TMP=$(mktemp -d) && echo "$TMP" && "$PY" ~/.claude/skills/xddp-common/scripts/cochange_knowledge.py init-proposals --cr manual --out "$TMP/proposals.md"`
+   → stdout の1行目を `MANUAL_TMP` とする。終了コードが 0 以外なら、5. を行ってから stderr を示して停止する（`MANUAL_TMP` が空なら 5. は行わない）。
+2. `{MANUAL_TMP}/proposals.md` の表（列 `| 元 | repo | 変えるもの | 種類 | 一緒に直すもの | 理由 | 見つけた工程 | 判断 | 登録しない理由 | 出典 |`）に、入力を1行として Edit で足す。
+   元＝`manual`、repo＝`{TARGET_REPO}`、変えるもの・一緒に直すもの＝入力のキーをバッククォートで囲んだもの、種類・理由＝入力、見つけた工程＝`人が登録`、判断＝`登録する`、登録しない理由＝空、出典＝入力の出典。
+   セル内の `|` は `\|` と書く。表の頭（見出し・注記・列の行・区切りの行）は変えない。
+3. Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/cochange_knowledge.py upsert --proposals {MANUAL_TMP}/proposals.md --know-dir {KNOW_DIR}/code-knowledge --repo {TARGET_REPO} --cr manual --today {TODAY} --repo-root {REPOS_MAP[TARGET_REPO] の値} --workspace-root {WORKSPACE_ROOT} --manual`
+   （出典は表の「出典」列の値が使われる。`--cr` の値は出典に使われない）
+   - 終了コード 1（入力の書式の誤り）: 5. を行ってから stderr を示し、Step 1 に戻って入力をやり直す（やり直しでは 1. から新しい一時ディレクトリを作る）。
+   - 終了コード 2: 5. を行ってから stderr を示して停止する。
+4. 終了コード 0: stdout の JSON を `MANUAL_UPSERT` とする。Let `TARGET_FILE` = `{KNOW_DIR}/code-knowledge/{MANUAL_UPSERT.files の要素}`（書いたファイルが無い〔同じ関係・同じ出典が既にある〕場合は「変更なし」）。
+5. 成功・失敗にかかわらず Run via Bash: `rm -rf {MANUAL_TMP}`。
+6. `MANUAL_UPSERT` の `files`・`added`／`updated`／`unchanged`・`warnings`（置き場所が `_general` になった等）を人に示す。
+
 **AI_INDEX.md の作り直し（どの種別でも、書いた後に実行する）:** Run via Bash（`TARGET_REPO` だけでなく全 repo を渡す）:
 `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/ai_index.py build --docs {DOCS} --repos-keys {REPOS_KEYS をカンマ区切り} {IS_MULTI の場合のみ}--is-multi`
 失敗したら Let `AI_INDEX_ERROR` = stderr の1行目（登録は取り消さない）。
@@ -258,6 +285,8 @@ Based on `TARGET_TYPE`:
 ---
 
 ### Step 4: Report
+
+cochange の `TARGET_FILE` は Step 3 の upsert の stdout の `files` から決めた値を使う（Step 0〜2 では決めない）。
 
 Tell the user:
 
@@ -268,6 +297,7 @@ Tell the user:
 > | 種別 | {TARGET_TYPE} |
 > | リポジトリ | {TARGET_REPO} |
 > | 格納先 | `{TARGET_FILE}` |
+> {cochange の場合: | 結果 | 新規 {MANUAL_UPSERT.added} 件・出典の追加 {MANUAL_UPSERT.updated} 件・変更なし {MANUAL_UPSERT.unchanged} 件 |}
 >
 > {AI_INDEX_ERROR がある場合: ⚠️ AI_INDEX.md の作り直しに失敗しました（{AI_INDEX_ERROR}）。登録は済んでいます。`ai_index.py build` を再実行してください}
 >

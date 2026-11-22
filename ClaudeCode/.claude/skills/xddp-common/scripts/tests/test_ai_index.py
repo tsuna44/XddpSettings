@@ -213,6 +213,7 @@ class BuildTestCase(unittest.TestCase):
         write(know / "_structures" / "a-relations.md")
         write(know / "_structures" / "b-relations.md")
         write(know / "_constants" / "shared-constants.md")
+        write(know / "_cochange" / "src" / "auth" / "login.md")
         _, text = self._build()
         rows = section(text, "## code-knowledge インデックス")
         self.assertEqual(rows, [
@@ -225,6 +226,7 @@ class BuildTestCase(unittest.TestCase):
             "| repo-a 共有構造体 | [_structures/](repo-a/knowledge/code-knowledge/_structures/) |",
             "| repo-a 共有定数 | [_constants/](repo-a/knowledge/code-knowledge/_constants/) |",
             "| repo-a 機能間フロー | [_flows/](repo-a/knowledge/code-knowledge/_flows/) |",
+            "| repo-a 一緒に直す箇所 | [_cochange/](repo-a/knowledge/code-knowledge/_cochange/) |",
         ])
 
     def test_archive_candidates(self):

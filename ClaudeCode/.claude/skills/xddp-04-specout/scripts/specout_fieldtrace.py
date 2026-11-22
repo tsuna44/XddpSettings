@@ -1,12 +1,18 @@
 #!/usr/bin/env python3
-"""一緒に直す候補（工程6 Step A2.5）。
+"""一緒に直す候補（工程6 Step A2.5・工程4a の仮説の確認）。
 
-CHD §4 で型のフィールドを追加・変更・削除する行（起点の要素）から、同じ型とその写し先の型のフィールドを並べて扱う関数・
+CHD §4（--stage specout では影響仮説の変わる事実）で型のフィールドを追加・変更・削除する行（起点の要素）から、同じ型とその写し先の型のフィールドを並べて扱う関数・
 写し先の型・形の一致が前提の丸ごとの写しを、決定的に列挙する。足す必要があるかの判断は LLM（designer）が行う。
 
   python3 specout_fieldtrace.py candidates --elements-file ELEMENTS_JSON --repo REPO --repo-path PATH \\
-      --design-dir DESIGN_DIR --cr CR --engine slice|rule [--slice-h-as auto|c|cpp] [--exclude PATTERNS] \\
-      [--include-ext EXTS] [--min-fields N] [--max-depth N] [--after-coding] --out-dir OUT_DIR --human-out HUMAN_MD
+      [--stage design|specout] [--design-dir DESIGN_DIR] --cr CR --engine slice|rule [--slice-h-as auto|c|cpp] \\
+      [--exclude PATTERNS] [--include-ext EXTS] [--min-fields N] [--max-depth N] [--after-coding] \\
+      --out-dir OUT_DIR --human-out HUMAN_MD
+
+--stage design（既定）: 工程6。--design-dir が要る。候補の batch_file は {DESIGN_DIR}/{REPO}/{batch_name}。
+--stage specout: 工程4a。ELEMENTS_JSON は `impact_hypotheses.py elements` の出力（batch_name は SPO-{CR}.md）。
+  --design-dir は要らない。batch_file は空にし、要約・全量の文面を影響仮説（由来 `写しの追跡`）の確認用にする。
+  候補の求め方・確認の条件・上限・JSON の形は design と同じ。
 
 出力: {OUT_DIR}/cochange-candidates.json（全候補）・{OUT_DIR}/cochange-digest-{バッチファイル名}（確認対象のあるバッチだけ）・
 HUMAN_MD（全量。LLM には渡さない）。stdout は JSON。
@@ -37,6 +43,9 @@ BYTES = "\x00bytes"    # 丸ごとの写しの写し先がバイト列・型の�
 
 TARGET_KINDS = ("データ構造", "変数")
 TARGET_CHANGES = ("追加", "シグネチャ", "削除")
+
+STAGE_DESIGN = "design"     # 工程6 Step A2.5（CHD §4 の要素）
+STAGE_SPECOUT = "specout"   # 工程4a の仮説の確認（影響仮説の変わる事実）
 
 TAG_ENUM = "並べて扱う"
 TAG_COPY = "写し"
@@ -579,8 +588,9 @@ def _sort_key_table1(c: Candidate):
     return (-c.ref_count, c.key)
 
 
-def assign(cands: dict, origins: list, elements: list, design_dir: Path, repo: str):
-    """確認の条件・表・書き先のバッチ・要約での扱い・順位を決める。戻り値は書き出し用の dict の一覧。"""
+def assign(cands: dict, origins: list, elements: list, design_dir, repo: str):
+    """確認の条件・表・書き先のバッチ・要約での扱い・順位を決める。戻り値は書き出し用の dict の一覧。
+    design_dir が None（--stage specout）なら batch_file は空。"""
     batch_order = []
     for el in elements:
         b = el.get("batch_name")
@@ -593,7 +603,7 @@ def assign(cands: dict, origins: list, elements: list, design_dir: Path, repo: s
         batch = el.get("batch_name")
         meets = c.distance <= 1 or c.resolved
         table = 1 if c.only_origin_ref else 2
-        rows.append({"c": c, "batch_name": batch, "batch_file": str(design_dir / repo / batch),
+        rows.append({"c": c, "batch_name": batch, "batch_file": str(design_dir / repo / batch) if design_dir is not None else "",
                      "meets": meets, "table": table, "origin_symbols": sorted({o[1] for o in c.origins})})
     for batch in batch_order + sorted({r["batch_name"] for r in rows} - set(batch_order)):
         for table, keyf in ((1, _sort_key_table1), (2, _sort_key_table2)):
@@ -647,13 +657,20 @@ def _note_text(row) -> str:
     return "。".join(notes) or "—"
 
 
-def render_digest(batch_name: str, rows: list, after_coding: bool, human_out: str) -> str:
+DIGEST_INSTRUCTION = {
+    STAGE_DESIGN: "確認対象の候補ごとに、起点の変更に合わせて変える必要があるかを判断し、"
+                  "変えるなら §4 に足し、変えないなら §4.1 に理由を書く。キーは §4.1 の「候補」列にそのまま写す。",
+    STAGE_SPECOUT: "確認対象の候補ごとに、影響仮説（由来 `写しの追跡`）として使う側のコードで確かめる。"
+                   "キーを影響仮説のファイルの「使う側」列にそのまま写す。",
+}
+
+
+def render_digest(batch_name: str, rows: list, after_coding: bool, human_out: str, stage: str = STAGE_DESIGN) -> str:
     req = [r for r in rows if r["treatment"] == REQUIRED]
     over = [r for r in rows if r["treatment"] == OVER_LIMIT]
     far = [r for r in rows if r["treatment"] == NAME_ONLY_FAR]
     lines = [f"# 一緒に直す候補の要約（{batch_name}）", "",
-             "> `specout_fieldtrace.py candidates` が書く（手で編集しない）。確認対象の候補ごとに、起点の変更に合わせて変える必要があるかを判断し、"
-             "変えるなら §4 に足し、変えないなら §4.1 に理由を書く。キーは §4.1 の「候補」列にそのまま写す。"]
+             "> `specout_fieldtrace.py candidates` が書く（手で編集しない）。" + DIGEST_INSTRUCTION[stage]]
     if after_coding:
         lines.append("> 工程7 の後のコード（変更後）から求めた。")
     lines.append("")
@@ -676,8 +693,9 @@ def render_digest(batch_name: str, rows: list, after_coding: bool, human_out: st
     return "\n".join(lines)
 
 
-def render_human(data: dict, status: dict | None = None) -> str:
-    """全量（人向け）。status は {キー: 処理}（chd_cochange.py check が渡す。無ければ全行 未処理）。"""
+def render_human(data: dict, status: dict | None = None, stage: str = STAGE_DESIGN) -> str:
+    """全量（人向け）。status は {キー: 処理}（chd_cochange.py check が渡す。無ければ全行 未処理）。
+    stage は注記の文面（--stage specout は工程4a 用）。"""
     status = status or {}
     rows = data["candidates"]
 
@@ -687,9 +705,14 @@ def render_human(data: dict, status: dict | None = None) -> str:
     head = sorted([r for r in rows if r.get("treatment") == OVER_LIMIT and proc(r) == "未処理"],
                   key=lambda r: (r.get("batch_name") or "", r.get("table") or 0, r.get("rank") or 0))
     rest = [r for r in rows if r not in head]
+    if stage == STAGE_SPECOUT:
+        note = ("> `specout_fieldtrace.py candidates --stage specout` が書く（手で編集しない）。LLM には渡さない。"
+                "工程4a の影響仮説（由来 `写しの追跡`）の確認対象の候補。上限超過を先頭にまとめる。")
+    else:
+        note = ("> `specout_fieldtrace.py candidates` が書き、`chd_cochange.py check --human-out` が「処理」列を書き換える（手で編集しない）。"
+                "LLM には渡さない。未処理の上限超過（designer が確認しなかった候補）を先頭にまとめる。")
     lines = [f"# 一緒に直す候補の全量（{data.get('cr', '')} / {data.get('repo', '')}）", "",
-             "> `specout_fieldtrace.py candidates` が書き、`chd_cochange.py check --human-out` が「処理」列を書き換える（手で編集しない）。"
-             "LLM には渡さない。未処理の上限超過（designer が確認しなかった候補）を先頭にまとめる。",
+             note,
              f"> 判定エンジン: {data.get('engine')}。閾値: {data.get('params', {}).get('min_fields')}・深さ: "
              f"{data.get('params', {}).get('max_depth')}。" + ("工程7 の後のコードから求めた。" if data.get("after_coding") else ""),
              ""]
@@ -724,6 +747,8 @@ def _err(msg: str, code: int = 1):
 
 
 def cmd_candidates(args) -> None:
+    if args.stage == STAGE_DESIGN and not args.design_dir:
+        _err("--stage design には --design-dir が要ります", 2)
     try:
         el_data = json.loads(Path(args.elements_file).read_text(encoding="utf-8"))
         elements = el_data["elements"]
@@ -748,7 +773,7 @@ def cmd_candidates(args) -> None:
     facts = collect_facts(args.repo_path, files, h_as, excludes, engine)
     origins, skipped, unresolved = origins_from_elements(elements, args.repo, facts)
     cands = build_candidates(facts, origins, args.min_fields, args.max_depth, engine == "rule")
-    design_dir = Path(args.design_dir)
+    design_dir = Path(args.design_dir) if args.stage == STAGE_DESIGN else None
     rows = assign(cands, origins, elements, design_dir, args.repo)
     data = {"cr": args.cr, "repo": args.repo, "engine": engine, "after_coding": bool(args.after_coding),
             "params": {"min_fields": args.min_fields, "max_depth": args.max_depth},
@@ -770,7 +795,7 @@ def cmd_candidates(args) -> None:
         digest = None
         if req:
             digest = out_dir / f"cochange-digest-{batch}"
-            digest.write_text(render_digest(batch, brows, bool(args.after_coding), args.human_out), encoding="utf-8")
+            digest.write_text(render_digest(batch, brows, bool(args.after_coding), args.human_out, args.stage), encoding="utf-8")
         batches.append({"batch_file": brows[0]["batch_file"], "digest_file": str(digest) if digest else None,
                         "required_count": len(req), "over_limit_count": len(over),
                         "over_limit_by_table": {"1": sum(1 for r in over if r["table"] == 1),
@@ -778,7 +803,7 @@ def cmd_candidates(args) -> None:
                         "name_only_far_count": sum(1 for r in brows if r["treatment"] == NAME_ONLY_FAR)})
     human = Path(args.human_out)
     human.parent.mkdir(parents=True, exist_ok=True)
-    human.write_text(render_human(data), encoding="utf-8")
+    human.write_text(render_human(data, stage=args.stage), encoding="utf-8")
     warning = None
     if engine == "rule":
         warning = "規則判定（受け手の型を決めず、フィールドの名前で数える）で算出した。名前の一致だけの候補を含む"
@@ -794,7 +819,8 @@ def build_parser():
     c.add_argument("--elements-file", required=True)
     c.add_argument("--repo", required=True)
     c.add_argument("--repo-path", required=True)
-    c.add_argument("--design-dir", required=True)
+    c.add_argument("--stage", choices=[STAGE_DESIGN, STAGE_SPECOUT], default=STAGE_DESIGN)
+    c.add_argument("--design-dir", default=None)
     c.add_argument("--cr", required=True)
     c.add_argument("--engine", required=True, choices=["slice", "rule"])
     c.add_argument("--slice-h-as", default="auto")

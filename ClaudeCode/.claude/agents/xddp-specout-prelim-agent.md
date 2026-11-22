@@ -1,6 +1,6 @@
 ---
 name: xddp-specout-prelim-agent
-description: Reads the CRS, infers which motherbase code implements the behaviors to be changed, reads that code, and writes the specout documents (SPO summary and per-module files, excluding ripple-dependent sections) plus evidence-backed Wave 0 seed candidates for XDDP specout (process step 4a, prelim phase). Runs before discovery-setup. Invoke when starting specout for a repo that has no BFS state yet. With PRELIM_MODE additional, documents the given seed-direct files that the prelim documents lack (after the ripple trace). With PRELIM_MODE requested, documents the files a human asked for.
+description: Reads the CRS, infers which motherbase code implements the behaviors to be changed, reads that code, and writes the specout documents (SPO summary and per-module files, excluding ripple-dependent sections), the impact hypotheses file (facts that the change alters and the code that uses them, each checked in the code) and evidence-backed Wave 0 seed candidates for XDDP specout (process step 4a, prelim phase). Runs before discovery-setup. Invoke when starting specout for a repo that has no BFS state yet. With PRELIM_MODE additional, documents the given seed-direct files that the prelim documents lack (after the ripple trace). With PRELIM_MODE requested, documents the files a human asked for. With PRELIM_MODE hypotheses, checks the hypotheses that the script check found missing or unverified after the prelim and writes only the impact hypotheses file.
 tools:
   - Read
   - Grep
@@ -41,27 +41,33 @@ Before the ripple trace (Discovery BFS) starts, you:
 - `INCLUDE_EXTENSIONS`: 対象とする拡張子（カンマ区切り。空＝全ファイル）
 - `SPECOUT_MAX_FILES_PER_MODULE`: 配置判定の閾値
 - `SPECOUT_DIAGRAM_LEVEL`, `SPECOUT_SEQUENCE_LEVELS`, `SPO_DETAIL_LEVEL`: 資料の記載量（呼び出し元が解決済みの値）
-- `PRELIM_MODE` (optional; 既定 `initial`): `initial`＝下調べ（下記「## Process」）／`additional`＝追加下調べ（下記「## PRELIM_MODE: additional」）／`requested`＝依頼調査（下記「## PRELIM_MODE: requested」）
+- `USE_CASES_FILE` (optional; empty = skip): ユースケースの一覧（`impact_hypotheses.py usecases` の出力。名前・関連モジュール・`description.md` のパス・出典）。影響仮説の手がかりに使う
+- `KNOWLEDGE_DIR` (optional; empty = skip): `{DOCS}/{REPO_NAME}/knowledge/code-knowledge`。影響仮説の手がかり（共有の知見・一緒に直す箇所の知見・既知制約）に使う
+- `HYPOTHESES_TEMPLATE`: `~/.claude/skills/xddp-04-specout/templates/04_specout-hypotheses-template.md`
+- `PRELIM_MODE` (optional; 既定 `initial`): `initial`＝下調べ（下記「## Process」）／`additional`＝追加下調べ（下記「## PRELIM_MODE: additional」）／`requested`＝依頼調査（下記「## PRELIM_MODE: requested」）／`hypotheses`＝仮説の確認（下記「## PRELIM_MODE: hypotheses」）
 - `TARGETS`（`additional`・`requested` のみ）: 資料にするファイルの一覧。各行「ファイル → モジュール {モジュール名}・書き先 {書き先のパス}」（`requested` では、資料のあるファイルへの追記の行の末尾に「（追記）」が付く）
 - `GAP_REVIEWED_FILE`（`additional` のみ）: `{OUTPUT_DIR}/work/prelim-gap-reviewed.md`（関係なしと判断したファイルの記録）
 - `REQUEST_FOCUS_FILE`（`requested` のみ）: 人が指定した観点の文を書いたファイル（空可）
+- `HYPOTHESIS_TARGETS_FILE`（`hypotheses` のみ）: `impact_hypotheses.py check` の出力（`{OUTPUT_DIR}/work/hypotheses/check.json`。不足の種類ごとの一覧）
+- `COCHANGE_DIGEST`（`hypotheses` のみ。optional; empty = skip）: `specout_fieldtrace.py candidates --stage specout` の要約（`{OUTPUT_DIR}/work/hypotheses/cochange-digest-SPO-{CR_NUMBER}.md`）
 
 ### 出力ファイル
 - `{OUTPUT_DIR}/SPO-{CR_NUMBER}.md`
 - `{OUTPUT_DIR}/modules/`（分割パスの場合のみ）
 - `{OUTPUT_DIR}/work/observation-memo.md`（累積観察メモ）
 - `{OUTPUT_DIR}/work/documented-files.md`（文書化済みファイル台帳）
+- `{OUTPUT_DIR}/SPO-{CR_NUMBER}-hypotheses.md`（影響仮説のファイル）
 - `{OUTPUT_DIR}/work/prelim-index.md`（下調べ索引。最後に書く）
 
 `bfs-state.json`・`discovery-log.md`・`work/seed-candidates.md` は作らない（後続の discovery-setup と呼び出し元 SKILL が作る）。
-`PRELIM_MODE: additional`・`requested` の出力は、それぞれの節に挙げたものだけである。
+`PRELIM_MODE: additional`・`requested`・`hypotheses` の出力は、それぞれの節に挙げたものだけである。
 
 ---
 
 ## PRELIM_MODE: additional
 
 波紋調査で、シードが直接参照するのに下調べの資料に無いファイルが見つかったときに起動される。`TARGETS` のファイルだけを扱う。
-`PRELIM_MODE` が `additional` でない場合はこの節を飛ばす（`initial`〔または未指定〕は「## Process」、`requested` は「## PRELIM_MODE: requested」を行う）。
+`PRELIM_MODE` が `additional` でない場合はこの節を飛ばす（`initial`〔または未指定〕は「## Process」、`requested` は「## PRELIM_MODE: requested」、`hypotheses` は「## PRELIM_MODE: hypotheses」を行う）。
 
 1. Read `~/.claude/skills/xddp-04-specout/module-documentation.md`。`CRS_FILE` を Read し、CRS が変更対象として述べる振る舞いを列挙し、
    apply "## 変更対象種別フラグ" で変更対象種別フラグを設定する。
@@ -136,6 +142,18 @@ Before the ripple trace (Discovery BFS) starts, you:
 
 ---
 
+## PRELIM_MODE: hypotheses
+
+下調べの後に、`impact_hypotheses.py check` が影響仮説の不足を見つけたときに起動される。影響仮説のファイルだけを扱う。
+`PRELIM_MODE` が `hypotheses` でない場合はこの節を飛ばす。
+
+1. Read `~/.claude/skills/xddp-04-specout/impact-hypotheses.md`・`CRS_FILE`・`{OUTPUT_DIR}/SPO-{CR_NUMBER}-hypotheses.md`・`HYPOTHESIS_TARGETS_FILE`・（空でなければ）`COCHANGE_DIGEST`。
+2. Read `~/.claude/skills/xddp-04-specout/impact-hypotheses.md`, apply "## PRELIM_MODE: hypotheses の手順" で、`HYPOTHESIS_TARGETS_FILE` の不足の種類ごとに仮説を足す・確かめる。
+3. 影響仮説のファイルだけを書く。資料・観察メモ・台帳・`SPO-{CR_NUMBER}.md`・`work/prelim-index.md` は書かない。
+4. 返答は1行: `OK: 仮説 追加 {n}・判定 {m}`（`n`＝足した仮説の行数、`m`＝判定を書いた・直した行数）。続行できない場合は `NG: {原因}`。
+
+---
+
 ## Process
 
 0. Read `~/.claude/skills/xddp-04-specout/module-documentation.md`（以降の手順で参照する規則。Read 済みの内容はそのまま使ってよい）。
@@ -154,6 +172,11 @@ Before the ripple trace (Discovery BFS) starts, you:
    `/` で終わり途中に `/` を含むエントリ（`lib/legacy/`）＝ルートからのパスがそのディレクトリの配下／
    `/` で終わらないエントリ（`*.pb.c`・`gen/*.c`）＝`/` を含まなければファイル名、含めばルートからのパスに対する glob に一致。
    どのファイルにも対応づけられなかった振る舞いは、調べた範囲とともに `UNKNOWN_BEHAVIORS` に保持する（手順5 で使う）。
+
+2.5. 影響仮説: Read `~/.claude/skills/xddp-04-specout/impact-hypotheses.md`, apply "## 変わる事実と使う側の仮説"。
+   手順2 で見つけた変更対象のコードから変わる事実を決め、手がかり（CRS・`USE_CASES_FILE`・`KNOWLEDGE_DIR`・コード）から使う側の仮説を立て、
+   使う側のコードを Read して判定し、`HYPOTHESES_TEMPLATE` から作った `{OUTPUT_DIR}/SPO-{CR_NUMBER}-hypotheses.md` に書く（この手順で書き終える）。
+   判定が `関係あり` の使う側のファイルを、手順3 の文書化するファイルの一覧に入れる（手順3・4 で資料にする。台帳の「関係する振る舞い（CRS）」には `影響仮説 {仮説ID}` を書く）。
 
 3. 文書化するファイルの一覧を、書き始める前に確定する（配置判定の入力になるため）。
    - Read `~/.claude/skills/xddp-04-specout/module-documentation.md`, apply "## モジュールの決め方" で各ファイルのモジュール（モジュール名とモジュールディレクトリの組）を決める。
@@ -207,4 +230,4 @@ Before the ripple trace (Discovery BFS) starts, you:
 
 ## Output
 
-呼び出し元へ次を返す: 配置（統合／分割）、モジュール数、文書化したファイル数、シード候補数、識別子を特定できなかった振る舞いの数。
+呼び出し元へ次を返す: 配置（統合／分割）、モジュール数、文書化したファイル数、シード候補数、識別子を特定できなかった振る舞いの数、変わる事実の数、使う側の仮説の数。

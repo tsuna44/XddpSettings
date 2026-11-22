@@ -64,6 +64,8 @@ DETERMINISTIC_SCRIPTS = {
     "chd_cochange.py",
     "knowledge_place.py",
     "rulebook_files.py",
+    "impact_hypotheses.py",
+    "cochange_knowledge.py",
 }
 
 # 検査E: xddp-reviewer の遅延ロード契約

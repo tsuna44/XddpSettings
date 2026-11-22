@@ -92,6 +92,13 @@ class LayoutTestCase(unittest.TestCase):
         self.assertEqual(len(dirs), len(set(dirs)))
         self.assertEqual(layout.CONSTRAINTS_FILE, "constraints.md")
 
+    def test_cochange_dir_is_shared_knowledge(self):
+        # 一緒に直す箇所は共有の知見に入り（AI_INDEX・refcheck 検査H）、制約の置き場所にしない名前は変わらない
+        self.assertEqual(layout.COCHANGE_DIR, "_cochange")
+        self.assertEqual(layout.SHARED_KNOWLEDGE_DIRS[layout.COCHANGE_DIR], "一緒に直す箇所")
+        self.assertEqual(layout.NON_CONSTRAINT_KNOWLEDGE_DIRS,
+                         ("_structures", "_constants", "_flows", "_cochange"))
+
     def test_paths(self):
         docs, latest = Path("/d"), Path("/l")
         self.assertEqual(layout.docs_specs_root(docs, "repo-a"), Path("/d/repo-a/specs"))

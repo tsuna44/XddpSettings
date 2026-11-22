@@ -2,13 +2,15 @@
 """一緒に直す候補（工程6 Step A2.5）と CHD §4・§4.1 の照合・入力の記録と古さの判定。
 
   chd_cochange.py check --candidates CANDIDATES_JSON --design-dir DIR --repo REPO --cr CR
-                        [--human-out HUMAN_MD] [--metrics METRICS_JSONL --today DATE]
+                        [--human-out HUMAN_MD] [--metrics METRICS_JSONL --today DATE] [--status-out STATUS_JSON]
   chd_cochange.py record --design-dir DIR --specout-dir DIR --repos KEYS --repo REPO --cr CR --params-key KEY --out INPUTS_JSON
   chd_cochange.py status --design-dir DIR --specout-dir DIR --repos KEYS --repo REPO --cr CR --params-key KEY --recorded INPUTS_JSON
   chd_cochange.py invalidate --work-dir DIR --human-out HUMAN_MD
 
 候補（specout_fieldtrace.py candidates の cochange-candidates.json）のうち確認対象と上限超過を、repo の全バッチの §4（変更）・
 §4.1（変更にしなかったもの）と照合する。1つの候補が複数の場所で処理済みなら §4 ＞ §4.1 不要 ＞ §4.1 確認できず の順で1つに決める。
+check --status-out: 全候補（確認対象・上限超過・遠い名前の一致のみ）の処理の結果を JSON の1オブジェクト `{キー: 処理}`
+（処理は §4／§4.1 不要／§4.1 確認できず／未処理。--human-out の「処理」列と同じ値・同じ優先順位）にして書く（xddp-close Step C3.7 が読む）。
 終了コード: 0＝成功／1＝§4 の表の書式の誤り・入力の誤り／2＝使い方の誤り／4＝§4.1 の表の書式の誤り。
 """
 from __future__ import annotations
@@ -242,6 +244,8 @@ def cmd_check(args) -> None:
         hp = Path(args.human_out)
         hp.parent.mkdir(parents=True, exist_ok=True)
         hp.write_text(render_human(cands, status), encoding="utf-8")
+    if args.status_out:
+        _write_json(Path(args.status_out), status)
     if args.metrics:
         line = {"event": "cochange_summary", "timestamp": datetime.datetime.now().isoformat(timespec="seconds"),
                 "date": args.today or "", "repo": args.repo, "engine": cands.get("engine"),
@@ -333,6 +337,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--human-out")
     p.add_argument("--metrics")
     p.add_argument("--today")
+    p.add_argument("--status-out")
     p.set_defaults(func=cmd_check)
 
     def _common(q):

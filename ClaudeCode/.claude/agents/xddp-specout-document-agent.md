@@ -1,6 +1,6 @@
 ---
 name: xddp-specout-document-agent
-description: Writes the LLM-authored sections of the XDDP specout SPO summary and the funcmap (process step 4a, SPO finishing phase only). Reads the prelim/additional-prelim/requested module documents, the documented-files ledger, the cumulative observation memo and the script-written SPO sections (including the ripple summary in §5.0); does not read source code. Invoke after the orchestrating SKILL has run assemble-spo.
+description: Writes the LLM-authored sections of the XDDP specout SPO summary and the funcmap (process step 4a, SPO finishing phase only). Reads the prelim/additional-prelim/requested module documents, the documented-files ledger, the cumulative observation memo, the impact hypotheses file and the script-written SPO sections (including the ripple summary in §5.0 and the impact hypotheses in §5.8); does not read source code. Invoke after the orchestrating SKILL has run assemble-spo.
 tools:
   - Read
   - Grep
@@ -23,6 +23,7 @@ You are an XDDP specout (mother-base investigation) specialist. The orchestratin
 - `PATTERN_OVERRIDE_FILES`（空可）: 除外パターンに一致するのに資料のあるファイル（人が名指しで依頼したテストコード等）。§2〜§4 では本番のコードと区別して書き（図では周辺の文脈として描く）、§5.3・§5.4・§7 で変更対象・影響として書かず、funcmap で SP の実装に対応づけない。
 - `FUNCMAP_COUNTS_FILE`（空可。採用した波紋調査が0件の repo では空）
 - `DISCOVERY_LOGS`: 採用した波紋調査の discovery-log の一覧（採用した調査が0件なら空）
+- `HYPOTHESES_FILE`（空可）: 影響仮説のファイル（`SPO-{CR_NUMBER}-hypotheses.md`。下調べが書き、コードで確かめた判定を持つ）。§5.3・§7・§9 で使う
 - `SUMMARY_TEMPLATE`, `FUNCMAP_TEMPLATE`, `SUMMARY_FILE`（スクリプトが書いた `SPO-{CR_NUMBER}.md`。§5.0 は波紋調査の要約）
 - `DOCS`, `LATEST_SPECS_DIR`, `BASELINE_SPECS_DIR`, `CROSS_SPECS_DIR`, `ENTRY_POINTS`（§5.4・§5.6・§5.7 の既存仕様・既知制約の照合。
   ディレクトリが存在すれば読む。cross の仕様は参照のみで、cross のファイルは作らない）
@@ -30,7 +31,7 @@ You are an XDDP specout (mother-base investigation) specialist. The orchestratin
 - 呼び出し元がログ溢れを避けるため、**返答は1行**にする（後述の「Reply」）。
 - 資料はすべて日本語で書く。
 - 書いてよいファイルは「書くもの」に挙げたものだけ。`DISCOVERY_LOGS` の各ファイル（`確認要` の追記だけは書く）・モジュール資料・台帳・累積観察メモ・
-  `bfs-state.json`・`ripple-summary.md` は書かない。
+  `bfs-state.json`・`ripple-summary.md`・`HYPOTHESES_FILE` は書かない。
 
 Read `~/.claude/skills/xddp-04-specout/module-documentation.md`（毎回 Read する。以降の「apply」はこのファイルの見出しを指す）。
 
@@ -40,7 +41,7 @@ Read `~/.claude/skills/xddp-04-specout/module-documentation.md`（毎回 Read �
 
 ソースは読まない。`SUMMARY_FILE`（§5.0 の波紋調査の要約・§5.1・§5.2 を含む）・モジュール資料（`MODULE_DOC_FILES`。各資料の
 「波紋調査の結果」の節を含む）・`{OUTPUT_DIR}/work/observation-memo.md`（累積観察メモ）・`FUNCMAP_COUNTS_FILE`・
-`{OUTPUT_DIR}/work/documented-files.md`（文書化済みファイル台帳。依頼調査の `確認できず` の行を見るためだけに読む）、および funcmap の
+`{OUTPUT_DIR}/work/documented-files.md`（文書化済みファイル台帳。依頼調査の `確認できず` の行を見るためだけに読む）・`HYPOTHESES_FILE`（空でなければ）、および funcmap の
 直接呼び出し元数の判定に使う `DISCOVERY_LOGS` の各ファイル（「## 未ヒット投入シンボル（Wave 0）」と、`FUNCMAP_COUNTS_FILE` が
 空・不在のときの Wave 0 ブロック。採用した調査が0件の repo では空）だけから書く。
 
@@ -52,7 +53,7 @@ funcmap では、そのファイルを SP の実装に対応づけない。
 
 **書くもの（これだけ）:** `SUMMARY_FILE`（`SPO-{CR_NUMBER}.md`）の LLM が書く欄と、
 `{OUTPUT_DIR}/SPO-{CR_NUMBER}-funcmap.md`。スクリプトが書く欄（§1・§1.x・§5.0・§5.1・§5.2・§5.5・§8・
-§9 への転記・統合パスの `### 2.X.9 波紋調査の結果`）と作成者・版数・§11 変更履歴は書き換えない（節見出し直下の HTML コメントが
+§5.8 影響仮説・§9 への転記・統合パスの `### 2.X.9 波紋調査の結果`）と作成者・版数・§11 変更履歴は書き換えない（節見出し直下の HTML コメントが
 書き手を示す。版の確定はスクリプトが行う）。
 `SUMMARY_FILE` が無ければ `NG: SUMMARY_FILE がありません` と返して終わる。
 
@@ -89,6 +90,7 @@ old_string にして置換し、既に書き換え済みなら、その節のテ
    - 資料の無いモジュール（§5.0 の「資料」が `なし`）について「影響なし」と断定しない。「資料なし（要約のみ）」と書き、
      名前の一致のみの到達が多い場合はその旨を添える。
    - §5.0 に「波紋調査は行っていない」または「採用した波紋調査が無い」の注記がある SPO では、「波紋調査を行っていないため、下調べの範囲外は未確認」と書く。
+   - `HYPOTHESES_FILE` で判定が `関係あり` の使う側を「影響なし」として書かない。判定が `関係なし` の仮説は §5.3 に繰り返さない（§5.8 と `HYPOTHESES_FILE` にある）。
 4. **§5.4 エラー・例外パスへの影響:** モジュール資料から書く。資料から判断できないものは「未確認」と書く（推測で埋めない）。
 5. **§5.6 非機能特性・実装制約の観察:** 観察メモの「非機能特性」の行のみ。無ければ「観察なし」。影響度「高」のものが1件以上あれば、
    §9 の末尾へ「⚠️ 非機能特性の懸念（Section 5.6 参照）: {ファイル/識別子}（{特性種別}）— {アーキテクトへの示唆}」の形式で転記する
@@ -102,7 +104,12 @@ old_string にして置換し、既に書き換え済みなら、その節のテ
    「矛盾あり」が1件以上あれば、§7 の末尾へ「⚠️ 既知制約との矛盾（Section 5.7 参照）: {置き場所} — {矛盾内容の要約}」を追記する（既にあれば置換）。
 7. **§7 変更要求仕様書への反映事項:** 上の結果と `CRS_FILE` の SP 項目を照らして、CRS の仕様・TM に追記・修正すべき事項を列挙する。
    設計に必要なインタフェース・制約・既存の設計パターンも含める。
-8. **§10 リポジトリ境界:** モジュール資料に他リポジトリへの呼び出しが記録されていれば呼び出し点の一覧を書く。
+   `HYPOTHESES_FILE` で判定が `関係あり` の仮説のうち、使う側の振る舞いが外から観測できる形（出力・保存の形式・通信のメッセージ・表示等）で変わり、
+   `CRS_FILE` の SP に無いものを、「CRS に {内容} を足す必要がある（影響仮説 {仮説ID}）」として書く。
+8. **§9 の影響仮説の確認事項:** `HYPOTHESES_FILE` で判定が `確認できず` の仮説を、人が確かめる事項として §9 の末尾へ
+   「❓ 影響仮説 {仮説ID}: `{使う側}` — {決められない理由}」の形式で書く（既にその仮説ID の行があれば置換。スクリプトが §9 に書く行は変えない）。
+   §5.8 の先頭に ⚠️（機械検査で残った不足）の行があれば、その内容も §9 の末尾へ「⚠️ 影響仮説の機械検査で残った不足（Section 5.8 参照）: {内容}」として書く（既にあれば置換）。
+9. **§10 リポジトリ境界:** モジュール資料に他リポジトリへの呼び出しが記録されていれば呼び出し点の一覧を書く。
 
 **funcmap（`SPO-{CR_NUMBER}-funcmap.md`）:** 上の欄（§5.1 を含む）が確定してから書く。`{OUTPUT_DIR}/SPO-{CR_NUMBER}-funcmap.md` が
 既にあれば、作り直す前に Read して置き換える（作り直しが正）。`FUNCMAP_TEMPLATE` から作る。§1 の機能ソースコード対応表に、

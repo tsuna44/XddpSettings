@@ -93,7 +93,8 @@ Usage:
       --summary-template TEMPLATE --module-template TEMPLATE --max-files-per-module N
       [--detail-level standard|brief] --cr CR --today TODAY
       (--layout-only (--only seed-direct --max-files N | --only requested --files-file REQUEST_JSON)
-       | --crs-file CRS_MD --entry-points EPS [--exclude PATTERNS] [--metrics METRICS_JSONL])
+       | --crs-file CRS_MD --entry-points EPS [--exclude PATTERNS] [--metrics METRICS_JSONL]
+         [--hypotheses-section-file SECTION_MD])
   python3 specout_bfs.py doc-request --repo-dir OUTPUT_DIR --repo-path REPO_PATH --targets-file TXT
       [--exclude PATTERNS] [--include-ext EXTS] --soft-limit N --batch-size N [--append-file TXT] --out REQUEST_JSON
   python3 specout_bfs.py doc-suggest --repo-dir OUTPUT_DIR [--exclude PATTERNS] [--limit N]
@@ -7893,9 +7894,10 @@ def _doc_entry_points(work: Path, entry_points: str, adopted_seeds: list) -> lis
 
 
 def _inputs_fingerprint(ledger_path: Path, summary_json, no_ripple: bool, crs_path: Path, entry_points: list,
-                        request_log_path: Path = None) -> str:
+                        request_log_path: Path = None, hypotheses_section: str = "") -> str:
     """document agent の入力の指紋（台帳・波紋調査の要約〔採用した調査の合算〕・初回の調査を作らない印の有無・CRS・
-    ENTRY_POINTS・依頼調査の記録の SHA-256）。依頼調査の記録が無ければ空として扱う。"""
+    ENTRY_POINTS・依頼調査の記録・SPO §5.8 の本文〔--hypotheses-section-file〕の SHA-256）。
+    依頼調査の記録・§5.8 の本文が無ければ空として扱う。"""
     h = hashlib.sha256()
 
     def _put(name: str, value: bytes) -> None:
@@ -7907,7 +7909,27 @@ def _inputs_fingerprint(ledger_path: Path, summary_json, no_ripple: bool, crs_pa
     _put("crs", crs_path.read_bytes())
     _put("entry_points", ",".join(entry_points).encode("utf-8"))
     _put("request_log", request_log_path.read_bytes() if request_log_path and request_log_path.is_file() else b"")
+    _put("hypotheses_section", hypotheses_section.encode("utf-8"))
     return h.hexdigest()
+
+
+def _replace_hypotheses_section(lines: list, body: str) -> bool:
+    """SPO §5.8（影響仮説）の見出しの下の、書き手のコメント・注記（`>` の行）の後を `body` で置き換える。
+    見出しが無ければ False。"""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "xddp-common" / "scripts"))
+    import impact_hypotheses as IH
+    i = _find_heading(lines, r"^###\s+" + re.escape(IH.SPO_SECTION_NUMBER) + r"(?![\d.])")
+    if i is None:
+        return False
+    end = _block_end(lines, i)
+    k = i + 1
+    while k < end and (not lines[k].strip() or lines[k].lstrip().startswith(("<!--", ">"))):
+        k += 1
+    lines[k:end] = [*body.rstrip("\n").split("\n"), ""]
+    # 注記と本文の間に空行を1つ置く
+    if k > i + 1 and lines[k - 1].strip():
+        lines.insert(k, "")
+    return True
 
 
 def _saved_fingerprint(work: Path) -> str:
@@ -7942,6 +7964,8 @@ def _assemble_usage(args) -> None:
     if not args.repo_path or not args.repo:
         _bad("--repo-path と --repo が必要です")
     if args.layout_only:
+        if args.hypotheses_section_file:
+            _bad("--hypotheses-section-file は --layout-only と併用できません")
         if args.only == "seed-direct":
             if args.max_files is None:
                 _bad("--layout-only --only seed-direct には --max-files が必要です")
@@ -8010,6 +8034,7 @@ def cmd_assemble_spo(args) -> None:
     配置判定・統合→分割の移し替え・サブディレクトリ分割を行い、追加下調べの書き先（file_outputs）を返す。
     指定なし: 台帳のファイルだけで配置を判定し、統合パスのモジュール資料の差し込み、モジュール資料の「波紋調査の結果」、
     SPO・モジュール資料の版の確定、SPO サマリーのスクリプトが書く欄（§1・§1.x・§5.0・§5.1・§5.2・§5.5・§8・§9）を書く。
+    `--hypotheses-section-file` があれば §5.8（影響仮説）の注記の後をその内容で置き換え、入力の指紋に含める。
     `--repo-dir` の採用した調査の合算で組み立てる（採用した調査が0件なら波紋調査なしとして書く。`work/no-ripple.json` の
     有無で文言を書き分ける）。合算の要約は `{repo-dir}/work/ripple-summary.json`（ripple-summary --repo-dir の出力）。
     LLM が書く欄は変えない。
@@ -8148,6 +8173,18 @@ def cmd_assemble_spo(args) -> None:
            "testability": _memo_testability(memo_path), "notes": notes,
            "runs": merged["runs"], "no_ripple_mark": mark}
     new_text, written, missing = _assemble_summary("\n".join(lines), summary, data, args, ctx)
+    hyp_section = ""
+    if args.hypotheses_section_file:
+        try:
+            hyp_section = Path(args.hypotheses_section_file).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as e:
+            _err(f"--hypotheses-section-file を読めません: {args.hypotheses_section_file}（{e}）")
+        spo_lines = new_text.split("\n")
+        if _replace_hypotheses_section(spo_lines, hyp_section):
+            written.append("5.8")
+        else:
+            missing.append("5.8")
+        new_text = "\n".join(spo_lines)
     _write_text(spo, new_text.rstrip("\n") + "\n")
     # 差し込んだ下書きと記録の行は、SPO の書き込みに成功した後に削除する（次の --layout-only はそのときの §2.A… から抜き出し直す）
     _remove_drafts(drafts_dir, [d.name[:-len(".md")] for d in used_drafts])
@@ -8157,7 +8194,7 @@ def cmd_assemble_spo(args) -> None:
         adopted_seeds += info["entry_point_symbols"] if info["run"] == RUN_INITIAL else info["seeds"]
     entry_points = _doc_entry_points(work, args.entry_points, adopted_seeds)
     fingerprint = _inputs_fingerprint(ledger_path, summary_path, mark, crs_path, entry_points,
-                                      work / DOC_REQUEST_LOG_FILE)
+                                      work / DOC_REQUEST_LOG_FILE, hyp_section)
     if args.metrics:
         line = {"event": "specout_doc_summary", "timestamp": datetime.datetime.now().isoformat(timespec="seconds"),
                 "repo": data.get("repo") or args.repo or "", "ripple": ripple,
@@ -8969,6 +9006,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_as.add_argument("--crs-file", default=None)
     # 未指定（None）と空指定を区別する（空文字列は「人の指定なし」として受け付ける）。
     p_as.add_argument("--entry-points", default=None)
+    # SPO §5.8 の本文（impact_hypotheses.py spo-section の --out）。未指定なら §5.8 を変えない。
+    p_as.add_argument("--hypotheses-section-file", default=None)
     p_as.add_argument("--cr", required=True)
     p_as.add_argument("--today", required=True)
     p_as.set_defaults(func=cmd_assemble_spo)
