@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 # XDDP リポジトリ開発ガイドライン
 
-このリポジトリは XDDP（eXtreme Design-Driven Process）を Claude Code で運用するための
+このリポジトリは XDDP（eXtreme Derivative Development Process）を Claude Code で運用するための
 スキル・テンプレート・エージェント定義を管理します。
 
 ## セットアップ・デプロイ

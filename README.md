@@ -1,6 +1,6 @@
 # XDDP for Claude Code
 
-Claude Code で XDDP（eXtreme Design-Driven Process）を運用するためのスキル・テンプレート・エージェント定義集です。
+Claude Code で XDDP（eXtreme Derivative Development Process）を運用するためのスキル・テンプレート・エージェント定義集です。
 
 ## セットアップ
 
