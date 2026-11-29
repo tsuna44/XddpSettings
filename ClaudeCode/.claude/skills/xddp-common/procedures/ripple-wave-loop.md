@@ -10,14 +10,15 @@
 
 **Input:** `CR`, `CR_PATH`, `ACTIVE_RUNS`（repo → {`run`, `RUN_DIR`〔`{CR_PATH}/04_specout/{repo}/ripple/{run}`〕, `RERUN_COMMAND`}。
 repo ごとに1つ）, `REPOS_MAP`, `SLICE_PY`, `PROBE_ENGINE`, `EXCLUDE_PATTERNS`, `INCLUDE_EXTENSIONS`,
-`SPECOUT_CLASSIFY_CHUNK_SIZE`, `SPECOUT_CLASSIFY_PARALLEL`, `SEED_GATE_DONE`（第0波のシードを人がシード確認で見た調査なら true）,
-`SEED_GATE_NOTE`（任意。調査を取り除く案内に続けて伝える文。工程4a の初回の調査で使う）, `TODAY`
+`SPECOUT_CLASSIFY_CHUNK_SIZE`, `SPECOUT_CLASSIFY_PARALLEL`, `SEED_GATE_DONE`（第0波のシードを人がシード確認で見た調査なら true）, `TODAY`
 
 **Output:** `COMPLETED`（`complete` になった repo → 調査）, `SEED_SUMMARY_FAILED`（repo → {調査, stderr}）,
 `WAVE_FAILED`（repo → {調査, stderr, 失敗した step}）, `ZERO_SEED`（`search` が exit 4 で外れた repo → 調査）
 
 以下、`{R}` は当該 repo の `RUN_DIR`、`{STATE}` は `{R}/work/bfs-state.json`、`{WAVES}` は `{R}/work/waves/`、
 `{LOG}` は `{R}/discovery-log.md` を表す。
+本プロシージャで "## Ripple Engine Check" の「### 提示文」を示すときは、選択肢3 の `{REDO_TEXT}` を、当該 repo の調査 `{run}` で
+"## Ripple Redo"（`~/.claude/skills/xddp-common/procedures/ripple-redo.md`。`REASON: same-seeds`, `ENGINE_OFF: true`）を適用して得る。
 
 ### シード要約の取り込み（Input: repo）
 
@@ -38,10 +39,8 @@ stdout の `globals` が空でなければ、Run via Bash:
 
 ### 調査を取り除く案内
 
-`search` exit 4・一般語のシードの中断で示す文:
-> `specout_bfs.py run-remove --repo-dir {CR_PATH}/04_specout/{repo} --run {run} --today {TODAY}` で調査を取り除き
-> （`ripple/_removed/` に退避されます。クロスリポジトリ伝播の調査なら、伝播の記録も未投入に戻ります）、`{RERUN_COMMAND}` を再実行してください。
-> {`SEED_GATE_NOTE` があれば続けて伝える}
+`search` exit 4・一般語のシードの中断で示す文: Read `~/.claude/skills/xddp-common/procedures/ripple-redo.md`, apply "## Ripple Redo" with
+CR: {CR}, CR_PATH: {CR_PATH}, repo: {repo}, run: {run}, TODAY: {TODAY}, REASON: new-seeds → `REDO_TEXT` を示す。
 
 ### 波ループ
 

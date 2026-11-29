@@ -6195,6 +6195,66 @@ class AssembleSummaryTest(_DocBase):
         self.assertNotIn("| なし |", sec9)
         self.assertIn("| 1 | 懸念 | [自動転記] grep未対応パターン", sec9)
 
+    DOC_ROWS = ("| 1 | 質問 | 人が書いた行 | 保留 |\n"
+                "| 2 | 懸念 | ❓ 影響仮説 H-001: 古い確認事項 | 保留 |\n"
+                "| 3 | 懸念 | ⚠️ 影響仮説の機械検査で残った不足（Section 5.8 参照）: 古い不足 | 保留 |\n"
+                "| 4 | 懸念 | ⚠️ 非機能特性の懸念（Section 5.6 参照）: 古い懸念 | 保留 |\n")
+
+    def _put_doc_rows(self):
+        spo = self._spo()
+        hdr = "| # | 種別 | 内容 | 対応方針 |\n|---|---|---|---|\n"
+        i = spo.index(hdr, spo.index("## 9.")) + len(hdr)
+        j = spo.index("\n\n", i) + 1
+        (self.out / "SPO-CR-2026-970.md").write_text(spo[:i] + self.DOC_ROWS + spo[j:], encoding="utf-8")
+
+    def test_doc_agent_needed_and_section_9_doc_rows(self):
+        self._prepare()
+        funcmap = self.out / "SPO-CR-2026-970-funcmap.md"
+        r = self._run(self._assemble_argv())
+        self.assertEqual((r["inputs_changed"], r["doc_agent_needed"]), (True, True))
+        self._run(["commit-assemble-inputs", "--output-dir", str(self.out), "--fingerprint", r["inputs_fingerprint"]])
+        # 指紋が同じでも funcmap が無ければ起動する（document agent の行を消す）
+        self._put_doc_rows()
+        r = self._run(self._assemble_argv())
+        self.assertEqual((r["inputs_changed"], r["doc_agent_needed"]), (False, True))
+        sec9 = self._section("## 9.", "## 10.")
+        self.assertIn("| 1 | 質問 | 人が書いた行 | 保留 |", sec9)
+        for text in ("古い確認事項", "古い不足", "古い懸念"):
+            self.assertNotIn(text, sec9)
+        self.assertIn("| 2 | 懸念 | [自動転記] grep未対応パターン", sec9)
+        # 指紋が同じで funcmap があれば起動しない（document agent の行を残す）
+        funcmap.write_text("# funcmap\n", encoding="utf-8")
+        self._put_doc_rows()
+        r = self._run(self._assemble_argv())
+        self.assertEqual((r["inputs_changed"], r["doc_agent_needed"]), (False, False))
+        sec9 = self._section("## 9.", "## 10.")
+        for text in ("❓ 影響仮説 H-001: 古い確認事項", "古い不足", "古い懸念", "人が書いた行"):
+            self.assertIn(text, sec9)
+        # 入力が変われば funcmap があっても起動する
+        self.crs.write_text(self.crs.read_text(encoding="utf-8") + "SP-002: 追加\n", encoding="utf-8")
+        r = self._run(self._assemble_argv())
+        self.assertEqual((r["inputs_changed"], r["doc_agent_needed"]), (True, True))
+        sec9 = self._section("## 9.", "## 10.")
+        self.assertNotIn("古い確認事項", sec9)
+        self.assertIn("人が書いた行", sec9)
+
+    def test_section_9_none_row_after_doc_rows_removed(self):
+        self._write_ledger(self.LEDGER)
+        shutil.rmtree(self.out / "ripple")
+        (self.work / "no-ripple.json").write_text('{"cr": "CR-2026-970", "repo": "svc", "decided": "2026-10-04"}',
+                                                  encoding="utf-8")
+        self._write_prelim_spo([("auth", DRAFT_AUTH.split("\n", 2)[2]), ("net", DRAFT_NET.split("\n", 2)[2])])
+        self._run(self._merged_ripple_argv())
+        self._run(self._assemble_argv())
+        spo = self._spo()
+        hdr = "| # | 種別 | 内容 | 対応方針 |\n|---|---|---|---|\n"
+        i = spo.index(hdr, spo.index("## 9.")) + len(hdr)
+        j = spo.index("\n\n", i) + 1
+        rows = "| 1 | 懸念 | ❓ 影響仮説 H-001: 古い確認事項 | 保留 |\n"
+        (self.out / "SPO-CR-2026-970.md").write_text(spo[:i] + rows + spo[j:], encoding="utf-8")
+        self.assertTrue(self._run(self._assemble_argv())["doc_agent_needed"])
+        self.assertIn("| 1 | — | なし | — |", self._section("## 9.", "## 10."))
+
     def test_drafts_are_reextracted_from_current_spo(self):
         self._prepare(seed_direct=["src/auth/login.c", "src/auth/session.c"])
         self._run(self._assemble_argv())
@@ -7594,6 +7654,84 @@ class RippleRunsTest(_DocBase):
         items = json.loads(log.read_text(encoding="utf-8"))
         self.assertEqual(items[0], {"repo": "out", "symbol": "bar", "providing_repo": "lib", "status": "deferred"})
         self.assertEqual(items[1]["status"], "propagated")
+
+    # run-reset
+    def test_reset_keeps_row_and_returns_to_not_started(self):
+        self._add_run("run-1", seeds=["extra"])
+        self._cmd("run-adopt", "run-1", "--by", "human", "--today", "t")
+        before = dict(self._rows()["run-1"])
+        code, out, _e = self._cmd("run-reset", "run-1", "--today", "t2")
+        self.assertEqual((code, out["was_adopted"]), (0, True))
+        self.assertTrue(out["moved_to"].startswith(str(self.out / "ripple" / "_removed" / "run-1-")))
+        row = self._rows()["run-1"]
+        for k in ("seeds", "origin", "entry_identity", "created"):
+            self.assertEqual(row[k], before[k], k)
+        self.assertEqual((row["adopted"], row["adopted_by"], row["adopted_on"], row["adopted_before_reset"]),
+                         (False, None, None, True))
+        listed = {r["run"]: r for r in self._run_exit(["run-list", "--repo-dir", str(self.out)])[1]["runs"]}
+        self.assertEqual((listed["run-1"]["state"], listed["run-1"]["adopted_before_reset"]), ("not-started", True))
+        self.assertFalse(listed["initial"]["adopted_before_reset"])
+        # 2回目のやり直しでも元の採用の印は残る
+        code, out, _e = self._cmd("run-reset", "run-1", "--today", "t3")
+        self.assertEqual((code, out["was_adopted"]), (0, False))
+        self.assertTrue(self._rows()["run-1"]["adopted_before_reset"])
+        self.assertEqual(len([p for p in (self.out / "ripple" / "_removed").iterdir() if p.name.startswith("run-1-")]), 2)
+
+    def test_reset_keeps_unadopted_by_and_adopt_clears_marks(self):
+        self._add_run("run-1", seeds=["extra"])
+        self._cmd("run-adopt", "run-1", "--by", "human", "--today", "t")
+        self._cmd("run-unadopt", "run-1", "--by", "step5", "--today", "t")
+        self._cmd("run-reset", "run-1", "--today", "t")
+        row = self._rows()["run-1"]
+        self.assertEqual((row["unadopted_by"], row.get("adopted_before_reset")), ("step5", None))
+        # 完了させて採用し直すと、取り消しの印もやり直しの印も消える
+        self._add_run("run-2", seeds=["x"])
+        self._cmd("run-adopt", "run-2", "--by", "human", "--today", "t")
+        self._cmd("run-reset", "run-2", "--today", "t")
+        reg = self._reg()
+        for r in reg["runs"]:
+            if r["run"] == "run-2":
+                r.update({"unadopted_by": "human", "unadopted_on": "t"})
+        self.runs_json.write_text(json.dumps(reg), encoding="utf-8")
+        shutil.rmtree(self.out / "ripple" / "run-2")
+        shutil.copytree(next(p for p in (self.out / "ripple" / "_removed").iterdir() if p.name.startswith("run-2-")),
+                        self.out / "ripple" / "run-2")
+        code, out, _e = self._cmd("run-adopt", "run-2", "--by", "human", "--today", "t4")
+        self.assertEqual((code, out["changed"]), (0, True))
+        row = self._rows()["run-2"]
+        self.assertTrue(row["adopted"])
+        for k in ("unadopted_by", "unadopted_on", "adopted_before_reset"):
+            self.assertNotIn(k, row)
+
+    def test_unadopt_clears_reset_mark(self):
+        self._add_run("run-1", seeds=["extra"])
+        self._cmd("run-adopt", "run-1", "--by", "human", "--today", "t")
+        self._cmd("run-reset", "run-1", "--today", "t")
+        code, out, _e = self._cmd("run-unadopt", "run-1", "--by", "human", "--today", "t5")
+        self.assertEqual((code, out["changed"], out["reset_mark_cleared"]), (0, True, True))
+        row = self._rows()["run-1"]
+        self.assertEqual((row["adopted"], row["unadopted_by"], row["unadopted_on"]), (False, "human", "t5"))
+        self.assertNotIn("adopted_before_reset", row)
+        code, out, _e = self._cmd("run-unadopt", "run-1", "--by", "human", "--today", "t5")
+        self.assertEqual((out["changed"], out["reset_mark_cleared"]), (False, False))
+        code, out, _e = self._cmd("run-unadopt", "initial", "--by", "human", "--today", "t5")
+        self.assertEqual((out["changed"], out["reset_mark_cleared"]), (True, False))
+
+    def test_reset_refuses_initial_cross_and_missing(self):
+        self._add_run("cross-lib-1", seeds=["bar"], origin="cross-propagation")
+        for run in ("initial", "cross-lib-1"):
+            code, _o, err = self._cmd("run-reset", run, "--today", "t")
+            self.assertEqual(code, 1, run)
+            self.assertIn("run-remove", err)
+        self.assertEqual(self._cmd("run-reset", "nothing", "--today", "t")[0], 1)
+        self.assertIn("initial", self._rows())
+
+    def test_run_add_duplicate_message_names_reset(self):
+        self._cmd("run-add", "run-1", "--origin", "human", "--today", "t")
+        code, _o, err = self._cmd("run-add", "run-1", "--origin", "human", "--today", "t")
+        self.assertEqual(code, 1)
+        self.assertIn("run-reset", err)
+        self.assertIn("run-remove", err)
 
     # run-list
     def test_run_list_states_and_totals(self):

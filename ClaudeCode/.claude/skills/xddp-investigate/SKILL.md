@@ -10,8 +10,8 @@ You are orchestrating **XDDP — 母体調査の追加（波紋調査の実行�
 - 動詞（先頭）: `ripple`（波紋調査を作る・続ける）・`adopt`（採用する）・`unadopt`（採用を取り消す）・`remove`（取り除く）・
   `list`（一覧）・`finish`（SPO の仕上げのやり直し）・`document`（人の依頼でファイル・ディレクトリ・モジュールを調べて資料にする）・
   `suggest`（資料にする候補を示す）
-- `--name 名前`: 調査の名前（`^[a-z0-9][a-z0-9-]{0,39}$`。`initial`・`cross-`・`arch-` で始まる名前と、名前 `callslot`（完全一致）は、
-  工程4a・クロスリポジトリ伝播・工程5・工程4a の同じ呼び出し口の関数の調査が使うため、`ripple` では指定できない〔`callslot-foo` 等は使える〕）
+- `--name 名前`: 調査の名前（`^[a-z0-9][a-z0-9-]{0,39}$`。名前 `initial`・`callslot`（完全一致）と、`cross-`・`arch-` で始まる名前は、
+  工程4a・工程4a の同じ呼び出し口の関数・クロスリポジトリ伝播・工程5 の調査が使うため、`ripple` では指定できない〔`initial-x`・`callslot-foo` 等は使える〕）
 - `--adopt`（`ripple` のみ）: 完了したら採用して SPO に入れる
 - `--repo リポジトリ`: 対象の repo
 - それ以外の語（`ripple` のみ）: シンボル（`名前`・`名前[FILE:パス]`・`名前[CLASS:クラス名]`〔名前空間をまたいで同じ名前のクラスがあれば `名前[CLASS:名前空間::クラス名]`。名前空間は内側の部分だけでもよい。名前空間に属さないクラスは `名前[CLASS:::クラス名]`〕・`型名.メンバー名`）
@@ -67,8 +67,8 @@ Let `PY` = `command -v python3 || command -v python` の結果、`BFS` = `~/.cla
 
 対象は `TARGET_REPOS` の1つの repo（`{repo}`）。
 1. Run via Bash: `"$PY" "$BFS" run-list --repo-dir {O}` → `runs`。
-2. 名前を決める: `NAME` が無ければ `run-{n}`（`runs` に無い最小の正の整数 `n`）。`NAME` が `initial`・`cross-`・`arch-` で始まる場合、
-   または `callslot` と一致する場合は、シンボルがあれば停止する（それらの調査は工程4a・クロスリポジトリ伝播・工程5が作る）。シンボルが無ければ、
+2. 名前を決める: `NAME` が無ければ `run-{n}`（`runs` に無い最小の正の整数 `n`）。`NAME` が `cross-`・`arch-` で始まる場合、
+   または `initial`・`callslot` と一致する場合は、シンボルがあれば停止する（それらの調査は工程4a・クロスリポジトリ伝播・工程5が作る）。シンボルが無ければ、
    途中で止まった調査の続きとして手順4 へ進む。
 3. - `NAME` の調査が無い: `SYMBOLS` が空なら停止する（シンボルを求める）。Write ツールで `{O}/ripple/{NAME}/meta.json` に
      `{"approach": null, "reason": null, "seeds": [{SYMBOLS…}], "entry_identity": "resolved"}` を書く。
@@ -104,6 +104,8 @@ Let `PY` = `command -v python3 || command -v python` の結果、`BFS` = `~/.cla
   「SPO の波紋調査の欄から外れ、影響範囲が狭まります（影響漏れは後工程で気付きにくい）。取り消しますか」と確認してから行う。
 - Run via Bash: `"$PY" "$BFS" run-adopt --repo-dir {O} --run {NAME} --by human --today {TODAY}`（`unadopt` は `run-unadopt`）。
   exit 1（調査が無い・完了していない）は stderr を示して停止する（完了していない調査は `/xddp-investigate {CR} ripple --name {NAME}` で続ける）。
+- `unadopt` で stdout の `reset_mark_cleared` が true なら、「やり直し中の調査 `{NAME}` を、完了後に採用しないようにしました（SPO は変わりません）」と伝えて終わる
+  （Step 1.5・Step 2 は行わない。やり直しの準備〔`run-reset`〕で採用は既に外れており、SPO の採用した調査の集合は変わらないため）。
 - stdout の `changed` が false なら「既に{採用済み／取り消し済み}です」と伝えて終わる。true なら、「## Step 1.5: 回帰の範囲の案内」を行ってから、理由「波紋調査の採用・取り消し」で「## Step 2: SPO への反映」を行う。
 
 ### `remove --name 名前`
@@ -116,7 +118,8 @@ stdout の `moved_to`・`propagation_reset`（クロスリポジトリ伝播の�
 
 ### `finish`
 
-理由「波紋調査の採用・取り消し」で「## Step 2: SPO への反映」の手順2 以降だけを行う（SPO の仕上げが途中で止まった場合の再開）。
+理由「波紋調査の採用・取り消し」で「## Step 2: SPO への反映」の手順1 以降を行う（SPO の仕上げが途中で止まった場合の再開。
+工程4a が完了していなければ、手順1 が工程4a の再実行を案内して終わる）。
 
 ### `suggest`
 
@@ -138,7 +141,9 @@ stdout の `moved_to`・`propagation_reset`（クロスリポジトリ伝播の�
 2. **対象の展開（スクリプト）** — Write ツールで `{O}/work/doc-request-targets.txt` に `TARGETS` を1行ずつ書き、Run via Bash:
    `"$PY" "$BFS" doc-request --repo-dir {O} --repo-path {REPOS_MAP[repo]} --targets-file {O}/work/doc-request-targets.txt --exclude '{EXCLUDE_PATTERNS}' --include-ext '{INCLUDE_EXTENSIONS}' --soft-limit {SPECOUT_MAX_AFFECTED_FILES} --batch-size {SPECOUT_MAX_AFFECTED_FILES} --out {O}/work/doc-request-files.json`
    （`doc-request-append.txt` がある場合は `--append-file {O}/work/doc-request-append.txt` を付ける）。exit 1 は stderr を示して停止する
-   （SPO の仕上げが途中〔`specout-finish.json` が `running`〕と報告されたら、「先に `/xddp-investigate {CR} finish --repo {repo}` を実行してください」と伝える。
+   （SPO の仕上げが途中〔`specout-finish.json` が `running`〕と報告されたら、Run via Bash:
+   `"$PY" ~/.claude/skills/xddp-common/scripts/xddp_progress.py show --cr-path {CR_PATH} --step 4a` → `state` が `✅ 完了` なら
+   「先に `/xddp-investigate {CR} finish --repo {repo}` を実行してください」、それ以外なら「先に `/xddp-04-specout {CR}` を再実行して工程4a の SPO の仕上げを終えてください」と伝える。
    新しいモジュール名の衝突は、`{O}/work/module-assignments.json` に組を人が書いて名前を分けるよう案内する）。stdout から次を示す:
    - `not_found`（リポジトリに無い・モジュール名に一致しない）・`excluded`（名指しした対象より下の階層で除外パターンに一致したため外した
      ファイル）・`skipped_ext`（`SPECOUT_INCLUDE_EXTENSIONS` に一致しないため外したファイル）・`skipped_binary`（バイナリのため外したファイル）。
@@ -219,11 +224,11 @@ Read `~/.claude/skills/xddp-common/procedures/regression-status.md`, apply "## R
 1. Run via Bash: `"$PY" ~/.claude/skills/xddp-common/scripts/xddp_progress.py show --cr-path {CR_PATH} --step 4a` → `state`。
    `✅ 完了` でなければ「SPO には工程4a の SPO の仕上げで、CRS には工程4b で反映されます（`/xddp-04-specout {CR}`）」と伝えて終わる。
 2. 次を伝えて、続けるかを尋ねる:
-   > SPO の仕上げを行います。スクリプトが書く欄と、入力が変わった場合は LLM が書く欄（§2〜§4・§5.3・§5.4・§5.6・§5.7・§7）が書き直されます。
+   > SPO の仕上げを行います。スクリプトが書く欄と、入力が変わった場合は LLM が書く欄（§2〜§4・§5.3・§5.4・§5.6・§5.7・§7・§9 の document agent の行・§10）が書き直されます。
    > 人が直した内容は `work/spo-backup/` に退避した SPO との差分で確かめられます。
    続けない場合は「`/xddp-investigate {CR} finish --repo {repo}` で後から仕上げられます」と伝えて終わる。
 3. Read `~/.claude/skills/xddp-common/procedures/specout-finish.md`, apply "## Specout Finish" with:
-     CR: {CR}, CR_PATH: {CR_PATH}, repo: {repo}, REPOS_MAP: {REPOS_MAP}, ENTRY_POINTS: 空, IS_MULTI: {IS_MULTI}, XDDP_DIR: {XDDP_DIR},
+     CR: {CR}, CR_PATH: {CR_PATH}, repo: {repo}, REPOS_MAP: {REPOS_MAP}, ENTRY_POINTS: 空, XDDP_DIR: {XDDP_DIR},
      DOCS: {DOCS}, EXCLUDE_PATTERNS: {EXCLUDE_PATTERNS}, INCLUDE_EXTENSIONS: {INCLUDE_EXTENSIONS},
      SPECOUT_MAX_FILES_PER_MODULE: {SPECOUT_MAX_FILES_PER_MODULE}, SPECOUT_MAX_AFFECTED_FILES: {SPECOUT_MAX_AFFECTED_FILES},
      EFFECTIVE_DIAGRAM_LEVEL: {EFFECTIVE_DIAGRAM_LEVEL}, EFFECTIVE_SEQUENCE_LEVELS: {EFFECTIVE_SEQUENCE_LEVELS},

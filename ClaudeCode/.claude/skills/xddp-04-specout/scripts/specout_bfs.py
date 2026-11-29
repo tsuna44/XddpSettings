@@ -73,6 +73,7 @@ Usage:
   python3 specout_bfs.py run-add --repo-dir OUTPUT_DIR --run NAME --origin ORIGIN --today TODAY [--meta-file META_JSON]
   python3 specout_bfs.py run-adopt|run-unadopt --repo-dir OUTPUT_DIR --run NAME --by BY --today TODAY
   python3 specout_bfs.py run-remove --repo-dir OUTPUT_DIR --run NAME --today TODAY
+  python3 specout_bfs.py run-reset --repo-dir OUTPUT_DIR --run NAME --today TODAY
   python3 specout_bfs.py run-list --repo-dir OUTPUT_DIR
   python3 specout_bfs.py finish-record --repo-dir OUTPUT_DIR --status running|ok --today TODAY
   python3 specout_bfs.py finish-needed --repo-dir OUTPUT_DIR
@@ -129,7 +130,7 @@ Output: 成功時は stdout に JSON 1オブジェクト（{"ok": true, ...}）�
         引数の組み合わせの誤りで終了コード 2（EXIT_USAGE。--path と --repo-dir の両方・どちらも無い場合を含む）。
         init は --seed-candidates と --entry-identity name-only の併用で終了コード 2。
         run-add は名前の書式・予約・由来の違反・同じ名前の行で、run-adopt は調査が無い・完了していないとき、
-        run-unadopt・run-remove は調査が無いとき、run-list は runs.json が壊れているとき終了コード 1。
+        run-unadopt・run-remove は調査が無いとき、run-reset は調査が無い・名前が initial・cross-* のとき、run-list は runs.json が壊れているとき終了コード 1。
         --repo-dir の各サブコマンドは、採用した調査の状態ファイルが無い・壊れている、または repo_path・cr・repo が
         調査どうしで食い違うとき終了コード 1。funcmap-counts --repo-dir は採用したどの調査の第0波も数えられないとき
         終了コード 1。assemble-spo は `{repo-dir}/work/ripple-summary.json` が無いとき、統合パスの下書きの抜き出しの後に
@@ -1179,7 +1180,7 @@ def cmd_init(args) -> None:
         sys.exit(EXIT_USAGE)
     json_path = Path(args.path)
     if json_path.exists():
-        _err(f"bfs-state.json が既に存在します: {json_path}（同じ調査をやり直す場合は run-remove で取り除いてください）")
+        _err(f"bfs-state.json が既に存在します: {json_path}（同じシードでやり直す場合は run-reset〔initial・cross-* は run-remove〕で探索の状態を退避してください）")
     origin_rows = None
     if seed_mode:
         # 状態ファイル・discovery-log を書く前に候補表・未対応パターンをすべて検証する（途中で失敗して
@@ -1992,7 +1993,7 @@ def cmd_search(args) -> None:
             f"current_wave={data['current_wave']} は last_completed_wave={data['last_completed_wave']} 以下です"
             f"（完了済みの波へ戻った状態）。search は実行できません。"
             f"set-state で完了済みの波へ戻さないでください（{args.path}）。"
-            f"戻した場合は run-remove で調査を取り除いてやり直してください"
+            f"戻した場合は run-reset（initial・cross-* は run-remove）で探索の状態を退避してやり直してください"
         )
 
     # シード要約の取り込みが済んでいなければ検索しない（波数上限の判定より前。取り込み前のシードを打ち切らない）。
@@ -2428,7 +2429,7 @@ def cmd_commit_wave(args) -> None:
         _err(
             f"Wave {wave} は既に正常終了済みです（last_completed_wave={data['last_completed_wave']}）。"
             f"二重コミットはできません。set-state で完了済みの波へ戻さないでください（{args.path}）。"
-            f"戻した場合は run-remove で調査を取り除いてやり直してください"
+            f"戻した場合は run-reset（initial・cross-* は run-remove）で探索の状態を退避してやり直してください"
         )
 
     # PLAN-20260806 Phase 3 Stage 1 §4.5(g): search が判定した LOW 退避結果をここで state へ反映する。
@@ -3283,7 +3284,7 @@ def cmd_import(args) -> None:
         "（scope_summary が失われると classifier の out-of-scope-discard 判定が機能しなくなり、"
         "保守的フォールバックにより全ヒットが通常の伝播種別判定へ回ります。truncated が失われると"
         "「## 打ち切り記録」は次の書き出しで空から作り直されます）。",
-        "完全な状態を復元する場合は bfs-state.json のバックアップから復元してください（やり直す場合は run-remove で調査を取り除く）。",
+        "完全な状態を復元する場合は bfs-state.json のバックアップから復元してください（同じシードでやり直す場合は run-reset〔initial・cross-* は run-remove〕で探索の状態を退避する）。",
     ]
     if ignore_missing:
         warnings.append(f"{ignore_path} が無いため、slice_ignore_calls（影響なしとみなす呼び出し）は空にしました。")
@@ -4479,6 +4480,8 @@ SWEEP_FP_COUNT_FMT = ("判定で関係なし（false-positive のみ）として
 SWEEP_TABLE_HEADER = "| シンボル | grep ヒット（プロダクションコード） | 帳簿の記録 | 状態 |"
 CASE_DUP_HEADING = "## 同名 MEDIUM シンボル・異スコープ重複ログ"
 AUTO_NOTE_PREFIX = "[自動転記]"
+# SPO §9 の document agent が書く行の、内容列の接頭辞（SPO の仕上げで document agent を起動するときにスクリプトが消し、agent が作り直す）
+DOC_AGENT_NOTE_PREFIXES = ("❓ 影響仮説 ", "⚠️ 影響仮説の機械検査で残った不足", "⚠️ 非機能特性の懸念")
 WRITER_SCRIPT_COMMENT = "<!-- 書き手: スクリプト（specout_bfs.py assemble-spo）。手で直さない（再実行で上書きされる） -->"
 # §5.5 は人の修正を残すため専用の文言にする（テンプレートの §5.5 の書き手のコメントもこれと一字一句同じにする）。
 WRITER_SCRIPT_KEEP_COMMENT = ("<!-- 書き手: スクリプト（specout_bfs.py assemble-spo）。観察メモに行のあるファイルの値は再実行で"
@@ -4780,7 +4783,7 @@ def cmd_run_add(args) -> None:
         _err(f"調査の名前 `{run}` は由来 `{_expected_origin(run)}` だけが使えます（指定: `{origin}`）")
     reg = _load_runs(repo_dir)
     if _find_run(reg, run) is not None:
-        _err(f"調査 `{run}` は既に記録にあります（やり直す場合は run-remove で取り除いてください）")
+        _err(f"調査 `{run}` は既に記録にあります（同じシードでやり直す場合は run-reset、取り除く場合は run-remove）")
     rdir = _run_dir(repo_dir, run)
     leftovers = [p for p in (_run_state_path(repo_dir, run), _run_log_path(repo_dir, run)) if p.exists()]
     if leftovers:
@@ -4814,8 +4817,19 @@ def cmd_run_add(args) -> None:
     print(json.dumps({"ok": True, "run": run, "run_dir": str(rdir), "created": row["created"]}, ensure_ascii=False))
 
 
+def _clear_marks(row: dict, keys: tuple) -> bool:
+    """行から印（`unadopted_by` 等）を消す。消したものがあれば True。"""
+    hit = False
+    for k in keys:
+        if row.get(k) not in (None, False, ""):
+            hit = True
+        row.pop(k, None)
+    return hit
+
+
 def cmd_run_adopt(args) -> None:
-    """調査を採用する（冪等。採用済みなら採用者を変えない）。状態が complete の調査だけを採用できる。"""
+    """調査を採用する（冪等。採用済みなら採用者を変えない）。状態が complete の調査だけを採用できる。
+    採用は人・工程の最新の判断なので、前の取り消しの印（unadopted_by・unadopted_on）と run-reset の印（adopted_before_reset）を消す。"""
     repo_dir = Path(args.repo_dir)
     reg = _load_runs(repo_dir)
     row = _require_run(reg, args.run, repo_dir)
@@ -4823,24 +4837,31 @@ def cmd_run_adopt(args) -> None:
     if status != "complete":
         _err(f"調査 `{args.run}` は完了していないため採用できません（状態: {status}）")
     changed = row.get("adopted") is not True
+    marks = _clear_marks(row, ("unadopted_by", "unadopted_on", "adopted_before_reset"))
     if changed:
         row.update({"adopted": True, "adopted_by": args.by, "adopted_on": args.today})
+    if changed or marks:
         _save_runs(repo_dir, reg)
     print(json.dumps({"ok": True, "run": args.run, "changed": changed, "adopted_by": row.get("adopted_by")},
                      ensure_ascii=False))
 
 
 def cmd_run_unadopt(args) -> None:
-    """調査の採用を取り消す（冪等）。"""
+    """調査の採用を取り消す（冪等）。run-reset でやり直し中の調査（adopted が false で adopted_before_reset が true）も対象にし、
+    印を消して取り消しの印を書く（reset_mark_cleared = true。完了後に採用し直す案内を出さないため）。"""
     repo_dir = Path(args.repo_dir)
     reg = _load_runs(repo_dir)
     row = _require_run(reg, args.run, repo_dir)
-    changed = row.get("adopted") is True
+    was_adopted = row.get("adopted") is True
+    reset_mark_cleared = (not was_adopted) and row.get("adopted_before_reset") is True
+    changed = was_adopted or reset_mark_cleared
     if changed:
+        row.pop("adopted_before_reset", None)
         row.update({"adopted": False, "adopted_by": None, "adopted_on": None,
                     "unadopted_by": args.by, "unadopted_on": args.today})
         _save_runs(repo_dir, reg)
-    print(json.dumps({"ok": True, "run": args.run, "changed": changed}, ensure_ascii=False))
+    print(json.dumps({"ok": True, "run": args.run, "changed": changed, "reset_mark_cleared": reset_mark_cleared},
+                     ensure_ascii=False))
 
 
 def _reset_propagation_log(repo_dir: Path, run: str) -> int:
@@ -4865,6 +4886,42 @@ def _reset_propagation_log(repo_dir: Path, run: str) -> int:
     return n
 
 
+def _move_run_dir(repo_dir: Path, run: str):
+    """`ripple/{run}/` があれば `ripple/_removed/{run}-{日時}/` へ移し、移した先を返す（無ければ None）。"""
+    rdir = _run_dir(repo_dir, run)
+    if not rdir.is_dir():
+        return None
+    stamp = datetime.datetime.now().strftime("%Y%m%d%H%M%S")
+    dest = repo_dir / RIPPLE_DIR / REMOVED_DIR / f"{run}-{stamp}"
+    k = 1
+    while dest.exists():
+        k += 1
+        dest = repo_dir / RIPPLE_DIR / REMOVED_DIR / f"{run}-{stamp}-{k}"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(rdir), str(dest))
+    return str(dest)
+
+
+def cmd_run_reset(args) -> None:
+    """同じシードでやり直す準備: 行（シード・由来・entry_identity）は残し、採用を取り消し、ディレクトリを
+    `ripple/_removed/{名前}-{日時}/` へ移して空の `ripple/{名前}/` を作る（run-list の state は not-started になる）。
+    やり直し前に採用していれば adopted_before_reset を書く。unadopted_by は残す。initial・cross-* は拒む。"""
+    repo_dir = Path(args.repo_dir)
+    run = args.run
+    if run == RUN_INITIAL or run.startswith("cross-"):
+        _err("`initial`・`cross-*` は `run-remove` で取り除いて再実行する")
+    reg = _load_runs(repo_dir)
+    row = _require_run(reg, run, repo_dir)
+    was_adopted = row.get("adopted") is True
+    if was_adopted or row.get("adopted_before_reset") is True:
+        row["adopted_before_reset"] = True
+    row.update({"adopted": False, "adopted_by": None, "adopted_on": None})
+    moved_to = _move_run_dir(repo_dir, run)
+    _run_dir(repo_dir, run).mkdir(parents=True, exist_ok=True)
+    _save_runs(repo_dir, reg)
+    print(json.dumps({"ok": True, "run": run, "was_adopted": was_adopted, "moved_to": moved_to}, ensure_ascii=False))
+
+
 def cmd_run_remove(args) -> None:
     """調査を取り除く: 採用を取り消し、行を消し、ディレクトリを `ripple/_removed/{名前}-{日時}/` へ移す。
     クロスリポジトリ伝播の調査なら、伝播の記録の該当組を `deferred` に戻す。"""
@@ -4873,18 +4930,7 @@ def cmd_run_remove(args) -> None:
     row = _require_run(reg, args.run, repo_dir)
     was_adopted = row.get("adopted") is True
     reg["runs"] = [r for r in reg["runs"] if r.get("run") != args.run]
-    rdir = _run_dir(repo_dir, args.run)
-    moved_to = None
-    if rdir.is_dir():
-        stamp = datetime.datetime.now().strftime("%Y%m%d%H%M%S")
-        dest = repo_dir / RIPPLE_DIR / REMOVED_DIR / f"{args.run}-{stamp}"
-        k = 1
-        while dest.exists():
-            k += 1
-            dest = repo_dir / RIPPLE_DIR / REMOVED_DIR / f"{args.run}-{stamp}-{k}"
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(rdir), str(dest))
-        moved_to = str(dest)
+    moved_to = _move_run_dir(repo_dir, args.run)
     _save_runs(repo_dir, reg)
     reset = _reset_propagation_log(repo_dir, args.run) if row.get("origin") == RUN_ORIGIN_CROSS else 0
     print(json.dumps({"ok": True, "run": args.run, "was_adopted": was_adopted, "moved_to": moved_to,
@@ -4902,6 +4948,7 @@ def cmd_run_list(args) -> None:
         item = {k: row.get(k) for k in ("run", "origin", "created", "approach", "reason", "seeds", "entry_identity",
                                         "adopted", "adopted_by", "adopted_on", "unadopted_by")}
         item["adopted"] = row.get("adopted") is True
+        item["adopted_before_reset"] = row.get("adopted_before_reset") is True
         item["state"] = status
         item["run_dir"] = str(_run_dir(repo_dir, row["run"]))
         if data is not None:
@@ -7861,10 +7908,13 @@ def _assemble_summary(spo_text: str, summary, data: dict, args, ctx: dict) -> tu
         rows.append([name, mdir, link])
     _put("8", _replace_table(lines, r"^##\s+8\.", _table_lines(["モジュール名", "ディレクトリ", "個別資料"], rows)))
 
-    # §9 気づき・提案メモ（自動転記の行だけを作り直し、人・AI が書いた行は残す。内容が「なし」の行は残さない）
+    # §9 気づき・提案メモ（自動転記の行を作り直し、人が書いた行は残す。内容が「なし」の行は残さない。
+    # document agent を起動するとき〔ctx["doc_agent_needed"]〕は document agent の行も消す〔agent が作り直す〕）
     hdr9, old9 = _read_table(lines, r"^##\s+9\.")
+    drop_doc = bool(ctx.get("doc_agent_needed"))
     keep = [r for r in old9 if len(r) >= 4 and not r[2].startswith(AUTO_NOTE_PREFIX) and "{内容}" not in r[2]
-            and r[2].strip() != "なし"]
+            and r[2].strip() != "なし"
+            and not (drop_doc and r[2].strip().startswith(DOC_AGENT_NOTE_PREFIXES))]
     auto = [["", "懸念", n, "保留"] for n in ctx["notes"]]
     merged = [[str(k + 1), r[1], r[2], r[3]] for k, r in enumerate([*keep, *auto])]
     if not merged:
@@ -8046,8 +8096,9 @@ def cmd_assemble_spo(args) -> None:
     `--repo-dir` の採用した調査の合算で組み立てる（採用した調査が0件なら波紋調査なしとして書く。`work/no-ripple.json` の
     有無で文言を書き分ける）。合算の要約は `{repo-dir}/work/ripple-summary.json`（ripple-summary --repo-dir の出力）。
     LLM が書く欄は変えない。
-    document agent に渡す ENTRY_POINTS（doc_entry_points）と入力の指紋（inputs_fingerprint・inputs_changed）を返す
-    （指紋の保存は commit-assemble-inputs が行う）。"""
+    document agent に渡す ENTRY_POINTS（doc_entry_points）と入力の指紋（inputs_fingerprint・inputs_changed）、document agent の
+    起動の要否（doc_agent_needed: inputs_changed が真、または SPO-{CR}-funcmap.md が無い）を返す（指紋の保存は commit-assemble-inputs が行う）。
+    doc_agent_needed が真なら §9 の document agent の行（DOC_AGENT_NOTE_PREFIXES で始まる行）を消す（agent が作り直す）。"""
     _assemble_usage(args)
     out_dir = Path(args.output_dir)
     work = out_dir / "work"
@@ -8180,13 +8231,25 @@ def cmd_assemble_spo(args) -> None:
            "documented_modules": {e["module"] for e in ledger}, "exclude_patterns": exclude_patterns,
            "testability": _memo_testability(memo_path), "notes": notes,
            "runs": merged["runs"], "no_ripple_mark": mark}
-    new_text, written, missing = _assemble_summary("\n".join(lines), summary, data, args, ctx)
+    # 入力の指紋と document agent の起動の要否は §9 を組み立てる前に求める（§9 の document agent の行を消すかを決めるため）
     hyp_section = ""
     if args.hypotheses_section_file:
         try:
             hyp_section = Path(args.hypotheses_section_file).read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError) as e:
             _err(f"--hypotheses-section-file を読めません: {args.hypotheses_section_file}（{e}）")
+    adopted_seeds = []
+    for info in merged["runs"]:
+        adopted_seeds += info["entry_point_symbols"] if info["run"] == RUN_INITIAL else info["seeds"]
+    entry_points = _doc_entry_points(work, args.entry_points, adopted_seeds)
+    fingerprint = _inputs_fingerprint(ledger_path, summary_path, mark, crs_path, entry_points,
+                                      work / DOC_REQUEST_LOG_FILE, hyp_section,
+                                      Path(args.hypotheses_file) if args.hypotheses_file else None)
+    inputs_changed = fingerprint != _saved_fingerprint(work)
+    doc_agent_needed = inputs_changed or not (out_dir / f"SPO-{args.cr}-funcmap.md").is_file()
+    ctx["doc_agent_needed"] = doc_agent_needed
+    new_text, written, missing = _assemble_summary("\n".join(lines), summary, data, args, ctx)
+    if args.hypotheses_section_file:
         spo_lines = new_text.split("\n")
         if _replace_hypotheses_section(spo_lines, hyp_section):
             written.append("5.8")
@@ -8197,13 +8260,6 @@ def cmd_assemble_spo(args) -> None:
     # 差し込んだ下書きと記録の行は、SPO の書き込みに成功した後に削除する（次の --layout-only はそのときの §2.A… から抜き出し直す）
     _remove_drafts(drafts_dir, [d.name[:-len(".md")] for d in used_drafts])
 
-    adopted_seeds = []
-    for info in merged["runs"]:
-        adopted_seeds += info["entry_point_symbols"] if info["run"] == RUN_INITIAL else info["seeds"]
-    entry_points = _doc_entry_points(work, args.entry_points, adopted_seeds)
-    fingerprint = _inputs_fingerprint(ledger_path, summary_path, mark, crs_path, entry_points,
-                                      work / DOC_REQUEST_LOG_FILE, hyp_section,
-                                      Path(args.hypotheses_file) if args.hypotheses_file else None)
     if args.metrics:
         line = {"event": "specout_doc_summary", "timestamp": datetime.datetime.now().isoformat(timespec="seconds"),
                 "repo": data.get("repo") or args.repo or "", "ripple": ripple,
@@ -8224,7 +8280,7 @@ def cmd_assemble_spo(args) -> None:
                       "sections_written": written, "sections_missing": missing, "missing_drafts": sorted(missing_drafts),
                       "module_docs_written": module_docs, "spo_file": str(spo),
                       "doc_entry_points": entry_points, "inputs_fingerprint": fingerprint,
-                      "inputs_changed": fingerprint != _saved_fingerprint(work),
+                      "inputs_changed": inputs_changed, "doc_agent_needed": doc_agent_needed,
                       "pattern_override_files": sorted(e["file"] for e in _pattern_override_rows(ledger, exclude_patterns))},
                      ensure_ascii=False))
 
@@ -8948,6 +9004,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_rrm.add_argument("--run", required=True)
     p_rrm.add_argument("--today", required=True)
     p_rrm.set_defaults(func=cmd_run_remove)
+
+    p_rrs = sub.add_parser("run-reset")
+    p_rrs.add_argument("--repo-dir", required=True)
+    p_rrs.add_argument("--run", required=True)
+    p_rrs.add_argument("--today", required=True)
+    p_rrs.set_defaults(func=cmd_run_reset)
 
     p_rl = sub.add_parser("run-list")
     p_rl.add_argument("--repo-dir", required=True)

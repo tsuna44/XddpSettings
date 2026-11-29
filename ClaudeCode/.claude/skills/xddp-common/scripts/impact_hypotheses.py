@@ -28,7 +28,7 @@ Usage:
       影響仮説のファイルを検査し、stdout と --out に同じ JSON を書く:
         ok（不足が無い）・counts（facts・facts_by_kind・hypotheses・by_verdict・by_origin〔由来の語×判定〕）・
         shortages（不足の種類ごとの一覧。knowledge_missing・knowledge_mismatch・fieldtrace_missing・unverified・
-        facts_uncovered・related_not_located・human_rejected）・shortage_counts・related_undocumented（報告だけ）・
+        facts_uncovered・related_not_located〔根拠が「人の判断:」の行を除く〕・human_rejected）・shortage_counts・related_undocumented（報告だけ）・
         knowledge_checked・fieldtrace_checked・fieldtrace_fallback・fieldtrace_unavailable。
       --know-dir の下に一緒に直す箇所の知見のディレクトリ（docs_layout.COCHANGE_DIR）が無ければ、知見の漏れ・
       写し違いを調べない（knowledge_checked=false）。--cochange-candidates（specout_fieldtrace.py candidates の
@@ -520,7 +520,9 @@ def run_check(data: dict, ledger_files: set, relations, required_keys) -> dict:
     for h in hyps:
         if h["verdict"] in ("", VERDICT_UNVERIFIED):
             add("unverified", h["id"], h["fact_id"], h["user"], h["line"])
-        if h["verdict"] == VERDICT_RELATED and h["user_is_dir"]:
+        # 根拠が「人の判断:」の行は仮説の確認のエージェントが変えない行なので、場所の不足に数えない
+        if (h["verdict"] == VERDICT_RELATED and h["user_is_dir"]
+                and not h["evidence"].startswith(HUMAN_JUDGEMENT_PREFIX)):
             add("related_not_located", h["id"], h["user"], h["line"])
         if (ORIGIN_HUMAN in h["origins"] and h["verdict"] == VERDICT_UNRELATED
                 and not h["evidence"].startswith(HUMAN_JUDGEMENT_PREFIX)):

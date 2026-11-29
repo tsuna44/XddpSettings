@@ -1,6 +1,6 @@
 # 文書化済みファイル台帳 — {CR} / {repo}
 
-> 下調べ・追加下調べ・依頼調査が追記する。`specout_bfs.py doc-targets` / `prelim-metrics` が機械的に読むため列構成を変えないこと。
+> 下調べ・追加下調べ・依頼調査が追記する。`specout_bfs.py`（`seed-preview`・`doc-targets`・`prelim-metrics`・`assemble-spo`・`ripple-summary`・`doc-request` ほか）と `impact_hypotheses.py` が機械的に読むため列構成を変えないこと。
 > 「ファイルパス」「モジュールディレクトリ」は `REPO_PATH` 相対（リポジトリ直下のファイルのモジュールディレクトリは `.`）。「工程」は `下調べ` / `追加下調べ` / `依頼調査` のいずれか。
 > 「モジュール」「モジュールディレクトリ」は `module-documentation.md`「## モジュールの決め方」で決めた組を書く。
 > 同じファイルを二度書かない（既にあれば追記しない）。セル内の `|` は `\|` にエスケープする。

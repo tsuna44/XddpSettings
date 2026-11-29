@@ -12,8 +12,8 @@
 > **`current_wave` <= `last_completed_wave` の場合は本手順を適用しないこと。**
 > それは「完了済みの波に `set-state in-progress` で戻ってしまった」状態（または `import` で不整合な checkpoint を取り込んだ状態）であり、
 > `search` が fail-loud で停止する（確定済みログを守るための正しい挙動）。`set-state` で完了済みの波へ戻さないこと。
-> 戻した場合は `specout_bfs.py run-remove --repo-dir {CR_PATH}/04_specout/{repo} --run {run} --today {TODAY}` で調査を取り除き
-> （`ripple/_removed/` に退避されます）、`{RERUN_COMMAND}` を再実行してやり直す。
+> 戻した場合は、Read `~/.claude/skills/xddp-common/procedures/ripple-redo.md`, apply "## Ripple Redo" with
+> CR: {CR}, CR_PATH: {CR_PATH}, repo: {repo}, run: {run}, TODAY: {TODAY}, REASON: same-seeds → `REDO_TEXT` に従ってやり直す。
 
 **Input:** `CR`, `CR_PATH`, `repo`, `run`, `RUN_DIR`（`{CR_PATH}/04_specout/{repo}/ripple/{run}`）, `TODAY`,
 `SPECOUT_CLASSIFY_PARALLEL`, `SPECOUT_CLASSIFY_CHUNK_SIZE`, `SPECOUT_SLICE_PYTHON_BIN`, `RERUN_COMMAND`
@@ -35,7 +35,8 @@
    続けて、スライス用チャンクを**必ず**判定し直す（決定的なので同じ結果になり、古い結果を再利用するかの判断が要らない）。
    Let `SLICE_PY` = `SPECOUT_SLICE_PYTHON_BIN`（空なら `command -v python3 || command -v python` の結果）。Run via Bash:
    `"{SLICE_PY}" ~/.claude/skills/xddp-04-specout/scripts/specout_slice.py classify --path {RUN_DIR}/work/bfs-state.json --hits {slice_chunk} --out {RUN_DIR}/work/waves/wave-{N}-chunk-S-class.json`
-   exit 5（判定エンジンが使えない）の場合は、"## Ripple Engine Check" の「### 提示文」（選択肢1〜3）を示して停止する。
+   exit 5（判定エンジンが使えない）の場合は、"## Ripple Engine Check" の「### 提示文」（選択肢1〜3。選択肢3 の `{REDO_TEXT}` は
+   この調査の `repo`・`run` で "## Ripple Redo" を `REASON: same-seeds`, `ENGINE_OFF: true` で適用して得る）を示して停止する。
    その他の exit 非0 は stderr を表示して停止する。
 2. 既存の LLM 用チャンクの classification（`{RUN_DIR}/work/waves/wave-{N}-chunk-{K}-class.json`）は、
    **line_id 集合が一致することを条件にそのまま再利用**してよい（LLM 用チャンクが0件なら classifier の再分類は不要）。一致判定の主体は

@@ -49,10 +49,9 @@
    >
    > - A: この調査をやり直す
    > - B: 不一致を承知のうえで続行する（判断を progress.md へ記録します）
-2. A が選ばれた場合: 次を案内して停止する:
-   > `specout_bfs.py run-remove --repo-dir {CR_PATH}/04_specout/{repo} --run {run} --today {TODAY}` で調査を取り除き
-   > （`ripple/_removed/` に退避されます。クロスリポジトリ伝播の調査なら、伝播の記録も未投入に戻ります）、`{RERUN_COMMAND}` を再実行してください。
-   呼び出し元が追記の文を渡した場合は、それを続けて伝える。
+2. A が選ばれた場合: Read `~/.claude/skills/xddp-common/procedures/ripple-redo.md`, apply "## Ripple Redo" with:
+   CR: {CR}, CR_PATH: {CR_PATH}, repo: {repo}, run: {run}, TODAY: {TODAY}, REASON: same-seeds
+   → `REDO_TEXT` を人に示して停止する。
 3. B が選ばれた場合: Run via Bash:
    `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_progress.py history-add --cr-path {CR_PATH} --step 4a --text "⚠️ 件数一致検証で不一致（repo: {repo} / 調査: {run} / 波: {MISMATCH_WAVES}）。人の判断により続行。"`
    そのうえで呼び出し元へ戻り、通常のフローを継続する。

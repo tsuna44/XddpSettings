@@ -9,7 +9,7 @@ repo 1つの SPO を、下調べの資料と**採用した波紋調査の合算*
 資料だけで SPO を仕上げる（`work/no-ripple.json` の有無で文言をスクリプトが書き分ける）。per-repo progress table は更新しない。
 
 **Input:** `CR`, `CR_PATH`, `repo`, `REPOS_MAP`, `ENTRY_POINTS`（人が引数で指定したエントリポイント。工程4a の引数のときだけ。空でよい。
-採用した調査のシードは `assemble-spo` が加える）, `IS_MULTI`, `XDDP_DIR`, `DOCS`, `EXCLUDE_PATTERNS`, `INCLUDE_EXTENSIONS`,
+採用した調査のシードは `assemble-spo` が加える）, `XDDP_DIR`, `DOCS`, `EXCLUDE_PATTERNS`, `INCLUDE_EXTENSIONS`,
 `SPECOUT_MAX_FILES_PER_MODULE`, `SPECOUT_MAX_AFFECTED_FILES`, `EFFECTIVE_DIAGRAM_LEVEL`, `EFFECTIVE_SEQUENCE_LEVELS`,
 `EFFECTIVE_SPO_DETAIL_LEVEL`（"## Specout Doc Levels" の返り値）, `RERUN_COMMAND`（止まったときに人が再実行するコマンド）, `TODAY`,
 `SPECOUT_SLICE`, `SPECOUT_SLICE_PYTHON_BIN`, `SPECOUT_SLICE_H_AS`, `DESIGN_COCHANGE_MIN_FIELDS`, `DESIGN_COCHANGE_MAX_DEPTH`（手順4.9.1 の影響仮説の再検査で使う）
@@ -106,7 +106,8 @@ Let `OUT` = `{CR_PATH}/04_specout/{repo}`、`WORK` = `{OUT}/work`、
       > 上限（`SPECOUT_MAX_AFFECTED_FILES`。この repo の累計）の残りの範囲で追加下調べをやり直します。
 
 4.9. **影響仮説の再検査と §5.8 の本文（スクリプト。手順4 を行ったかによらず行う）** — `HW` = `{WORK}/hypotheses`。
-   1. `{OUT}/SPO-{CR}-hypotheses.md` があり、`{HW}/check.json` が無いか影響仮説のファイルより古ければ（人が影響仮説のファイルを直した場合等）:
+   1. `{OUT}/SPO-{CR}-hypotheses.md` があり、`{HW}/check.json` が無いか、影響仮説のファイルまたは台帳（`{WORK}/documented-files.md`）より古ければ
+      （人が影響仮説のファイルを直した場合、追加下調べ・依頼調査で台帳が増えた場合等）:
       1. Read `~/.claude/skills/xddp-common/procedures/ripple-engine-setup.md`, apply "## Ripple Engine Setup" with:
            SPECOUT_SLICE: {SPECOUT_SLICE}, SPECOUT_SLICE_PYTHON_BIN: {SPECOUT_SLICE_PYTHON_BIN}, ON_FAILURE: fallback
          → let `SLICE_PY`, `EFFECTIVE_SLICE_ENGINE`, `FALLBACK_NOTE`, `FALLBACK_FROM`, `FALLBACK_TO`, `SETUP_ERROR`。
@@ -138,11 +139,17 @@ Let `OUT` = `{CR_PATH}/04_specout/{repo}`、`WORK` = `{OUT}/work`、
    （§1・§1.x〔採用した調査ごとの1行〕・§5.0・§5.1・§5.2・§5.5・§5.8〔手順4.9.2 の本文〕・§8・§9〔採用した各調査の検証スイープの未記録・未実施の転記を含む〕）を書く。
    名指しで調べた除外パターンのファイル（台帳の工程 `依頼調査` の行のうち除外パターンに一致するもの）は、§5.5・影響の一覧
    （§1 の検出モジュール数・採用した調査が0件の §5.0・§5.1）から外し、§8 に注記する。
-   stdout の `sections_written`・`inputs_changed`・`inputs_fingerprint`・`doc_entry_points`・`missing_drafts`・`pattern_override_files` を保持する。
+   stdout の `sections_written`・`sections_missing`・`inputs_changed`・`inputs_fingerprint`・`doc_agent_needed`・`doc_entry_points`・`missing_drafts`・
+   `pattern_override_files`・`module_docs_written` を保持する。
+   `doc_agent_needed` が true なら、`assemble-spo` は §9 の document agent の行（内容が「❓ 影響仮説 」「⚠️ 影響仮説の機械検査で残った不足」
+   「⚠️ 非機能特性の懸念」で始まる行）を消している（手順6 の document agent が作り直す）。
    exit 1 で「§2.A… が下書きの抜き出しの後に変わっています」と報告された場合は、stderr を示し、人が `work/module-drafts/{モジュール名}.md` と
    SPO の節を見比べて残す方に揃え、`work/module-drafts/.source-sha256.json` からそのモジュールの行を消してから `{RERUN_COMMAND}` を
    再実行するよう案内して `stopped`。
    `missing_drafts` が空でなければ、そのモジュールに資料が無い旨を人へ伝える（処理は止めない）。
+   `sections_missing` が空でなければ、人へ伝える（処理は止めない）:
+   > ⚠️ {repo}: SPO に見出しが無いため、スクリプトが書く欄 {sections_missing をカンマ区切り} を書けませんでした。
+   > テンプレート（`04_specout-summary-template.md`）の見出しを SPO に戻してから `{RERUN_COMMAND}` を再実行してください。
 
 6. **SPO の LLM が書く欄と funcmap（LLM・1回）** — 下記「### document agent の起動と lint」を行う。止まった場合は `stopped`。
 
@@ -154,18 +161,18 @@ Let `OUT` = `{CR_PATH}/04_specout/{repo}`、`WORK` = `{OUT}/work`、
 
 8. **成功の記録** — Run via Bash: `"$PY" "$BFS" finish-record --repo-dir {OUT} --status ok --today {TODAY}`。
    `FINISH_STATUS` = `ok`。`REWRITTEN_SECTIONS` = 手順5 の `sections_written`（スクリプトが書く節。§5.8 を含む）と、document agent を起動した場合は LLM が書く欄
-   （§2〜§4・§5.3・§5.4・§5.6・§5.7・§7）。
+   （§2〜§4・§5.3・§5.4・§5.6・§5.7・§7・§9 の document agent の行・§10）。
 
 ### document agent の起動と lint
 
-`inputs_changed` が false で、`{OUT}/SPO-{CR}-funcmap.md` がある場合は agent を起動せず、
+手順5 の stdout の `doc_agent_needed` が false の場合は agent を起動せず、
 「{repo}: SPO の入力に変更が無いため、LLM が書く欄は前回のまま残しました」と伝えて、下記の lint だけを行う。
 それ以外は **Agent tool** で `subagent_type=xddp-specout-document-agent` を起動する。渡す入力:
 ```
 CR_NUMBER: {CR}
 REPO_NAME: {repo}
 CRS_FILE: {CR_PATH}/03_change-requirements/CRS-{CR}.md
-MODULE_DOC_FILES: {資料のあるモジュールの資料の一覧。統合パスは SPO-{CR}.md の §2.A…、分割パスは modules/ 配下}
+MODULE_DOC_FILES: {手順5 の stdout の module_docs_written をカンマ区切り（分割パス）。空なら {OUT}/SPO-{CR}.md（統合パス。資料は §2.A…）}
 PATTERN_OVERRIDE_FILES: {pattern_override_files（組み立ての stdout）をカンマ区切り。空可}
 FUNCMAP_COUNTS_FILE: {FUNCMAP_COUNTS_FILE}
 DISCOVERY_LOGS: {DISCOVERY_LOGS（採用した調査が0件なら空）}
@@ -211,14 +218,14 @@ agent を起動し、返答が `OK:` で、lint に F0 が無く止まらなか�
 - 手順1（`doc-targets --auto-assign`）・手順2（`funcmap-counts`）・手順3（`ripple-summary`）・手順4.9（影響仮説の再検査と §5.8 の本文）・手順5（`assemble-spo`）・
   手順7（調査ごとの要約）はスクリプトで冪等であり、先頭から再実行してよい。人が `work/module-assignments.json` に書いた組は変わらない
   （自動の割り当ては採用した調査で作り直す）。モジュール資料・台帳・累積観察メモは変えず、スクリプトが書く欄（SPO の §1・§1.x・§5.0・
-  §5.1・§5.2・§5.8・§8・§9 の自動転記の行と、モジュール資料の「波紋調査の結果」）だけを作り直す。SPO §5.5 は行を作り直し、累積観察メモに
+  §5.1・§5.2・§5.8・§8・§9 の自動転記の行〔`doc_agent_needed` が true なら document agent の行も消す〕と、モジュール資料の「波紋調査の結果」）だけを作り直す。SPO §5.5 は行を作り直し、累積観察メモに
   行の無いファイルは既存の値（`未確認` 以外）を残す。
 - 手順4（追加下調べ）の途中で止まった場合: 再実行すると、手順3 の `prelim_gap_files` に残ったファイルだけが再び対象になる
   （台帳に行のあるファイルと `work/prelim-gap-reviewed.md` に記録したファイルは対象外。下調べのエージェントは資料・観察メモを
   書いた後に台帳の行を書くため、台帳に行があれば資料と観察メモは書き終えている）。対象の件数は `SPECOUT_MAX_AFFECTED_FILES`
   （この repo の累計）の残りまで。書き先に前回の途中の記述があれば、エージェントがそのファイルの記述を置き換える（二重にしない）。
 - 手順6（document agent の起動と lint）で止まった場合: 手順5 の `assemble-spo` を再実行する（スクリプトが書く欄は同じ内容になり、
-  LLM が書く欄は変えない）。document agent の入力の指紋（`work/assemble-inputs.json`）は、agent が成功し lint で止まらなかった
+  LLM が書く欄は変えない。ただし `doc_agent_needed` が true なら §9 の document agent の行は消え、この後に起動する document agent が作り直す）。document agent の入力の指紋（`work/assemble-inputs.json`）は、agent が成功し lint で止まらなかった
   ときにだけ保存される。保存された指紋が今回の `inputs_fingerprint` と一致すれば（`inputs_changed` が false）、LLM が書く欄
-  （§2・§3・§4 の集約・§5.3・§5.4・§5.6・§5.7・§7）と funcmap は書き終えているため、agent を起動せず lint だけを行う。
+  （§2・§3・§4 の集約・§5.3・§5.4・§5.6・§5.7・§7・§9 の document agent の行・§10）と funcmap は書き終えているため、agent を起動せず lint だけを行う。
   一致しなければ agent を再起動する（SPO サマリーへの書き込みは Edit 置換で、funcmap は作り直しが正のため、二重にならない）。

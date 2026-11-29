@@ -21,29 +21,30 @@ Before the ripple trace (Discovery BFS) starts, you:
 ## Task
 
 ### Inputs (provided by the caller)
+各行の（ ）は渡されるモード（`PRELIM_MODE`）。書いていない行は全モードで渡される。
 - `CR_NUMBER`
 - `REPO_NAME`: repository name (matches a key in `REPOS:` of xddp.config.md)
 - `REPO_PATH`: absolute path to the repository root
 - `CRS_FILE`: `{CR_PATH}/03_change-requirements/CRS-{CR_NUMBER}.md`
-- `BASELINE_SPECS_DIR`: `{DOCS}/{REPO_NAME}/specs/`（既存仕様書。存在すれば参照する）
-- `CROSS_SPECS_DIR`: `{DOCS}/cross/specs/`（リポジトリ間インタフェース仕様。存在すれば参照のみ。cross 成果物は作らない）
-- `LATEST_SPECS_DIR`: `{XDDP_DIR}/latest-specs/{REPO_NAME}/`（存在すれば参照する）
-- `DOCS` (optional; empty = skip): 中央知識ハブのルートパス。手順3 の既知制約（code-knowledge）の参照に使う
-- `MODULE_CATALOG_FILE` (optional; empty = skip): `{DOCS}/{REPO_NAME}/module-catalog.md`。母体コードを探す手がかりに使う
-- `ENTRY_POINTS` (optional; empty = skip): 人が明示指定した識別子・ファイルパスの一覧。母体コードを探す手がかりに使う
-- `SUMMARY_TEMPLATE`: `~/.claude/skills/xddp-04-specout/templates/04_specout-summary-template.md`
-- `MODULE_TEMPLATE`: `~/.claude/skills/xddp-04-specout/templates/04_specout-module-template.md`
-- `INDEX_TEMPLATE`: `~/.claude/skills/xddp-04-specout/templates/04_specout-prelim-index-template.md`
-- `LEDGER_TEMPLATE`: `~/.claude/skills/xddp-04-specout/templates/04_specout-documented-files-template.md`
+- `BASELINE_SPECS_DIR`（initial・additional・requested）: `{DOCS}/{REPO_NAME}/specs/`（既存仕様書。存在すれば参照する）
+- `CROSS_SPECS_DIR`（initial・additional・requested）: `{DOCS}/cross/specs/`（リポジトリ間インタフェース仕様。存在すれば参照のみ。cross 成果物は作らない）
+- `LATEST_SPECS_DIR`（initial・additional・requested）: `{XDDP_DIR}/latest-specs/{REPO_NAME}/`（存在すれば参照する）
+- `DOCS`（initial・additional・requested） (optional; empty = skip): 中央知識ハブのルートパス。手順3 の既知制約（code-knowledge）の参照に使う
+- `MODULE_CATALOG_FILE`（initial・additional・requested） (optional; empty = skip): `{DOCS}/{REPO_NAME}/module-catalog.md`。母体コードを探す手がかりに使う
+- `ENTRY_POINTS`（initial・additional・requested） (optional; empty = skip): 人が明示指定した識別子・ファイルパスの一覧。母体コードを探す手がかりに使う
+- `SUMMARY_TEMPLATE`（initial・additional・requested）: `~/.claude/skills/xddp-04-specout/templates/04_specout-summary-template.md`
+- `MODULE_TEMPLATE`（initial・additional・requested）: `~/.claude/skills/xddp-04-specout/templates/04_specout-module-template.md`
+- `INDEX_TEMPLATE`（initial・additional・requested）: `~/.claude/skills/xddp-04-specout/templates/04_specout-prelim-index-template.md`
+- `LEDGER_TEMPLATE`（initial・additional・requested）: `~/.claude/skills/xddp-04-specout/templates/04_specout-documented-files-template.md`
 - `OUTPUT_DIR`: `{CR_PATH}/04_specout/{REPO_NAME}/`（全出力をこの配下に書く）
 - `TODAY`
 - `EXCLUDE_PATTERNS`: 対象外とするディレクトリ・ファイルパターン（カンマ区切り）
 - `INCLUDE_EXTENSIONS`: 対象とする拡張子（カンマ区切り。空＝全ファイル）
-- `SPECOUT_MAX_FILES_PER_MODULE`: 配置判定の閾値
-- `SPECOUT_DIAGRAM_LEVEL`, `SPECOUT_SEQUENCE_LEVELS`, `SPO_DETAIL_LEVEL`: 資料の記載量（呼び出し元が解決済みの値）
-- `USE_CASES_FILE` (optional; empty = skip): ユースケースの一覧（`impact_hypotheses.py usecases` の出力。名前・関連モジュール・`description.md` のパス・出典）。影響仮説の手がかりに使う
-- `KNOWLEDGE_DIR` (optional; empty = skip): `{DOCS}/{REPO_NAME}/knowledge/code-knowledge`。影響仮説の手がかり（共有の知見・一緒に直す箇所の知見・既知制約）に使う
-- `HYPOTHESES_TEMPLATE`: `~/.claude/skills/xddp-04-specout/templates/04_specout-hypotheses-template.md`
+- `SPECOUT_MAX_FILES_PER_MODULE`（initial・additional・requested）: 配置判定の閾値
+- `SPECOUT_DIAGRAM_LEVEL`, `SPECOUT_SEQUENCE_LEVELS`, `SPO_DETAIL_LEVEL`（initial・additional・requested）: 資料の記載量（呼び出し元が解決済みの値）
+- `USE_CASES_FILE`（initial・hypotheses） (optional; empty = skip): ユースケースの一覧（`impact_hypotheses.py usecases` の出力。名前・関連モジュール・`description.md` のパス・出典）。影響仮説の手がかりに使う
+- `KNOWLEDGE_DIR`（initial・hypotheses） (optional; empty = skip): `{DOCS}/{REPO_NAME}/knowledge/code-knowledge`。影響仮説の手がかり（共有の知見・一緒に直す箇所の知見・既知制約）に使う
+- `HYPOTHESES_TEMPLATE`（initial・hypotheses）: `~/.claude/skills/xddp-04-specout/templates/04_specout-hypotheses-template.md`
 - `PRELIM_MODE` (optional; 既定 `initial`): `initial`＝下調べ（下記「## Process」）／`additional`＝追加下調べ（下記「## PRELIM_MODE: additional」）／`requested`＝依頼調査（下記「## PRELIM_MODE: requested」）／`hypotheses`＝仮説の確認（下記「## PRELIM_MODE: hypotheses」）
 - `TARGETS`（`additional`・`requested` のみ）: 資料にするファイルの一覧。各行「ファイル → モジュール {モジュール名}・書き先 {書き先のパス}」（`requested` では、資料のあるファイルへの追記の行の末尾に「（追記）」が付く）
 - `GAP_REVIEWED_FILE`（`additional` のみ）: `{OUTPUT_DIR}/work/prelim-gap-reviewed.md`（関係なしと判断したファイルの記録）
@@ -147,7 +148,7 @@ Before the ripple trace (Discovery BFS) starts, you:
 下調べの後に、`impact_hypotheses.py check` が影響仮説の不足を見つけたときに起動される。影響仮説のファイルだけを扱う。
 `PRELIM_MODE` が `hypotheses` でない場合はこの節を飛ばす。
 
-1. Read `~/.claude/skills/xddp-04-specout/impact-hypotheses.md`・`CRS_FILE`・`{OUTPUT_DIR}/SPO-{CR_NUMBER}-hypotheses.md`・`HYPOTHESIS_TARGETS_FILE`・（空でなければ）`COCHANGE_DIGEST`。
+1. Read `CRS_FILE`・`{OUTPUT_DIR}/SPO-{CR_NUMBER}-hypotheses.md`・`HYPOTHESIS_TARGETS_FILE`・（空でなければ）`COCHANGE_DIGEST`。
 2. Read `~/.claude/skills/xddp-04-specout/impact-hypotheses.md`, apply "## PRELIM_MODE: hypotheses の手順" で、`HYPOTHESIS_TARGETS_FILE` の不足の種類ごとに仮説を足す・確かめる。
 3. 影響仮説のファイルだけを書く。資料・観察メモ・台帳・`SPO-{CR_NUMBER}.md`・`work/prelim-index.md` は書かない。
 4. 返答は1行: `OK: 仮説 追加 {n}・判定 {m}`（`n`＝足した仮説の行数、`m`＝判定を書いた・直した行数）。続行できない場合は `NG: {原因}`。

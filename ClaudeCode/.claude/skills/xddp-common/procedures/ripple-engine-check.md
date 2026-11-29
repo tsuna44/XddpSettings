@@ -25,15 +25,15 @@
 
 ### 提示文
 
+選択肢3 の `{REDO_TEXT}` は、提示文を示す側が、その調査の `CR`・`CR_PATH`・`repo`・`run`・`TODAY` で
+Read `~/.claude/skills/xddp-common/procedures/ripple-redo.md`, apply "## Ripple Redo"（`REASON: same-seeds`, `ENGINE_OFF: true`）を適用して得る。
+
 > ⚠️ {repo} の波紋調査 `{run}` はスライス判定（tree-sitter）で探索を始めましたが、この環境では tree-sitter を使えません。
 > 1. tree-sitter を使える Python を指定して再実行する: `SPECOUT_SLICE_PYTHON_BIN` に tree-sitter を入れた Python のパスを
 >    設定するか、今の Python に `pip install -r ~/.claude/skills/xddp-04-specout/scripts/requirements-slice.txt` で入れてから、
 >    `{RERUN_COMMAND}` を再実行する（探索の途中から、スライス判定のまま続く）。
 > 2. この調査の残りの波を規則判定に切り替えて続ける（探索済みの波の結果は残る。以降の波は、グローバル変数の読み手・
 >    関数の外のヒットの値を追わず、要約を使った判定と再訪をしない。discovery-log に切り替えが記録される）。
-> 3. 調査を取り除き、規則判定で最初から探索する:
->    `specout_bfs.py run-remove --repo-dir {CR_PATH}/04_specout/{repo} --run {run} --today {TODAY}` で調査を取り除き
->    （`ripple/_removed/` に退避されます。クロスリポジトリ伝播の調査なら、伝播の記録も未投入に戻ります）、
->    `SPECOUT_SLICE: off` で `{RERUN_COMMAND}` を再実行する。
+> 3. 調査を規則判定で最初からやり直す: {REDO_TEXT}
 
 他のプロシージャが判定エンジンを使えない（exit 5）ことを人へ伝えるときは、この「### 提示文」を示す。

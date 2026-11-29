@@ -252,7 +252,9 @@ class CheckTest(_Base):
                                  evidence="y は S を使わない"),
                              hyp("H-004", user="`src/b/z.c::w`", origin="人が追加", verdict="関係なし",
                                  evidence="人の判断: 不要（2026-11-21）"),
-                             hyp("H-005", user="`src/b/q.c::r`", verdict="")])
+                             hyp("H-005", user="`src/b/q.c::r`", verdict=""),
+                             hyp("H-006", user="`src/d/`", origin="人が追加", verdict="関係あり",
+                                 evidence="人の判断: ディレクトリ全体が関係する（2026-11-29）")])
         code, res, _e = self.check()
         self.assertEqual(code, 3)
         self.assertTrue(self.out.exists())

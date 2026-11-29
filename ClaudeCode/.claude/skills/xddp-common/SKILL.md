@@ -252,6 +252,7 @@ CHD（変更設計書）がインデックス + UR別内容ファイルに分割
 - `ripple-count-check.md` — Ripple Count Check: 波紋調査の件数一致検証と不一致の扱い
 - `ripple-wave-resume.md` — Ripple Wave Resume: 波の途中の失敗を人が手で復旧する手順
 - `ripple-run.md` — Ripple Run: 工程4a の初回以外の波紋調査の作成・再開・採用
+- `ripple-redo.md` — Ripple Redo: 波紋調査のやり直しの案内（調査の種類とやり直しの理由で文を選ぶ）
 - `ripple-run-outputs.md` — Ripple Run Outputs: 完了した波紋調査1つの出力（要約・全量・検証スイープ・伝播グラフ）
 - `specout-doc-levels.md` — Specout Doc Levels: スペックアウト資料の記載量の決定
 - `specout-finish.md` — Specout Finish: 採用した波紋調査の合算による SPO の仕上げ

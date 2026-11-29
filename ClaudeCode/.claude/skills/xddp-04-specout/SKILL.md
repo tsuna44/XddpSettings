@@ -210,8 +210,7 @@ Read `~/.claude/skills/xddp-common/procedures/ripple-engine-check.md`, apply "##
 Read `~/.claude/skills/xddp-common/procedures/ripple-count-check.md`, apply "## Ripple Count Check" with:
   CR: {CR}, CR_PATH: {CR_PATH}, repo: {repo}, run: initial, RUN_DIR: {R0}, RERUN_COMMAND: `/xddp-04-specout {CR}`, TODAY: {TODAY},
   WAVE_WRITE_COMPLETE: {`status --brief` の `wave_write_complete`}
-（不一致で A〔やり直し〕を選んだ場合の案内には「下調べ資料と候補表は残り、シード確認（Step A-Seed）から再開します」を添える。
-状態ファイルが無い repo は、波ループで `complete` になったときに検証される）
+（状態ファイルが無い repo は、波ループで `complete` になったときに検証される）
 
 `{R0}/work/bfs-state.md` は bfs-state.json から自動生成される人可読ビューであり、直接参照・編集しない。
 
@@ -620,9 +619,7 @@ Let `ACTIVE_RUNS` = `AFFECTED_REPOS` のうち、上表の判定または Step A
   CR: {CR}, CR_PATH: {CR_PATH}, ACTIVE_RUNS: {ACTIVE_RUNS}, REPOS_MAP: {REPOS_MAP}, SLICE_PY: {SLICE_PY}, PROBE_ENGINE: {PROBE_ENGINE},
   EXCLUDE_PATTERNS: {EXCLUDE_PATTERNS}, INCLUDE_EXTENSIONS: {INCLUDE_EXTENSIONS},
   SPECOUT_CLASSIFY_CHUNK_SIZE: {SPECOUT_CLASSIFY_CHUNK_SIZE}, SPECOUT_CLASSIFY_PARALLEL: {SPECOUT_CLASSIFY_PARALLEL},
-  SEED_GATE_DONE: true,
-  SEED_GATE_NOTE: `下調べ資料と候補表は残り、シード確認（Step A-Seed）から再開します。候補表 work/seed-candidates.md で採否を見直すか、/xddp-04-specout {CR} {識別子またはファイルパス…} で起点を追加してください`,
-  TODAY: {TODAY}
+  SEED_GATE_DONE: true, TODAY: {TODAY}
 → let `COMPLETED`, `SEED_SUMMARY_FAILED`, `WAVE_FAILED`, `ZERO_SEED`.
 
 **初回の調査の出力と採用:** 次の repo（`INITIAL_DONE_REPOS`）について、
@@ -659,7 +656,9 @@ DETAIL_STEP: `Step A: 波紋調査の途中で停止（{repo をカンマ区切�
 `SEED_FAILED_REPOS`（Step A-Seed 手順0 で外した repo。候補表が作られなかった repo）があれば、その一覧と
 discovery-setup の返答を提示し、`/xddp-04-specout {CR}` を再実行するよう案内する（初回の調査が無いため、再実行で
 Step A-Prelim から始まる。下調べ資料は再利用される）。この場合は Step A-Document 以降へ進まずに停止する。
-`ENGINE_BLOCKED_REPOS` が空でなければ、その一覧と "## Ripple Engine Check" の「### 提示文」の選択肢1・3の案内を再掲し、上記の
+`ENGINE_BLOCKED_REPOS` が空でなければ、その一覧と "## Ripple Engine Check" の「### 提示文」の選択肢1・3の案内を再掲し（選択肢3 の
+`{REDO_TEXT}` は、repo ごとに初回の調査 `initial` で Read `~/.claude/skills/xddp-common/procedures/ripple-redo.md`, apply "## Ripple Redo"
+〔`REASON: same-seeds`, `ENGINE_OFF: true`〕を適用して得る）、上記の
 per-repo progress table の更新を行ったうえで "## Progress Update" を CR_PATH: {CR_PATH}, STEP_NUM: 4a, STATE: 🔄 進行中,
 DETAIL_STEP: `Step A: 判定エンジンが使えないため停止（{ENGINE_BLOCKED_REPOS をカンマ区切り}）` で適用し、Step A-Document 以降へ
 進まずに停止する（外した repo は、選択肢1で再実行すると波ループの途中から続く）。
@@ -690,7 +689,8 @@ repo ごとに Run via Bash: `PY=$(command -v python3 || command -v python) && "
     `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-04-specout/scripts/specout_slice.py callslot-choose --mark-started --out {O}/work/callslot-seeds.json`
     （調査は `not-started` で記録にあり、"## Ripple Run" はシンボルを行の `seeds` から取って初期化する）。
 - `pending` が false:
-  - `callslot` の行の `state` が `in-progress`・`not-started` → 続ける。
+  - `callslot` の行の `state` が `in-progress`・`not-started` → 続ける（行の `unadopted_by` が空でなければ、下の `REPO_RUNS[repo]` の `adopt` を
+    false にする。人・工程5 が取り消した調査を採用し直さない）。
   - `complete` で `adopted` が false、かつ `unadopted_by` が空 → 出力と採用だけを行う。
   - それ以外（行が無い・採用済み・人が取り消した・取り除いた）→ 何もしない（人が `/xddp-investigate` で取り消した・取り除いた
     `callslot` を作り直さず、採用し直さない）。
@@ -715,7 +715,7 @@ Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
 各リポジトリの SPO を、下調べの資料と採用した波紋調査の合算から**順次**仕上げる。For each `{repo}` in `AFFECTED_REPOS`:
 
 Read `~/.claude/skills/xddp-common/procedures/specout-finish.md`, apply "## Specout Finish" with:
-  CR: {CR}, CR_PATH: {CR_PATH}, repo: {repo}, REPOS_MAP: {REPOS_MAP}, ENTRY_POINTS: {ENTRY_POINTS_BY_REPO[repo]}, IS_MULTI: {IS_MULTI},
+  CR: {CR}, CR_PATH: {CR_PATH}, repo: {repo}, REPOS_MAP: {REPOS_MAP}, ENTRY_POINTS: {ENTRY_POINTS_BY_REPO[repo]},
   XDDP_DIR: {XDDP_DIR}, DOCS: {DOCS}, EXCLUDE_PATTERNS: {EXCLUDE_PATTERNS}, INCLUDE_EXTENSIONS: {INCLUDE_EXTENSIONS},
   SPECOUT_MAX_FILES_PER_MODULE: {SPECOUT_MAX_FILES_PER_MODULE}, SPECOUT_MAX_AFFECTED_FILES: {SPECOUT_MAX_AFFECTED_FILES},
   EFFECTIVE_DIAGRAM_LEVEL: {EFFECTIVE_DIAGRAM_LEVEL}, EFFECTIVE_SEQUENCE_LEVELS: {EFFECTIVE_SEQUENCE_LEVELS},
@@ -735,18 +735,19 @@ After all per-repo Document phases are complete, synthesise `{CR_PATH}/04_specou
 
 Read all `{CR_PATH}/04_specout/{repo}/SPO-{CR}.md` files. Identify:
 - Symbols, types, or functions from repo-A that are imported or called by repo-B
-- HTTP API calls from one repo to another
+- Interface calls from one repo to another (function calls, RPC/HTTP, bus/IPC messages, etc.)
 - Shared data structures, event schemas, or message payloads
-- Shared database tables (read/write by multiple repos)
+- Shared persistent stores (DB tables, files, flash/EEPROM regions, etc.) read or written by multiple repos
 - Shared constants, enum values, or macro definitions referenced across repos
 
 Write `{CR_PATH}/04_specout/cross/SPO-{CR}-cross.md` using `~/.claude/skills/xddp-04-specout/templates/04_specout-cross-repo-template.md`:
-- Section 2: リポジトリ間構造図 (Mermaid C4/component diagram)
-- Section 3: リポジトリ間シーケンス図 (if `EFFECTIVE_SEQUENCE_LEVELS` includes `repository`)
+- Section 1: 概要 (対象リポジトリと各リポジトリの SPO への参照の表)
+- Section 2: 構造図 (Mermaid C4/component diagram)
+- Section 3: シーケンス図 (if `EFFECTIVE_SEQUENCE_LEVELS` includes `repository`)
 - Section 4: 共有インタフェース一覧 (インタフェース名 / 提供リポジトリ / 消費リポジトリ / 型・プロトコル / バージョン / breaking変更有無 — 検出なしの場合は「なし」)
 - Section 5: リポジトリ間共有定数・列挙値 (識別子 / 値 / 定義リポジトリ / 参照リポジトリ / 用途 — 検出なしの場合は「なし」)
 - Section 6: リポジトリ間共有データ型関連図 (OOP言語: Mermaid classDiagram / 手続き型: テキスト表形式 — 共有データ型が検出された場合のみ。検出なしの場合は省略)
-- Section 7: データアクセスマトリクス (`EFFECTIVE_DIAGRAM_LEVEL` = `full` の場合のみ、または同一リソースへの並列書き込み・共有バッファアクセスが検出された場合)
+- Section 7: データアクセスマトリクス（CRUD/Read-Write/Set-Clear 等） (`EFFECTIVE_DIAGRAM_LEVEL` = `full` の場合のみ、または同一リソースへの並列書き込み・共有バッファアクセスが検出された場合)
 - Section 8: データモデル（ER図・データ構造定義）(`EFFECTIVE_DIAGRAM_LEVEL` = `full` の場合のみ、またはデータ構造変更がある場合。Mermaid `erDiagram` または `classDiagram`)
 - Section 9: データフロー図（DFD）(リポジトリ間データフローが識別された場合のみ。識別されなかった場合は「対象外（理由：リポジトリ間データフローなし）」と記載)
 - Section 10: 追加提案図 (タイミング図：リアルタイム・組み込み系プロジェクトでは★必須。その他は任意)
@@ -908,7 +909,7 @@ Set `max_rounds` = `EFFECTIVE_REVIEW_MAX_ROUNDS_SPO`（Step 0.55 で解決済み
 
 For each `{repo}` in `AFFECTED_REPOS` (run review loops sequentially per repo):
 
-（repo が "cross" 以外の場合のみ）レビュアーに渡す資料を決める（ラウンドループの外・repo ループ内で1回のみ）:
+レビュアーに渡す資料を決める（ラウンドループの外・repo ループ内で1回のみ）:
 - `DIRECT_MODULE_DOCS` = 分割パス（`{CR_PATH}/04_specout/{repo}/modules/` がある）の場合だけ、次のモジュールの資料
   （`modules/{モジュール名}-spo.md`。サブディレクトリ分割したモジュールは `modules/{モジュール名}/` 配下の `.md` も）:
   - 採用した波紋調査がある repo: `{CR_PATH}/04_specout/{repo}/work/ripple-summary.json`（採用した調査の合算）の `direct_modules`
@@ -926,9 +927,8 @@ While `issues_remain` and `round ≤ max_rounds`:
    REFERENCE_FILES: [
      {CR_PATH}/01_requirements/ (all .md),
      {CR_PATH}/03_change-requirements/CRS-{CR}.md,
-     （repo が "cross" 以外の場合のみ追加）{DIRECT_MODULE_DOCS},
-     （repo が "cross" 以外で、存在する場合のみ追加）{CR_PATH}/04_specout/{repo}/SPO-{CR}-hypotheses.md,
-     （repo が "cross" の場合のみ追加）{CR_PATH}/04_specout/{repo}/modules/ (all .md, including subdirectories)
+     {DIRECT_MODULE_DOCS},
+     （存在する場合のみ追加）{CR_PATH}/04_specout/{repo}/SPO-{CR}-hypotheses.md
    ],
    REVIEW_ROUND: {round}, OUTPUT_FILE: {CR_PATH}/04_specout/{repo}/review/04_specout-review.md,
    （`CR_PROFILE` = `quick` の場合のみ追加）EXTRA_REVIEWER_PARAMS: QUICK_PROFILE: `true`,
@@ -971,7 +971,7 @@ in this skill's scope; the expanded result is a plain multi-line string, not a t
 {for each repo in AFFECTED_REPOS:}
 - {repo}: `{CR_PATH}/04_specout/{repo}/SPO-{CR}.md`{`work/no-ripple.json` がある repo は「（初回の波紋調査なし・人の判断）」}{採用した調査があれば「（採用した調査 {件数} 件: {名前…}）」}
   {`modules/` がある場合のみ}- モジュール: `{CR_PATH}/04_specout/{repo}/modules/`
-  {`SPO-{CR}-hypotheses.md` がある場合のみ}- 影響仮説（全量。人が判定を直してよい。直したら SPO の仕上げで再検査され §5.8 に反映される）: `{CR_PATH}/04_specout/{repo}/SPO-{CR}-hypotheses.md`
+  {`SPO-{CR}-hypotheses.md` がある場合のみ}- 影響仮説（全量。人が判定を直してよい。直した場合は、この確認の後に SPO の仕上げをやり直して §5.8・§7・§9 に反映するかを尋ねます）: `{CR_PATH}/04_specout/{repo}/SPO-{CR}-hypotheses.md`
   {採用した調査がある repo のみ}- 波紋調査の結果（採用した調査の合算の全量）: `{CR_PATH}/04_specout/{repo}/ripple-summary.md`
   {採用した調査ごとに、`ripple-graph.md` と `ripple-tree.md` の両方がある場合のみ}- 伝播の経路（{名前}）: `{CR_PATH}/04_specout/{repo}/ripple/{名前}/ripple-graph.md`（モジュール単位）・`{CR_PATH}/04_specout/{repo}/ripple/{名前}/ripple-tree.md`（関数単位）
   {採用した調査ごとに}- Discovery ログ（{名前}）: `{CR_PATH}/04_specout/{repo}/ripple/{名前}/discovery-log.md`
@@ -980,7 +980,7 @@ in this skill's scope; the expanded result is a plain multi-line string, not a t
 - cross: `{CR_PATH}/04_specout/cross/SPO-{CR}-cross.md`
   - AIレビュー: `{CR_PATH}/04_specout/cross/review/04_specout-cross-review.md`
 
-モジュール資料への修正は再実行でも残ります。再実行で調査結果・CRS・エントリポイント・影響仮説が変わると、SPO の §2〜§4・§5.3・§5.4・§5.6・§5.7・§7 は書き直されます（§5.8 は毎回スクリプトが書き直します）。
+モジュール資料への修正は再実行でも残ります。再実行で調査結果・CRS・エントリポイント・影響仮説が変わると、SPO の §2〜§4・§5.3・§5.4・§5.6・§5.7・§7・§9 の document agent の行・§10 は書き直されます（§5.8 は毎回スクリプトが書き直します）。
 工程4a の完了後にシンボルを足して調べる・調査を採用する・取り消す場合は `/xddp-investigate {CR}` を使います。
 ```
 
@@ -992,8 +992,40 @@ Read `~/.claude/skills/xddp-common/procedures/human-review-gate.md`, apply "## H
   REVISE_COMMAND: `/xddp-revise {CR} specout`（対象リポジトリを指定）
 → let `CHANGED`.
 
-If `CHANGED`:
-- For each `{repo}` in `AFFECTED_REPOS`: Read `~/.claude/skills/xddp-common/procedures/final-review-pass.md`,
+**影響仮説を直した場合の SPO の仕上げのやり直し（`CHANGED` によらず行う）:**
+Let `FINISHED_REPOS` = 空。
+Let `HYP_EDITED_REPOS` = `AFFECTED_REPOS` のうち、`{CR_PATH}/04_specout/{repo}/SPO-{CR}-hypotheses.md` が
+`{CR_PATH}/04_specout/{repo}/work/hypotheses/check.json` より新しい repo（`check.json` が無ければ新しいとみなす）。
+`HYP_EDITED_REPOS` が空でなければ、人に尋ねる:
+> {HYP_EDITED_REPOS をカンマ区切り}: 影響仮説のファイルが直されています。SPO の仕上げをやり直して §5.8・§7・§9 に反映しますか。
+> 入力が変わるため、SPO の §2〜§4・§5.3・§5.4・§5.6・§5.7・§7・§9 の document agent の行・§10 も書き直されます（今の SPO は `work/spo-backup/` に退避されます）。
+> 1. 反映する
+> 2. 反映しない
+- **反映する:** For each `{repo}` in `HYP_EDITED_REPOS`: Read `~/.claude/skills/xddp-common/procedures/specout-finish.md`, apply "## Specout Finish" を、
+  `RERUN_COMMAND` 以外は Step A-Document と同じ入力で適用する。`RERUN_COMMAND` には `この確認の「再試行する」` を渡す
+  （工程4a はまだ完了していないため `/xddp-investigate … finish` は使えない。`/xddp-04-specout {CR}` は Step A-cross で cross SPO も書き直すため渡さない）。
+  → let `FINISH_STATUS`, `SPO_BACKUP`。
+  - `ok`: `{repo}` を `FINISHED_REPOS` に入れる（下の Final Review Pass の対象にする）。Specout Finish が `ok` で終わる警告（追加下調べの上限超え・残り、
+    影響仮説の再検査の警告、スクリプトが書けなかった欄）で再実行を案内していた場合は、「上の警告の再実行は、工程4a の完了後に
+    `/xddp-investigate {CR} finish --repo {repo}` で行えます」と1行添える。per-repo progress table は変えない（Step A-Document で ✅ 完了 にしてある）。
+  - `stopped`: Specout Finish が示した停止の理由に続けて、「1. 原因を直して再試行する／2. 反映せずに進む」を尋ねる。
+    - 再試行する: 同じ `{repo}` で "## Specout Finish" をもう一度適用する（`ok` になるか、人が「反映せずに進む」を選ぶまで繰り返す）。
+    - 反映せずに進む: Run via Bash:
+      `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_progress.py note-add --cr-path {CR_PATH} --step 4a --text "影響仮説の修正を SPO に未反映（{repo}・{TODAY}）"`
+      そのうえで次を伝える:
+      > SPO・モジュール資料は止まった手順までスクリプトが書き直している場合があります。仕上げの前の SPO は `{SPO_BACKUP}` に退避してあります。
+      > この repo の SPO の仕上げは止まった状態として記録されています（`work/specout-finish.json`）。工程4a の完了後に `/xddp-investigate {CR} finish --repo {repo}` で仕上げ直せます。
+      > 仕上げ直さなければ、工程5 Step C（SPO の仕上げが要るかの判定）や `/xddp-investigate` の次の反映で仕上げが走ります。
+      > SPO を `{SPO_BACKUP}` と比べ、戻すかどうかを決めてから「続ける」と答えてください（この SPO が Step B の CRS の更新の入力になります）。
+      人の回答を待ってから次の repo へ進む（自動では戻さない。どの手順で止まったかで戻すべき範囲が違うため、人が比べて決める）。
+    `/xddp-04-specout {CR}` の再実行は案内しない（工程4a の再実行は Step 0.6 から流れ直し、Step A-cross で cross SPO も書き直すため）。
+  - `HAS_CROSS` のときは、全 repo の後に「cross SPO（`cross/SPO-{CR}-cross.md`）は作り直していません。repo の SPO の変更がリポジトリ間の内容に関わる場合は
+    `/xddp-revise {CR} specout` で cross SPO を直してください」と伝える。
+- **反映しない:** For each `{repo}` in `HYP_EDITED_REPOS`: Run via Bash:
+  `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_progress.py note-add --cr-path {CR_PATH} --step 4a --text "影響仮説の修正を SPO に未反映（{repo}・{TODAY}）"`
+
+If `CHANGED` or `FINISHED_REPOS` が空でない:
+- For each `{repo}` in（`CHANGED` なら `AFFECTED_REPOS`、そうでなければ `FINISHED_REPOS`）: Read `~/.claude/skills/xddp-common/procedures/final-review-pass.md`,
   apply "## Final Review Pass" with:
     DOCUMENT_TYPE: SPO
     NEXT_DOCUMENT_TYPE: DSN

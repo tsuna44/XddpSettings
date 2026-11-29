@@ -54,9 +54,10 @@
      （古い・無い場合は渡さない。`init` が「要約なし」の警告を discovery-log に残す。古い要約で対象外の判定を誤らないため）。
      `--seed-candidates`・`--unsupported-patterns` は渡さない。exit 非0 は stderr を表示し、`FAILED` に入れて次の調査へ進む。
      → 手順4 へ。
-2. `state` が `missing`（ディレクトリが無い、または discovery-log があるのに状態ファイルが無い）: `FAILED` に入れ、次を伝える:
-   > {repo} の波紋調査 `{run}` の状態ファイルがありません。`specout_bfs.py run-remove --repo-dir {O} --run {run} --today {TODAY}` で
-   > 取り除いてから `{RERUN_COMMAND}` を再実行してください。
+2. `state` が `missing`（ディレクトリが無い、または discovery-log があるのに状態ファイルが無い）: `FAILED` に入れ、
+   Read `~/.claude/skills/xddp-common/procedures/ripple-redo.md`, apply "## Ripple Redo" with
+   CR: {CR}, CR_PATH: {CR_PATH}, repo: {repo}, run: {run}, TODAY: {TODAY}, REASON: same-seeds → 次を伝える:
+   > {repo} の波紋調査 `{run}` の状態ファイルがありません。{REDO_TEXT}
 3. `state` が `in-progress`・`complete`: Run via Bash: `"$PY" "$BFS" status --path {R}/work/bfs-state.json --brief` で状態を取り、次の順に分ける:
    - `in-progress` → Read `~/.claude/skills/xddp-common/procedures/ripple-engine-check.md`, apply "## Ripple Engine Check" with:
      CR: {CR}, CR_PATH: {CR_PATH}, repo: {repo}, run: {run}, RUN_DIR: {R}, STATE_SLICE_ENGINE: {slice_engine},
