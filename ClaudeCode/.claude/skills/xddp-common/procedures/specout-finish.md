@@ -11,7 +11,8 @@ repo 1つの SPO を、下調べの資料と**採用した波紋調査の合算*
 **Input:** `CR`, `CR_PATH`, `repo`, `REPOS_MAP`, `ENTRY_POINTS`（人が引数で指定したエントリポイント。工程4a の引数のときだけ。空でよい。
 採用した調査のシードは `assemble-spo` が加える）, `IS_MULTI`, `XDDP_DIR`, `DOCS`, `EXCLUDE_PATTERNS`, `INCLUDE_EXTENSIONS`,
 `SPECOUT_MAX_FILES_PER_MODULE`, `SPECOUT_MAX_AFFECTED_FILES`, `EFFECTIVE_DIAGRAM_LEVEL`, `EFFECTIVE_SEQUENCE_LEVELS`,
-`EFFECTIVE_SPO_DETAIL_LEVEL`（"## Specout Doc Levels" の返り値）, `RERUN_COMMAND`（止まったときに人が再実行するコマンド）, `TODAY`
+`EFFECTIVE_SPO_DETAIL_LEVEL`（"## Specout Doc Levels" の返り値）, `RERUN_COMMAND`（止まったときに人が再実行するコマンド）, `TODAY`,
+`SPECOUT_SLICE`, `SPECOUT_SLICE_PYTHON_BIN`, `SPECOUT_SLICE_H_AS`, `DESIGN_COCHANGE_MIN_FIELDS`, `DESIGN_COCHANGE_MAX_DEPTH`（手順4.9.1 の影響仮説の再検査で使う）
 
 **Output:** `FINISH_STATUS`（`ok` / `stopped`）, `REWRITTEN_SECTIONS`（スクリプト・document agent が書き直した SPO の節）,
 `SPO_BACKUP`（退避した SPO のパス。無ければ空）, `ADOPTED_RUNS`（採用した調査の名前）
@@ -105,10 +106,26 @@ Let `OUT` = `{CR_PATH}/04_specout/{repo}`、`WORK` = `{OUT}/work`、
       > 上限（`SPECOUT_MAX_AFFECTED_FILES`。この repo の累計）の残りの範囲で追加下調べをやり直します。
 
 4.9. **影響仮説の再検査と §5.8 の本文（スクリプト。手順4 を行ったかによらず行う）** — `HW` = `{WORK}/hypotheses`。
-   1. `{OUT}/SPO-{CR}-hypotheses.md` があり、`{HW}/check.json` が無いか影響仮説のファイルより古ければ（人が影響仮説のファイルを直した場合等）、Run via Bash:
-      `"$PY" ~/.claude/skills/xddp-common/scripts/impact_hypotheses.py check --hypotheses {OUT}/SPO-{CR}-hypotheses.md --ledger {WORK}/documented-files.md --know-dir {DOCS}/{repo}/knowledge/code-knowledge （{HW}/cochange-candidates.json がある場合のみ）--cochange-candidates {HW}/cochange-candidates.json --out {HW}/check.json --digest-out {HW}/digest.md`
-      （`--metrics` は付けない）。exit 0・3 は続ける（不足が残っても下調べのエージェントは起動しない。§5.8 の ⚠️ で示す）。
-      exit 1（影響仮説のファイルの書式の誤り）は stderr を示し、`{OUT}/SPO-{CR}-hypotheses.md` の該当行を人が直して `{RERUN_COMMAND}` を再実行するよう案内して `stopped`。
+   1. `{OUT}/SPO-{CR}-hypotheses.md` があり、`{HW}/check.json` が無いか影響仮説のファイルより古ければ（人が影響仮説のファイルを直した場合等）:
+      1. Read `~/.claude/skills/xddp-common/procedures/ripple-engine-setup.md`, apply "## Ripple Engine Setup" with:
+           SPECOUT_SLICE: {SPECOUT_SLICE}, SPECOUT_SLICE_PYTHON_BIN: {SPECOUT_SLICE_PYTHON_BIN}, ON_FAILURE: fallback
+         → let `SLICE_PY`, `EFFECTIVE_SLICE_ENGINE`, `FALLBACK_NOTE`, `FALLBACK_FROM`, `FALLBACK_TO`, `SETUP_ERROR`。
+         呼び出し元が既に Ripple Engine Setup を行っていても、ここで決め直す。
+         - `FALLBACK_NOTE` が空でなければ、それに「直した後にその Python で検査し直すには、`{HW}/check.json` を消して `{RERUN_COMMAND}` を再実行する」を添えて人に示し、続ける（止めない）。
+         - `SETUP_ERROR` が空でなければ、`FIELDTRACE_UNAVAILABLE` = true とし、次を人に示して続ける（止めない）:
+           「⚠️ 判定エンジンの確認（probe）が失敗したため（{SETUP_ERROR の要点}）、写しの追跡の候補を作らずに影響仮説を検査した（写しの追跡の漏れは検査していない）。環境を直した後に検査し直すには、`{HW}/check.json` を消して `{RERUN_COMMAND}` を再実行する」。
+         - それ以外は `FIELDTRACE_UNAVAILABLE` = false。
+      2. Read `~/.claude/skills/xddp-common/procedures/hypotheses-check.md`, apply "## Hypotheses Check" with:
+           CR: {CR}, CR_PATH: {CR_PATH}, repo: {repo}, REPOS_MAP: {REPOS_MAP}, DOCS: {DOCS}, EXCLUDE_PATTERNS: {EXCLUDE_PATTERNS},
+           INCLUDE_EXTENSIONS: {INCLUDE_EXTENSIONS}, SLICE_PY: {SLICE_PY}, EFFECTIVE_SLICE_ENGINE: {EFFECTIVE_SLICE_ENGINE},
+           SPECOUT_SLICE_H_AS: {SPECOUT_SLICE_H_AS}, DESIGN_COCHANGE_MIN_FIELDS: {DESIGN_COCHANGE_MIN_FIELDS},
+           DESIGN_COCHANGE_MAX_DEPTH: {DESIGN_COCHANGE_MAX_DEPTH}, FALLBACK_FROM: {FALLBACK_FROM}, FALLBACK_TO: {FALLBACK_TO},
+           FIELDTRACE_UNAVAILABLE: {FIELDTRACE_UNAVAILABLE}
+         → let `HYP_STATUS`, `HYP_CHECK_NOTES`, `ERROR_TEXT`。`HYP_CHECK_NOTES` が空でなければ人に示す。
+         - `checked`: 続ける（`--metrics` は付けない。不足が残っても下調べのエージェントは起動しない。§5.8 の ⚠️ で示す）。
+         - `format_error`: `{OUT}/SPO-{CR}-hypotheses.md` の該当行を人が直して `{RERUN_COMMAND}` を再実行するよう案内して `stopped`。
+         - `error`: `ERROR_TEXT` を示して `stopped`。
+         （`no_file` は手順4.9.1 の条件により起こらない。）
    2. Run via Bash（影響仮説のファイルが無い repo でも実行する。その場合は「影響仮説は作っていない」の1行になる）:
       `"$PY" ~/.claude/skills/xddp-common/scripts/impact_hypotheses.py spo-section --hypotheses {OUT}/SPO-{CR}-hypotheses.md --ledger {WORK}/documented-files.md （{HW}/check.json がある場合のみ）--check-json {HW}/check.json --out {HW}/spo-section.md`
       exit 1 は手順4.9.1 の exit 1 と同じに扱う（`stopped`）。

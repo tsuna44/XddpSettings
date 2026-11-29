@@ -10,7 +10,8 @@
 Usage:
   python3 impact_hypotheses.py usecases --docs DOCS --latest-specs LATEST_SPECS_DIR --out USECASES_MD
   python3 impact_hypotheses.py check --hypotheses HYP_MD --ledger LEDGER_MD --know-dir KNOW
-      [--cochange-candidates JSON] --out CHECK_JSON [--digest-out DIGEST_MD]
+      [--cochange-candidates JSON [--fieldtrace-fallback-from VALUE --fieldtrace-fallback-to VALUE]
+       | --fieldtrace-unavailable] --out CHECK_JSON [--digest-out DIGEST_MD]
       [--metrics METRICS_JSONL --repo REPO --cr CR --today YYYY-MM-DD]
   python3 impact_hypotheses.py elements --hypotheses HYP_MD --repo REPO --cr CR --out ELEMENTS_JSON
   python3 impact_hypotheses.py spo-section --hypotheses HYP_MD --ledger LEDGER_MD [--check-json CHECK_JSON]
@@ -28,10 +29,16 @@ Usage:
         ok（不足が無い）・counts（facts・facts_by_kind・hypotheses・by_verdict・by_origin〔由来の語×判定〕）・
         shortages（不足の種類ごとの一覧。knowledge_missing・knowledge_mismatch・fieldtrace_missing・unverified・
         facts_uncovered・related_not_located・human_rejected）・shortage_counts・related_undocumented（報告だけ）・
-        knowledge_checked・fieldtrace_checked。
+        knowledge_checked・fieldtrace_checked・fieldtrace_fallback・fieldtrace_unavailable。
       --know-dir の下に一緒に直す箇所の知見のディレクトリ（docs_layout.COCHANGE_DIR）が無ければ、知見の漏れ・
       写し違いを調べない（knowledge_checked=false）。--cochange-candidates（specout_fieldtrace.py candidates の
       cochange-candidates.json）があれば、確認対象の候補のキーがどの仮説の使う側にも無いものを fieldtrace_missing にする。
+      --fieldtrace-fallback-from・--fieldtrace-fallback-to: 候補を、設定の Python（SPECOUT_SLICE_PYTHON_BIN）ではなく
+        設定しない場合と同じ Python で作ったとき、その設定値と使った Python。fieldtrace_fallback に
+        {configured, used, engine（--cochange-candidates の JSON の engine）} を書く（指定しなければ null）。
+        両方そろえ、--cochange-candidates と一緒に指定する（片方だけ・--cochange-candidates が無いときは exit 2）。
+      --fieldtrace-unavailable: 判定エンジンを動かせず候補を作らなかったとき。fieldtrace_unavailable を true にする
+        （指定しなければ false）。--cochange-candidates・--fieldtrace-fallback-* と一緒に指定すると exit 2。
       --digest-out: 提示の本文（件数の行・確認できず の行・由来が 知見／写しの追跡／人が追加 で 関係なし の行・
         関係ありで資料の無い使う側・残った不足。行の上限は DIGEST_MAX_ROWS）を書く。
       --metrics: `hypothesis_summary` の行を書く。同じ CR・repo の `hypothesis_summary` の行が既にあれば置き換え、
@@ -51,6 +58,8 @@ Usage:
       影響仮説のファイルが無ければ「影響仮説は作っていない（下調べの影響仮説のファイルが無い）」の1行。
       関係あり・確認できず の仮説を最大 SPO_MAX_ROWS 行（関係ありで資料の無いもの → 確認できず → 関係あり の順）。
       超えた分と 関係なし は件数と全量の場所の行。--check-json に不足が残っていれば ⚠️ の行を先頭に書く。
+      --check-json の fieldtrace_fallback が null でなければ（FIELDTRACE_FALLBACK_PREFIX で始まる行）、
+      fieldtrace_unavailable が true なら（FIELDTRACE_UNAVAILABLE_PREFIX で始まる行）、⚠️ の行をさらにその前に書く。
       終了コード: 0＝成功／1＝書式の誤り／2＝使い方の誤り。
 
 関数（他スクリプトが sys.path 経由で import する）:
@@ -70,7 +79,8 @@ Usage:
 定数: 見出し（HEADING_*）・列（FACT_COLUMNS・HYPOTHESIS_COLUMNS・NO_HYPOTHESIS_COLUMNS）・対象の種別（TARGET_KINDS）・
   変わり方（CHANGES）・判定（VERDICTS）・由来の語（ORIGIN_*）・§5.8 の節番号と見出し（SPO_SECTION_NUMBER・
   SPO_SECTION_TITLE）・「影響仮説は作っていない」の文（NO_HYPOTHESES_TEXT・NO_HYPOTHESES_LINE）・spo-section の要約の行の
-  書き出し（SPO_SUMMARY_PREFIX）・不足の種類（SHORTAGE_LABELS・SHORTAGE_KINDS）と各要素のキー（SHORTAGE_FIELDS。読む側が
+  書き出し（SPO_SUMMARY_PREFIX）・写しの追跡の候補の fallback・作れなかったときの行の書き出し
+  （FIELDTRACE_FALLBACK_PREFIX・FIELDTRACE_UNAVAILABLE_PREFIX）・不足の種類（SHORTAGE_LABELS・SHORTAGE_KINDS）と各要素のキー（SHORTAGE_FIELDS。読む側が
   使うキーは SHORTAGE_READER_KEYS）・knowledge_mismatch の reason の値（MISMATCH_REASON_*）。
   種類の語彙は cochange_knowledge.KINDS。
 
@@ -177,6 +187,10 @@ NO_HYPOTHESES_LINE = NO_HYPOTHESES_TEXT + "（下調べの影響仮説のファ�
 SPO_MAX_ROWS = 30
 # spo-section が必ず書く要約の行の書き出し（artifact_lint.py の S6 が使う）
 SPO_SUMMARY_PREFIX = "使う側の仮説 "
+# 写しの追跡の候補を設定しない場合と同じ Python で作ったとき・作れなかったときの ⚠️ の行の書き出し
+FIELDTRACE_FALLBACK_PREFIX = "⚠️ 写しの追跡の候補は、"
+FIELDTRACE_UNAVAILABLE_PREFIX = "⚠️ 判定エンジンを動かせなかったため、写しの追跡の候補を作っておらず"
+ENGINE_RULE = "rule"
 SPO_COLUMNS = ("仮説ID", "変わる事実", "使う側", "由来", "判定", "資料", "根拠")
 DOC_YES = "あり"
 DOC_NO = "なし"
@@ -614,9 +628,23 @@ def _required_keys(cand_path: str) -> list:
     return list(dict.fromkeys(c["key"] for c in cands if c.get("treatment") == REQUIRED))
 
 
+def _candidates_engine(cand_path: str):
+    try:
+        return json.loads(Path(cand_path).read_text(encoding="utf-8")).get("engine")
+    except (OSError, ValueError, AttributeError) as e:
+        _err(f"--cochange-candidates を読めません: {cand_path}（{e}）", 1)
+
+
 def cmd_check(args) -> int:
     if args.metrics and not (args.repo and args.cr and args.today):
         _err("--metrics には --repo・--cr・--today が要る", 2)
+    fb_from, fb_to = args.fieldtrace_fallback_from, args.fieldtrace_fallback_to
+    if (fb_from is None) != (fb_to is None):
+        _err("--fieldtrace-fallback-from と --fieldtrace-fallback-to は両方そろえて指定する", 2)
+    if fb_from is not None and not args.cochange_candidates:
+        _err("--fieldtrace-fallback-* は --cochange-candidates と一緒に指定する", 2)
+    if args.fieldtrace_unavailable and (args.cochange_candidates or fb_from is not None):
+        _err("--fieldtrace-unavailable は --cochange-candidates・--fieldtrace-fallback-* と一緒に指定できない", 2)
     try:
         data = load_hypotheses(args.hypotheses)
     except HypothesesFormatError as e:
@@ -631,6 +659,10 @@ def cmd_check(args) -> int:
             return 1
     required = _required_keys(args.cochange_candidates) if args.cochange_candidates else None
     res = run_check(data, read_ledger_files(args.ledger), relations, required)
+    res["fieldtrace_fallback"] = (None if fb_from is None else
+                                  {"configured": fb_from, "used": fb_to,
+                                   "engine": _candidates_engine(args.cochange_candidates)})
+    res["fieldtrace_unavailable"] = bool(args.fieldtrace_unavailable)
     res["hypotheses_file"] = str(args.hypotheses)
     text = json.dumps(res, ensure_ascii=False, indent=1)
     out = Path(args.out)
@@ -710,6 +742,17 @@ def render_spo_section(data, ledger_files: set, check: dict, hyp_name: str) -> s
     hyps = data["hypotheses"]
     lines = []
     if check:
+        fb = check.get("fieldtrace_fallback")
+        if fb:
+            line = (f"{FIELDTRACE_FALLBACK_PREFIX}`SPECOUT_SLICE_PYTHON_BIN`（`{fb.get('configured')}`）の Python で"
+                    f"判定エンジンの確認が失敗したため、設定しない場合と同じ Python（`{fb.get('used')}`）で作った"
+                    f"（判定エンジン: {fb.get('engine')}）。")
+            if fb.get("engine") == ENGINE_RULE:
+                line += "名前の一致だけの候補を含む。"
+            lines += [line, ""]
+        if check.get("fieldtrace_unavailable"):
+            lines += [FIELDTRACE_UNAVAILABLE_PREFIX + "、写しの追跡の漏れは検査していない。環境を直した後に検査するには "
+                      "`work/hypotheses/check.json` を消して SPO の仕上げを再実行する。", ""]
         remain = [f"{SHORTAGE_LABELS.get(k, k)} {n} 件" for k, n in (check.get("shortage_counts") or {}).items() if n]
         if remain:
             lines += ["⚠️ 機械検査で残った不足: " + "、".join(remain) + f"（全量: `{hyp_name}`）", ""]
@@ -841,6 +884,9 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--ledger", required=True)
     c.add_argument("--know-dir", required=True)
     c.add_argument("--cochange-candidates", default=None)
+    c.add_argument("--fieldtrace-fallback-from", default=None)
+    c.add_argument("--fieldtrace-fallback-to", default=None)
+    c.add_argument("--fieldtrace-unavailable", action="store_true")
     c.add_argument("--out", required=True)
     c.add_argument("--digest-out", default=None)
     c.add_argument("--metrics", default=None)

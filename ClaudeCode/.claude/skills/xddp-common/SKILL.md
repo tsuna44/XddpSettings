@@ -255,4 +255,5 @@ CHD（変更設計書）がインデックス + UR別内容ファイルに分割
 - `ripple-run-outputs.md` — Ripple Run Outputs: 完了した波紋調査1つの出力（要約・全量・検証スイープ・伝播グラフ）
 - `specout-doc-levels.md` — Specout Doc Levels: スペックアウト資料の記載量の決定
 - `specout-finish.md` — Specout Finish: 採用した波紋調査の合算による SPO の仕上げ
+- `hypotheses-check.md` — Hypotheses Check: 影響仮説の変わる事実から一緒に直す候補を作り、機械検査を1回行う
 - `regression-status.md` — Regression Status: 工程6 Step A3 の回帰の範囲が CHD §4・採用した波紋調査・設定より古いかの確認

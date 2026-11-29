@@ -33,7 +33,7 @@ DESIGN_COCHANGE_MAX_DEPTH, CR_PROFILE.
 `SPECOUT_WAVE_HIT_BUDGET` は未指定時 `10000`、`SPECOUT_LLM_HIT_BUDGET` は未指定時 `160`、`SPECOUT_SLICE` は未指定時 `auto`、
 `SPECOUT_SLICE_IGNORE_CALLS` は未指定時 空、`SPECOUT_SLICE_H_AS` は未指定時 `auto`、`SPECOUT_SLICE_PYTHON_BIN` は未指定時 空、
 `SPECOUT_CALLSLOT_MAX_PER_FIELD` は未指定時 `30`、`SPECOUT_CALLSLOT_MAX_WAVE_DEPTH` は未指定時 `2`、
-`DESIGN_COCHANGE_MIN_FIELDS` は未指定時 `3`、`DESIGN_COCHANGE_MAX_DEPTH` は未指定時 `4`（Step A-Prelim 5. の仮説の確認で使う）、
+`DESIGN_COCHANGE_MIN_FIELDS` は未指定時 `3`、`DESIGN_COCHANGE_MAX_DEPTH` は未指定時 `4`（影響仮説の確認〔"## Hypotheses Check"。Step A-Prelim 手順5 と SPO の仕上げの再検査〕で使う）、
 `SPECOUT_MAX_AFFECTED_FILES` は未指定時 `20`（変更の中心として扱うファイル数の目安。Step A-Document の CR 分割の警告と、
 追加下調べの上限〔repo ごとの累計〕に使う）。)
 Let `CR_PATH` = `{WORKSPACE_ROOT}/{XDDP_DIR}/{CR}`.
@@ -131,7 +131,7 @@ Else:
 Read `~/.claude/skills/xddp-common/procedures/ripple-engine-setup.md`, apply "## Ripple Engine Setup" with:
   SPECOUT_SLICE: {SPECOUT_SLICE}, SPECOUT_SLICE_PYTHON_BIN: {SPECOUT_SLICE_PYTHON_BIN}
 → let `SLICE_PY`, `PROBE_ENGINE`, `EFFECTIVE_SLICE_ENGINE`, `USE_PROBE_WARNING`.
-`EFFECTIVE_SLICE_ENGINE` は、Step A-Prelim 5.b の `specout_fieldtrace.py candidates --stage specout`、Step A-Seed（初回の調査を新しく作る repo）の
+`EFFECTIVE_SLICE_ENGINE` は、Step A-Prelim 手順5 の "## Hypotheses Check"（一緒に直す候補の作成）、Step A-Seed（初回の調査を新しく作る repo）の
 `seed-preview` と `init`、Step A-cross-propagate が作る調査の `init`（"## Ripple Run"）に渡す。既に状態ファイルがある調査の判定エンジンは state の `slice_engine` を正とする（"## Ripple Engine Check"）。
 
 `specout_bfs.py init`（Step A-Seed で SKILL が実行する）では `EFFECTIVE_MAX_WAVE_DEPTH` / `EFFECTIVE_HIT_FILTER` /
@@ -302,26 +302,23 @@ HYPOTHESES_TEMPLATE: ~/.claude/skills/xddp-04-specout/templates/04_specout-hypot
    (2) 判定した各 repo について「仮説の確認の手順」を行う。
    **仮説の確認の手順**（repo 1つについて。Step A-Seed のやり直しからも呼ぶ）:
    - `HYP_NOTES[repo]` を空にする。
-   - `{HW}/` をディレクトリごと消す（中の `elements.json`・`cochange-candidates.json`・`cochange-candidates.md`・
-     `cochange-digest-SPO-{CR}.md`・`check.json`・`digest.md`・`spo-section.md` 等を含む。前の回の結果を提示・再利用しないため。
-     a〜c の各スクリプトは出力先の親ディレクトリを作る）。
-   - `{OUT}/SPO-{CR}-hypotheses.md` が無ければ、`HYP_NOTES[repo]` に「影響仮説のファイルが無い。下調べからやり直すには `{OUT}/work/prelim-index.md` を消して `/xddp-04-specout {CR}` を再実行する」を足し、a〜d を行わない。
-   - a〜d を行う。
-   a. Run via Bash: `"$PY" ~/.claude/skills/xddp-common/scripts/impact_hypotheses.py elements --hypotheses {OUT}/SPO-{CR}-hypotheses.md --repo {repo} --cr {CR} --out {HW}/elements.json`
-      exit 1（書式の誤り）なら `HYP_NOTES[repo]` に stderr を足し、b・c を行わない（人が Step A-Seed で直す）。
-   b. a の stdout の `element_count` > 0 なら Run via Bash:
-      `"{SLICE_PY}" ~/.claude/skills/xddp-04-specout/scripts/specout_fieldtrace.py candidates --stage specout --elements-file {HW}/elements.json --repo {repo} --repo-path {REPOS_MAP[repo]} --cr {CR} --engine {EFFECTIVE_SLICE_ENGINE} --slice-h-as {SPECOUT_SLICE_H_AS} --exclude '{EXCLUDE_PATTERNS}' --include-ext '{INCLUDE_EXTENSIONS}' --min-fields {DESIGN_COCHANGE_MIN_FIELDS} --max-depth {DESIGN_COCHANGE_MAX_DEPTH} --out-dir {HW} --human-out {HW}/cochange-candidates.md`
-      exit 0 なら `{HW}/cochange-candidates.json` を c の `--cochange-candidates` に渡す（確認対象の候補があれば要約 `{HW}/cochange-digest-SPO-{CR}.md` もできる）。
-      exit 1・5 は `HYP_NOTES[repo]` に stderr を足し、c で `--cochange-candidates` を渡さない。`element_count` = 0 なら b を行わず、c で `--cochange-candidates` を渡さない。
-      その他の exit 非0（2＝使い方の誤り等）: stderr を表示して停止する。
-   c. Let `CHECK_CMD` = `"$PY" ~/.claude/skills/xddp-common/scripts/impact_hypotheses.py check --hypotheses {OUT}/SPO-{CR}-hypotheses.md --ledger {OUT}/work/documented-files.md --know-dir {DOCS}/{repo}/knowledge/code-knowledge （b が exit 0 の場合のみ）--cochange-candidates {HW}/cochange-candidates.json --out {HW}/check.json --digest-out {HW}/digest.md`。
-      Run via Bash: `CHECK_CMD`。
-      - exit 3（不足あり）: Agent `xddp-specout-prelim-agent` を1回起動する（下の入力）。返答が `OK:` で始まらなければ `HYP_NOTES[repo]` に返答を足す。
-        続けて Run via Bash: `CHECK_CMD --metrics {CR_PATH}/metrics.jsonl --repo {repo} --cr {CR} --today {TODAY}`。
-      - exit 0（不足なし）: Run via Bash: `CHECK_CMD --metrics {CR_PATH}/metrics.jsonl --repo {repo} --cr {CR} --today {TODAY}`
-        （metrics の行を repo ごとに1行にするため最後の check にだけ `--metrics` を付ける。同じ CR・repo の行は `check` が置き換える）。
-      - exit 1（書式の誤り）: `HYP_NOTES[repo]` に stderr を足す（人が Step A-Seed で直す）。`--metrics` の実行が exit 1 の場合も同じ。
-      - その他の exit 非0: stderr を表示して停止する。
+   - Read `~/.claude/skills/xddp-common/procedures/hypotheses-check.md`, apply "## Hypotheses Check" with:
+       CR: {CR}, CR_PATH: {CR_PATH}, repo: {repo}, REPOS_MAP: {REPOS_MAP}, DOCS: {DOCS}, EXCLUDE_PATTERNS: {EXCLUDE_PATTERNS},
+       INCLUDE_EXTENSIONS: {INCLUDE_EXTENSIONS}, SLICE_PY: {SLICE_PY}, EFFECTIVE_SLICE_ENGINE: {EFFECTIVE_SLICE_ENGINE},
+       SPECOUT_SLICE_H_AS: {SPECOUT_SLICE_H_AS}, DESIGN_COCHANGE_MIN_FIELDS: {DESIGN_COCHANGE_MIN_FIELDS},
+       DESIGN_COCHANGE_MAX_DEPTH: {DESIGN_COCHANGE_MAX_DEPTH}
+     → let `HYP_STATUS`, `CHECK_EXIT`, `CHECK_CMD`, `HYP_CHECK_NOTES`, `COCHANGE_DIGEST`, `ERROR_TEXT`。
+     `HYP_CHECK_NOTES` を `HYP_NOTES[repo]` に足す。
+   - `no_file`: `HYP_NOTES[repo]` に「影響仮説のファイルが無い。下調べからやり直すには `{OUT}/work/prelim-index.md` を消して `/xddp-04-specout {CR}` を再実行する」を足す。
+   - `format_error`: ほかに何もしない（人が Step A-Seed で直す）。
+   - `error`: `ERROR_TEXT` を表示して停止する。
+   - `checked`:
+     - `CHECK_EXIT` = 3（不足あり）: Agent `xddp-specout-prelim-agent` を1回起動する（下の入力）。返答が `OK:` で始まらなければ `HYP_NOTES[repo]` に返答を足す。
+       続けて Run via Bash: `CHECK_CMD --metrics {CR_PATH}/metrics.jsonl --repo {repo} --cr {CR} --today {TODAY}`。
+     - `CHECK_EXIT` = 0（不足なし）: Run via Bash: `CHECK_CMD --metrics {CR_PATH}/metrics.jsonl --repo {repo} --cr {CR} --today {TODAY}`
+       （metrics の行を repo ごとに1行にするため最後の check にだけ `--metrics` を付ける。同じ CR・repo の行は `check` が置き換える）。
+     - `--metrics` を付けた check の exit 1（書式の誤り）: `HYP_NOTES[repo]` に stderr を足す（人が Step A-Seed で直す）。その他の exit 非0: stderr を表示して停止する。
+     - 最後の check が exit 3 なら、`HYP_NOTES[repo]` に「機械検査で残った不足があります（`{HW}/digest.md` の「残った不足」）」を足す。
 
       Use the **Agent tool** with `subagent_type=xddp-specout-prelim-agent` and pass:
       ```
@@ -338,9 +335,8 @@ HYPOTHESES_TEMPLATE: ~/.claude/skills/xddp-04-specout/templates/04_specout-hypot
       HYPOTHESES_TEMPLATE: ~/.claude/skills/xddp-04-specout/templates/04_specout-hypotheses-template.md
       PRELIM_MODE: hypotheses
       HYPOTHESIS_TARGETS_FILE: {HW}/check.json
-      COCHANGE_DIGEST: {{HW}/cochange-digest-SPO-{CR}.md があればそのパス、無ければ空}
+      COCHANGE_DIGEST: {COCHANGE_DIGEST}
       ```
-   d. 最後の check が exit 3 なら、`HYP_NOTES[repo]` に「機械検査で残った不足があります（`{HW}/digest.md` の「残った不足」）」を足す。
 
 **Setup: discovery-setup（シード候補表の作成・初回のみ）**
 
@@ -434,7 +430,7 @@ For each setup 対象 repo（discovery-setup を起動しなかった repo を�
    `NO_RIPPLE_REPOS`（波紋調査を行わないと人が指示した repo）は空で始める。
 
 全 setup 対象 repo 分をまとめて提示する（repo ごとに。候補表を Read して転記する）。repo ごとに、候補表の前に影響仮説を示す
-（本文は `{CR_PATH}/04_specout/{repo}/work/hypotheses/digest.md`〔Step A-Prelim 5.c の `check --digest-out`〕をそのまま転記し、件数・行を自分で数えたり選んだりしない）:
+（本文は `{CR_PATH}/04_specout/{repo}/work/hypotheses/digest.md`〔Step A-Prelim 手順5 の「仮説の確認の手順」の check の `--digest-out`〕をそのまま転記し、件数・行を自分で数えたり選んだりしない）:
 > 🧭 **{repo} の影響仮説**（`{CR_PATH}/04_specout/{repo}/SPO-{CR}-hypotheses.md`）
 > {`digest.md` があればその内容の転記}
 > {`digest.md` に関係ありで資料の無い使う側があれば: 資料にする場合は、工程4a の後に `/xddp-investigate {CR} document --repo {repo} {パス…}`}
@@ -591,7 +587,7 @@ discovery-setup・document フェーズは `init` を実行しないため、こ
 （`SPECOUT_HIT_FILTER` は Discovery BFS の保守的ヒット事前フィルタ（既定 `conservative`／`off`）。
 `SPECOUT_BACKEND` と同様、Step A-Seed の `seed-preview`・`init` にのみ渡す。）
 
-（`SPECOUT_SLICE_H_AS` は `.h` の解析言語（既定 `auto`）。Step A-Seed の `seed-preview`・`init` と、Step A-Prelim 5.b の `specout_fieldtrace.py candidates` に渡す。
+（`SPECOUT_SLICE_H_AS` は `.h` の解析言語（既定 `auto`）。Step A-Seed の `seed-preview`・`init` と、Step A-Prelim 手順5 の "## Hypotheses Check" に渡す。
 `seed-preview` は `name[CLASS:X]` の候補を検索する C++ のファイルの範囲を決めるのに使う。）
 
 （`--module-catalog` を渡すと、Wave 0 の `commit-wave` 時にモジュール優先度の算出と以後の波での frontier の振り分けを
@@ -723,7 +719,8 @@ Read `~/.claude/skills/xddp-common/procedures/specout-finish.md`, apply "## Spec
   XDDP_DIR: {XDDP_DIR}, DOCS: {DOCS}, EXCLUDE_PATTERNS: {EXCLUDE_PATTERNS}, INCLUDE_EXTENSIONS: {INCLUDE_EXTENSIONS},
   SPECOUT_MAX_FILES_PER_MODULE: {SPECOUT_MAX_FILES_PER_MODULE}, SPECOUT_MAX_AFFECTED_FILES: {SPECOUT_MAX_AFFECTED_FILES},
   EFFECTIVE_DIAGRAM_LEVEL: {EFFECTIVE_DIAGRAM_LEVEL}, EFFECTIVE_SEQUENCE_LEVELS: {EFFECTIVE_SEQUENCE_LEVELS},
-  EFFECTIVE_SPO_DETAIL_LEVEL: {EFFECTIVE_SPO_DETAIL_LEVEL}, RERUN_COMMAND: `/xddp-04-specout {CR}`, TODAY: {TODAY}
+  EFFECTIVE_SPO_DETAIL_LEVEL: {EFFECTIVE_SPO_DETAIL_LEVEL}, RERUN_COMMAND: `/xddp-04-specout {CR}`, TODAY: {TODAY}, SPECOUT_SLICE: {SPECOUT_SLICE}, SPECOUT_SLICE_PYTHON_BIN: {SPECOUT_SLICE_PYTHON_BIN},
+  SPECOUT_SLICE_H_AS: {SPECOUT_SLICE_H_AS}, DESIGN_COCHANGE_MIN_FIELDS: {DESIGN_COCHANGE_MIN_FIELDS}, DESIGN_COCHANGE_MAX_DEPTH: {DESIGN_COCHANGE_MAX_DEPTH}
 → let `FINISH_STATUS`, `ADOPTED_RUNS`。
 - `FINISH_STATUS` = `stopped`: "## Progress Update" を CR_PATH: {CR_PATH}, STEP_NUM: 4a, STATE: 🔄 進行中,
   DETAIL_STEP: `Step A-Document: SPO の仕上げで停止（{repo}）` で適用し、停止する（再実行は `/xddp-04-specout {CR}`）。

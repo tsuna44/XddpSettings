@@ -318,6 +318,52 @@ class CheckTest(_Base):
         self.assertTrue(res["fieldtrace_checked"])
         self.assertEqual(res["shortages"]["fieldtrace_missing"], [{"key": "src/b/conv.c::to_m"}])
 
+    def _cand_file(self, engine="slice"):
+        cand = self.root / "cochange-candidates.json"
+        cand.write_text(json.dumps({"engine": engine, "candidates": [
+            {"key": "src/b/dump.c::dump_s", "treatment": "required"}]}), encoding="utf-8")
+        return cand
+
+    def test_fieldtrace_fallback_written(self):
+        self.write_ledger(["src/b/dump.c"])
+        self.write_hyp(facts=[fact()], hyps=[hyp()])
+        cand = self._cand_file(engine="rule")
+        code, res, err = self.check("--cochange-candidates", str(cand), "--fieldtrace-fallback-from", "/bad/python",
+                                    "--fieldtrace-fallback-to", "/usr/bin/python3")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(res["fieldtrace_fallback"],
+                         {"configured": "/bad/python", "used": "/usr/bin/python3", "engine": "rule"})
+        self.assertFalse(res["fieldtrace_unavailable"])
+        code, res, err = self.check("--cochange-candidates", str(cand))
+        self.assertEqual(code, 0, err)
+        self.assertIsNone(res["fieldtrace_fallback"])
+
+    def test_fieldtrace_unavailable_written(self):
+        self.write_ledger(["src/b/dump.c"])
+        self.write_hyp(facts=[fact()], hyps=[hyp()])
+        code, res, err = self.check("--fieldtrace-unavailable")
+        self.assertEqual(code, 0, err)
+        self.assertTrue(res["fieldtrace_unavailable"])
+        self.assertIsNone(res["fieldtrace_fallback"])
+        self.assertFalse(res["fieldtrace_checked"])
+
+    def test_fieldtrace_flag_misuse_exit_2(self):
+        self.write_ledger(["src/b/dump.c"])
+        self.write_hyp(facts=[fact()], hyps=[hyp()])
+        cand = self._cand_file()
+        cases = {
+            "from-only": ("--cochange-candidates", str(cand), "--fieldtrace-fallback-from", "/bad"),
+            "to-only": ("--cochange-candidates", str(cand), "--fieldtrace-fallback-to", "/usr/bin/python3"),
+            "no-candidates": ("--fieldtrace-fallback-from", "/bad", "--fieldtrace-fallback-to", "/usr/bin/python3"),
+            "unavailable-with-candidates": ("--cochange-candidates", str(cand), "--fieldtrace-unavailable"),
+            "unavailable-with-fallback": ("--fieldtrace-unavailable", "--fieldtrace-fallback-from", "/bad",
+                                          "--fieldtrace-fallback-to", "/usr/bin/python3"),
+        }
+        for name, extra in cases.items():
+            with self.subTest(case=name):
+                code, _r, _e = self.check(*extra)
+                self.assertEqual(code, 2)
+
     def test_metrics_append_then_replace(self):
         self.write_ledger(["src/b/dump.c"])
         self.write_hyp(facts=[fact()], hyps=[hyp()])
@@ -538,6 +584,33 @@ class SpoSectionTest(_Base):
         self.assertIn("表に載せなかった 関係あり・確認できず 1 件。", lines[-1])
         self.assertIn("関係なし 1", lines[-1])
 
+    def test_fieldtrace_notes(self):
+        self.write_ledger([])
+        self.write_hyp(facts=[fact()], hyps=[hyp()])
+        check = self.root / "check.json"
+        cases = {
+            "slice": ({"fieldtrace_fallback": {"configured": "/bad", "used": "/usr/bin/python3", "engine": "slice"},
+                       "shortage_counts": {"unverified": 1}}, mod.FIELDTRACE_FALLBACK_PREFIX, False),
+            "rule": ({"fieldtrace_fallback": {"configured": "/bad", "used": "/usr/bin/python3", "engine": "rule"}},
+                     mod.FIELDTRACE_FALLBACK_PREFIX, True),
+            "unavailable": ({"fieldtrace_fallback": None, "fieldtrace_unavailable": True,
+                             "shortage_counts": {"unverified": 1}}, mod.FIELDTRACE_UNAVAILABLE_PREFIX, False),
+        }
+        for name, (data, prefix, name_only) in cases.items():
+            with self.subTest(case=name):
+                check.write_text(json.dumps(data), encoding="utf-8")
+                lines = self.section(check).splitlines()
+                self.assertTrue(lines[0].startswith(prefix))
+                self.assertEqual("名前の一致だけの候補を含む。" in lines[0], name_only)
+                if data.get("shortage_counts"):
+                    self.assertTrue(lines[2].startswith("⚠️ 機械検査で残った不足"))
+        for name, data in {"null": {"fieldtrace_fallback": None, "fieldtrace_unavailable": False}, "absent": {}}.items():
+            with self.subTest(case=name):
+                check.write_text(json.dumps(data), encoding="utf-8")
+                text = self.section(check)
+                self.assertNotIn(mod.FIELDTRACE_FALLBACK_PREFIX, text)
+                self.assertNotIn(mod.FIELDTRACE_UNAVAILABLE_PREFIX, text)
+
     def _assembled_spo(self, section_text):
         sys.path.insert(0, str(SPECOUT / "scripts"))
         import specout_bfs
@@ -558,7 +631,7 @@ class SpoSectionTest(_Base):
         d = self.root / "04_specout" / "repo-a"
         d.mkdir(parents=True)
         self.assertTrue(self._s6(d / "SPO-CR-1.md", tpl_lines))   # 組み立て前のひな形は空欄
-        for case in ("rows", "none", "summary-only", "warning-first"):
+        for case in ("rows", "none", "summary-only", "warning-first", "fallback-first", "unavailable-first"):
             with self.subTest(case=case):
                 check = None
                 if case == "rows":
@@ -569,14 +642,23 @@ class SpoSectionTest(_Base):
                 elif case == "summary-only":   # 表に載る仮説が無い（関係なしだけ）
                     self.write_ledger([])
                     self.write_hyp(facts=[fact()], hyps=[hyp(verdict="関係なし", evidence="b は S を使わない")])
-                else:                          # 「⚠️ 機械検査で残った不足」の行が先頭に来る
+                else:                          # ⚠️ の行が先頭に来る
                     self.write_ledger([])
                     self.write_hyp(facts=[fact()], hyps=[hyp(verdict="関係なし", evidence="b は S を使わない")])
                     check = self.root / "check.json"
-                    check.write_text(json.dumps({"shortage_counts": {"unverified": 1}}), encoding="utf-8")
+                    data = {"shortage_counts": {"unverified": 1}}
+                    if case == "fallback-first":
+                        data["fieldtrace_fallback"] = {"configured": "/bad", "used": "/usr/bin/python3", "engine": "rule"}
+                    elif case == "unavailable-first":
+                        data["fieldtrace_unavailable"] = True
+                    check.write_text(json.dumps(data), encoding="utf-8")
                 text_sec = self.section(check)
                 if case == "warning-first":
-                    self.assertTrue(text_sec.startswith("⚠️"))
+                    self.assertTrue(text_sec.startswith("⚠️ 機械検査で残った不足"))
+                elif case == "fallback-first":
+                    self.assertTrue(text_sec.startswith(mod.FIELDTRACE_FALLBACK_PREFIX))
+                elif case == "unavailable-first":
+                    self.assertTrue(text_sec.startswith(mod.FIELDTRACE_UNAVAILABLE_PREFIX))
                 path, lines = self._assembled_spo(text_sec)
                 self.assertEqual(self._s6(path, lines), [])
                 text = "\n".join(lines)
