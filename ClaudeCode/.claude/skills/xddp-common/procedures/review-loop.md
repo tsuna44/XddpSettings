@@ -63,13 +63,14 @@ AIレビュー → Fixer の反復ループ共通制御フロー。各スキル�
       （PROGRESS_STEP_NUM が指定されている場合のみ）PROGRESS_STEP_NUM: {PROGRESS_STEP_NUM},
       （METRICS_TARGET が指定されている場合のみ）METRICS_TARGET: {METRICS_TARGET}
    b. Read `{REVIEW_OUTPUT_FILE}`.
-      - No 🔴/🟡 → `issues_remain = false`. If PROGRESS_CR_PATH and PROGRESS_STEP_NUM are
+      - Section 2 の表に、対応状況が `⬜ 未対応` の 🔴・🟡 の行が無い → `issues_remain = false`. If PROGRESS_CR_PATH and PROGRESS_STEP_NUM are
         provided, run via Bash（ベストエフォート）:
         `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_metrics.py record --cr-path {PROGRESS_CR_PATH} --step {PROGRESS_STEP_NUM} --event review_loop --document-type {DOCUMENT_TYPE} --review-rounds {round} --review-max-rounds {max_rounds} --review-outcome converged [--target "{METRICS_TARGET}"]`
         Exit loop.
-      - 🔴/🟡 found and `round < max_rounds`:
+      - その行がある and `round < max_rounds`:
         c. **横展開調査:** 各指摘の根本原因パターンを特定する。対象ファイルの他セクションおよび REFERENCE_FILES に列挙された関連ファイルに同一パターンが存在しないかをスキャンし、追加修正箇所を `ADDITIONAL_FIXES` に記録する。
-        d. `FIXER_PARAMS` に `FIX_STRATEGY` = `{fix_strategy}` と `ADDITIONAL_FIXES` を追加する。
+           書式は1行に1件で `{ファイル} | {箇所（節名・ID 等）} | {元になった指摘の番号} | {直す内容}`。
+        d. `FIXER_PARAMS` に `FIX_STRATEGY` = `{fix_strategy}` を追加する。`ADDITIONAL_FIXES` は1件以上あるときだけ追加する。
         e. **Agent tool** `subagent_type={FIXER_AGENT}` with updated `{FIXER_PARAMS}`. Increment `round`. Continue loop.
       - `round = max_rounds` and issues remain:
         1. Append `"⚠️ 未解決の重大指摘あり。人間の判断が必要です。"` to `{REVIEW_OUTPUT_FILE}`.

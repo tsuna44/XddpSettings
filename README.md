@@ -117,7 +117,7 @@ CR を1本も回していない母体は `latest-specs/` が空であり、工�
 | コマンド | 内容 | LLM トークン |
 |---|---|---|
 | `make test` | L1〜L3 一括（全 unittest ＋ `refcheck`）。数秒・git pre-commit 実用圏 | **0** |
-| `make lint` | `refcheck` のみ（検査A: `apply` 見出し／B: `subagent_type`・引数契約／C: テンプレートプレースホルダー／D: スクリプト↔スキル結線／E: xddp-reviewer チェックリスト遅延ロード契約／F: 設計根拠・変更履歴記述の混入／G: xddp-common/procedures/ とインデックスの整合／H: code-knowledge の宛先のパスを宛先ルーティング表以外が書いていないか／I: HEAD から消えた見出しへの参照の残り〔warning〕） | 0 |
+| `make lint` | `refcheck` のみ（検査A: `apply` 見出し／B: `subagent_type`・引数契約〔`FIXER_PARAMS` のキーと修正エージェントの入力の照合を含む〕／C: テンプレートプレースホルダー／D: スクリプト↔スキル結線／E: xddp-reviewer チェックリスト遅延ロード契約／F: 設計根拠・変更履歴記述の混入／G: xddp-common/procedures/ とインデックスの整合／H: code-knowledge の宛先のパスを宛先ルーティング表以外が書いていないか／I: HEAD から消えた見出しへの参照の残り〔warning〕） | 0 |
 | `make unit` | 全 unittest のみ | 0 |
 | `make smoke-harvest [PHASE=NN]` | ブートストラップ: シード起こし（no-assert。初回校正の入口。B） | 予算上限内 |
 | `make smoke-full PHASE=NN` | L4/L5 full-run スモーク（隔離HOMEでスキルを実起動・予算ガード付き）。触った1工程のみ | 予算上限内 |
@@ -209,7 +209,7 @@ ID を指定すると該当番号の指摘のみを対象にします。省略�
 | `/xddp-codemap` | `[repo名 \| all]` | モジュールカタログを生成・更新する。モジュール構成・主要シンボル・依存グラフを baseline_docs に保存し、specout の BFS 優先度制御に活用する | `baseline_docs/{repo}/module-catalog.md` |
 | `/xddp-survey` | `[repo名] [module {モジュール名}... \| topic {シード}... \| promote]` | CR 非依存で母体コードを調査し「現状仕様」を文書化する。調査後に (a) 調査のみ (b) knowledge へ昇格 (c) specs へ昇格 を人が選択する。CR を1本も回していない母体から仕様書を起こす場合に使用する。(c) は作業場所（`{XDDP_DIR}/survey/{repo}/specs-work/`）で生成・レビューし、人が承認した後にだけ latest-specs と `{DOCS}` へ写す（却下なら何も書かない） | `{XDDP_DIR}/survey/{repo}/**/SURVEY-*.md`、および昇格を選んだ場合は `baseline_docs/{repo}/knowledge/code-knowledge/` 配下または `baseline_docs/{repo}/specs/{module}/` |
 | `/xddp-update-knowledge` | `[repo名] [constraint\|flow\|callgraph\|lesson\|note\|glossary\|structure\|cochange]` | CR 非依存で baseline_docs/ の knowledge ディレクトリに知識を登録・更新する。対話形式と引数形式に対応。`constraint` は対象のファイルまたはディレクトリ（リポジトリのルートからの相対パス。空なら `_general`）を入力すると、`knowledge_place.py upsert --dry-run` が書き先と既存のエントリをプレビューに示し、新しいエントリとして足すか既存のエントリを置き換えるかを人が選ぶ。`glossary` はプロジェクト共通（`{DOCS}/glossary.md`）・リポジトリ固有（`{repo}/knowledge/glossary.md`）・クロス（`cross/knowledge/glossary.md`、`IS_MULTI` の場合のみ）のいずれかのスコープを選択して用語を登録する。`structure` はモジュール間の構造体依存関係と落とし穴・注意点を `_structures/` へ登録する。`lesson` の ID は `LL-M{YYYYMMDD}-{NN}`（番号は `promote.py index` の `next_manual_id`）で、知見ログのエントリ一覧も `promote.py index` が作り直す。`cochange` は「変えるもの・種類・一緒に直すもの・理由・出典」を入力すると、一時ディレクトリの提案の表に1行を書いて `cochange_knowledge.py upsert --manual` が一緒に直す箇所の知見（`_cochange/`）に書く（置き場所は変えるもののファイルからスクリプトが決める。見つけた工程は `人が登録`） | `baseline_docs/{repo}/knowledge/` 配下の各ファイル、または `baseline_docs/glossary.md`／`baseline_docs/cross/knowledge/glossary.md`（`glossary` 種別の場合） |
-| `/xddp-sync-design` | `[CR番号] [変更サマリ（省略可）]` | コードから DSN を再生成してリビジョンとして記録し、AI レビュー→人承認を実施する | `DSN-{CR}-rev{N}.md`、`DSN-{CR}-rev{N}-review.md` |
+| `/xddp-sync-design` | `[CR番号] [変更サマリ（省略可）]` | コードから DSN を再生成してリビジョンとして記録し、AI レビュー→人承認を実施する | `DSN-{CR}-rev{N}.md`、`review/05_architecture-rev{N}-review.md` |
 | `/xddp-feedback` | `[CR番号] arch\|design\|test\|code [repo名]` | arch/design/test 成果物の現在の内容（人が直接編集した内容、または `/xddp-sync-design` 適用後の最新DSNリビジョンを含む）の未反映分を抽出し、人の確認後に CRS（design/code の場合は TM も）へ反映する。`code` の場合はコード差分から該当CHDバッチファイルを先に同期する | `CRS-{CR}.md`（更新）、design/code の場合は `TM-{CR}.md`（更新）、code の場合はさらに対象CHDバッチファイル（直接更新） |
 
 ### 決定的処理スクリプト

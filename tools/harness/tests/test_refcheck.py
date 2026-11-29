@@ -109,6 +109,97 @@ class TestCheckB(unittest.TestCase):
             any("BOGUS_KEY" in m for m in _msgs(_errors(self.vs), "B")))
 
 
+class TestCheckBFixerParams(unittest.TestCase):
+    """検査B の FIXER_PARAMS の照合（check_b_fixer_params）。"""
+
+    AGENT_FULL = (
+        "---\nname: demo-fixer\n---\n"
+        "### Inputs (provided by the caller)\n"
+        "- `CR_NUMBER`\n"
+        "- `TODAY`\n"
+        "### Optional Inputs\n"
+        "- `REVIEW_FILE` (optional): review\n"
+        "- `FIX_STRATEGY` (optional): strategy\n"
+        "- `ADDITIONAL_FIXES` (optional): fixes\n"
+        "- `DIGEST_REF` (optional): digest\n"
+    )
+
+    def _run(self, skill_text: str, agent_text: str | None = None):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            agents = root / "agents"
+            agents.mkdir()
+            (agents / "demo-fixer.md").write_text(
+                agent_text if agent_text is not None else self.AGENT_FULL, encoding="utf-8")
+            skill = root / "skills" / "demo" / "SKILL.md"
+            skill.parent.mkdir(parents=True)
+            skill.write_text(skill_text, encoding="utf-8")
+            return refcheck.check_b_fixer_params([skill], agents, root)
+
+    def _skill(self, params: str, lets: str = "") -> str:
+        return (
+            lets
+            + "Read review-loop.md, apply \"## Review Loop\" with:\n"
+            + "  FIXER_AGENT: demo-fixer\n"
+            + "  FIXER_PARAMS:\n"
+            + params
+            + "  PROGRESS_CR_PATH: {CR_PATH}\n"
+        )
+
+    def test_defined_keys_pass(self):
+        vs = self._run(self._skill(
+            "    CR_NUMBER: {CR}\n    REVIEW_FILE: {R}\n"
+            "    （要約がある場合のみ追加）DIGEST_REF: {D}\n"))
+        self.assertEqual(vs, [])
+
+    def test_undefined_key_is_error(self):
+        vs = self._run(self._skill("    CR_NUMBER: {CR}\n    BOGUS_FIX_KEY: x\n"))
+        self.assertTrue(any("BOGUS_FIX_KEY" in m for m in _msgs(_errors(vs), "B")))
+
+    def test_undefined_conditional_key_is_error(self):
+        vs = self._run(self._skill("    （ある場合のみ追加）BOGUS_COND_KEY: x\n"))
+        self.assertTrue(any("BOGUS_COND_KEY" in m for m in _msgs(_errors(vs), "B")))
+
+    def test_block_ends_at_outer_indent(self):
+        # PROGRESS_CR_PATH は FIXER_PARAMS と同じインデントなので照合しない
+        vs = self._run(self._skill("    CR_NUMBER: {CR}\n"))
+        self.assertFalse(any("PROGRESS_CR_PATH" in m for m in _msgs(vs, "B")))
+
+    def test_expand_uses_let_block(self):
+        lets = "Let `SHARED` =\n  CR_NUMBER: {CR}\n  BOGUS_SHARED_KEY: x\n（説明）\n\n"
+        vs = self._run(self._skill("    {SHARED を展開}\n", lets))
+        errs = _msgs(_errors(vs), "B")
+        self.assertTrue(any("BOGUS_SHARED_KEY" in m for m in errs))
+        self.assertFalse(any("CR_NUMBER" in m for m in errs))
+
+    def test_expand_with_selection_uses_let_block(self):
+        lets = "Let `PATHS` =\n  TODAY: x\n\n"
+        vs = self._run(self._skill("    {PATHS の TODAY を展開}\n", lets))
+        self.assertEqual(vs, [])
+
+    def test_expand_without_let_is_warning(self):
+        vs = self._run(self._skill("    {MISSING_SHARED を展開}\n"))
+        self.assertTrue(any("MISSING_SHARED" in m for m in _msgs(_warnings(vs), "B")))
+        self.assertEqual(_errors(vs), [])
+
+    def test_agent_without_review_loop_keys_is_error(self):
+        agent = self.AGENT_FULL.replace("- `FIX_STRATEGY` (optional): strategy\n", "").replace(
+            "- `ADDITIONAL_FIXES` (optional): fixes\n", "")
+        vs = self._run(self._skill("    CR_NUMBER: {CR}\n"), agent)
+        errs = _msgs(_errors(vs), "B")
+        self.assertTrue(any("FIX_STRATEGY" in m for m in errs))
+        self.assertTrue(any("ADDITIONAL_FIXES" in m for m in errs))
+
+    def test_missing_agent_is_error(self):
+        vs = self._run(self._skill("    CR_NUMBER: {CR}\n").replace("demo-fixer", "demo-nofixer"))
+        self.assertTrue(any("demo-nofixer" in m for m in _msgs(_errors(vs), "B")))
+
+    def test_real_repo_has_no_fixer_params_findings(self):
+        skills = refcheck.discover_skill_md(REPO_ROOT / "ClaudeCode/.claude/skills")
+        vs = refcheck.check_b_fixer_params(skills, REPO_ROOT / "ClaudeCode/.claude/agents", REPO_ROOT)
+        self.assertEqual(vs, [])
+
+
 class TestCheckC(unittest.TestCase):
     def setUp(self):
         self.vs = refcheck.run(BADREPO, checks="C")

@@ -39,14 +39,14 @@ You are an XDDP test execution and bug-fix agent. You run automated tests, measu
 
 ### Phase B: Record Results
 Create OUTPUT_FILE using `mkdir -p` for the parent directory if needed. Use the results template:
-- Section 1: environment (REPO_NAME, REPO_PATH if applicable), total/OK/NG/not-executed counts, C0%, C1%.
+- Section 1: environment (REPO_NAME, REPO_PATH if applicable), total/OK/NG/not-executed counts, and C0% / C1% in the「カバレッジ C0」「カバレッジ C1」rows（計測できなかった場合は `未計測（{理由}）`）.
 - Section 2: result per TC.
 - Section 3: NG details — for each NG:
   - actual result and error output
   - root cause analysis
   - is this a code bug / design error / requirements error / wrong expected result?
-  - impact on CHD: あり（section/item）/ なし
-  - impact on CRS: あり（SP番号）/ なし
+  - 「変更設計書への影響」「変更要求仕様書への影響」の行: see Phase D for the format
+  - 「対応確認項目」の行: `{CHD のバッチファイル名} #{番号}`（TSP の TC の対応確認項目と同じ値）
 - Section 4: overall assessment. Summarize per-TC pass/fail counts and the measured C0%/C1% (already
   recorded in Section 1). Do NOT assert an NG/OK verdict based on a hardcoded coverage threshold here —
   the orchestrator (`xddp-10-test-run` Step B) independently judges pass/fail against the project's
@@ -64,9 +64,10 @@ For NGs caused by implementation bugs:
 
 **Do not directly modify CHD or CRS.** These artifacts must be changed through a review gate.
 
-Instead, record feedback proposals in TRS Section 3 (NG details):
-- NGs with CHD impact: append "CHD変更提案: セクション/項目名、修正内容の要旨" in the remarks column.
-- NGs with CRS impact: append "CRS変更提案: SP番号、修正内容の要旨" in the remarks column.
+Instead, record the impact in each NG's table in TRS Section 3 (NG details):
+- 「変更設計書への影響」の行: CHD に影響があれば `あり（{CHD のセクション・項目名}: {修正内容の要旨}）`、無ければ `なし`。
+- 「変更要求仕様書への影響」の行: CRS に影響があれば `あり（{SP番号}: {修正内容の要旨}）`、無ければ `なし`。
+- 括弧の中に `／` を書かない（`／` を含む値はテンプレートのままとみなされ、読む側が飛ばす）。
 
 The orchestrator (xddp-10-test-run skill) will present this information to the user and
 guide them through the formal change flow via `/xddp-revise`.

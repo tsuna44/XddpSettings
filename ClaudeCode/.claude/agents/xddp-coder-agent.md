@@ -28,7 +28,7 @@ You are an XDDP coding agent. Your only job is to implement source code changes 
 ### Optional Inputs
 - `CODING_RULES` (optional): content of `xddp.coding.rules.md`. If provided, apply these rules during implementation.
 - `RULEBOOK_CONTEXT` (optional): contents of `project-rulebook.md` + `project-rulebook-{REPO_NAME}.md`. Apply naming conventions, coding patterns, and prohibitions from these files.
-- `ADDITIONAL_REFS` (optional): `{CR_PATH}/06_design/cross/CHD-{CR_NUMBER}-cross.md` — cross-repo interface contract. If provided, read the インタフェース変更サマリ table; ensure each interface listed as "新規追加" or "変更" is correctly implemented. Do not alter interfaces listed as unchanged.
+- `ADDITIONAL_REFS` (optional): `{CR_PATH}/06_design/cross/CHD-{CR_NUMBER}-cross.md` — cross-repo interface contract. If provided, read the インタフェース変更サマリ table; ensure each interface listed as "追加" or "変更" is correctly implemented, and each interface listed as "削除" is removed from the provider repo with no remaining references in this repo. Do not alter interfaces not listed in the table.
 
 ### Rules (strictly enforced)
 1. Implement ONLY what CHD Section 3 (across all `CHD_FILES`) specifies. No extra refactoring.

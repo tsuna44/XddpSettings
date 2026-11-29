@@ -24,11 +24,12 @@ Let `NEW_DSN_FILE_MAP` = {}  （repo → 今回生成するリビジョンファ
 Let `NEXT_REV_NUM_MAP` = {}  （repo → 今回の rev 番号）
 
 For each `{repo}` in `REPOS_KEYS`:
-  Let `EXISTING_REVS` = glob `{CR_PATH}/05_architecture/{repo}/DSN-{CR}-rev*.md`
-    （rev ファイルが存在しない場合は空リスト）
-  Let `NEXT_REV_NUM_MAP[{repo}]`  = len(EXISTING_REVS) + 1
+  Read `~/.claude/skills/xddp-common/procedures/resolve-latest-dsn.md`, apply "## Resolve Latest DSN" with:
+    CR_PATH: {CR_PATH}, REPO_NAME: {repo}, CR: {CR}
+  → let `LATEST_REV_NUM`, `LATEST_DSN_FILE`.
+  Let `NEXT_REV_NUM_MAP[{repo}]`  = `LATEST_REV_NUM` + 1
   Let `CURRENT_DSN_MAP[{repo}]`   =
-    if EXISTING_REVS is not empty: 最大番号の rev ファイル
+    if `LATEST_DSN_FILE` is not empty: `LATEST_DSN_FILE`
     else: `{CR_PATH}/05_architecture/{repo}/DSN-{CR}.md`
   Let `NEW_DSN_FILE_MAP[{repo}]`  = `{CR_PATH}/05_architecture/{repo}/DSN-{CR}-rev{NEXT_REV_NUM_MAP[{repo}]}.md`
 
@@ -97,7 +98,7 @@ For each `{repo}` in `AFFECTED_REPOS`:
   Let `CURRENT_DSN`  = `CURRENT_DSN_MAP[{repo}]`
   Let `NEW_DSN_FILE` = `NEW_DSN_FILE_MAP[{repo}]`
   Let `NEXT_REV_NUM` = `NEXT_REV_NUM_MAP[{repo}]`
-  Let `REVIEW_FILE`  = `{CR_PATH}/05_architecture/{repo}/DSN-{CR}-rev{NEXT_REV_NUM}-review.md`
+  Let `REVIEW_FILE`  = `{CR_PATH}/05_architecture/{repo}/review/05_architecture-rev{NEXT_REV_NUM}-review.md`
 
   Read `~/.claude/skills/xddp-common/procedures/invoke-reviewer.md`, apply "## Invoke Reviewer" with:
     DOCUMENT_TYPE: DSN, TARGET_FILE: {NEW_DSN_FILE},
@@ -109,7 +110,7 @@ For each `{repo}` in `AFFECTED_REPOS`:
 For each `{repo}` in `AFFECTED_REPOS`:
   Let `NEW_DSN_FILE` = `NEW_DSN_FILE_MAP[{repo}]`
   Let `NEXT_REV_NUM` = `NEXT_REV_NUM_MAP[{repo}]`
-  Let `REVIEW_FILE`  = `{CR_PATH}/05_architecture/{repo}/DSN-{CR}-rev{NEXT_REV_NUM}-review.md`
+  Let `REVIEW_FILE`  = `{CR_PATH}/05_architecture/{repo}/review/05_architecture-rev{NEXT_REV_NUM}-review.md`
   Show: `{repo}` のレビュー結果サマリー（`{REVIEW_FILE}` から重要度別件数を表示）
 
 承認確認として以下の一覧を表示する:

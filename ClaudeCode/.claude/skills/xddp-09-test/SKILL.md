@@ -36,10 +36,10 @@ For each `{repo}` in `AFFECTED_REPOS`:
 1. Let `TEST_DIR` = `{DOCS}/{repo}/test/`.
 2. If `{TEST_DIR}` exists:
    a. Read `{DOCS}/AI_INDEX.md` to find past TSP/TRS list for `{repo}`.
-   b. Load up to 3 TSP files related to changed components.
-   c. Load up to 2 TRS files related to changed components
-      （`## 3. NG詳細` セクションのみ参照。目的: 過去に失敗した回帰テストの把握）
-3. Record in TSP "referenced past test specs" section.
+   b. Choose up to 3 TSP files related to changed components.
+   c. Choose up to 2 TRS files related to changed components（目的: 過去に失敗した回帰テストの把握）.
+   d. Let `PAST_TEST_REFS[{repo}]` = the paths chosen in b・c（内容は読まない。test-writer が読む）.
+3. If `{TEST_DIR}` does not exist or nothing was chosen: `PAST_TEST_REFS[{repo}]` is empty.
 
 ## Step 0.3: Check Regression Scope
 
@@ -134,6 +134,7 @@ OUTPUT_FILE: {TSP_OUTPUT_FILE を展開}
 TEST_FRAMEWORK: {REPO_TEST_FRAMEWORK}
 RULEBOOK_CONTEXT: {RULEBOOK_CONTEXT}
 （Step A0 で LESSONS_CONTEXT が空でない場合のみ追加）LESSONS_CONTEXT: {LESSONS_CONTEXT}
+（Step 0 で PAST_TEST_REFS[{repo}] が空でない場合のみ追加）PAST_TEST_REFS: {PAST_TEST_REFS[{repo}]}
 ```
 
 全リポジトリの TSP 生成 Agent 呼び出しの完了を待ってから、対象repo全件をまとめて

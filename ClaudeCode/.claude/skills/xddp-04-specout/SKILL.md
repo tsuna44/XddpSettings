@@ -117,6 +117,8 @@ Let `EFFECTIVE_MAX_WAVE_DEPTH` = `MAX_WAVE_DEPTH`（quick でも探索の深さ�
 Let `EFFECTIVE_HIT_FILTER` = `SPECOUT_HIT_FILTER`
   （運用者が `off` を明示している場合にその意図を踏み越えて `conservative` を強制しない。既定値は `conservative` のため、既定構成では
   ノイズ削減が効く。quick が簡略化するのは SPO 文書の記述量のみで、探索の深さ・ヒットフィルタは区別しない）
+Read `{WORKSPACE_ROOT}/xddp.config.md` and extract `FIX_STRATEGY.SPO`（default: `balanced`。quick でも同じ）
+  → let `EFFECTIVE_FIX_STRATEGY_SPO` = that value
 If `CR_PROFILE` = `quick`:
   Read `{WORKSPACE_ROOT}/xddp.config.md` and extract `REVIEW_MAX_ROUNDS.SPO`（default: `3`）:
     If it is explicitly `0`: Let `EFFECTIVE_REVIEW_MAX_ROUNDS_SPO` = `0`
@@ -751,10 +753,10 @@ Write `{CR_PATH}/04_specout/cross/SPO-{CR}-cross.md` using `~/.claude/skills/xdd
 - Section 8: データモデル（ER図・データ構造定義）(`EFFECTIVE_DIAGRAM_LEVEL` = `full` の場合のみ、またはデータ構造変更がある場合。Mermaid `erDiagram` または `classDiagram`)
 - Section 9: データフロー図（DFD）(リポジトリ間データフローが識別された場合のみ。識別されなかった場合は「対象外（理由：リポジトリ間データフローなし）」と記載)
 - Section 10: 追加提案図 (タイミング図：リアルタイム・組み込み系プロジェクトでは★必須。その他は任意)
-- Section 11: CRS への反映事項（cross）
+- Section 11: 変更要求仕様書への反映事項（リポジトリ間の調査結果から CRS に反映すべき事項。無ければ「なし」）
 
 Write の前に既存の `SPO-{CR}-cross.md` を確認し、「## 追加探索の実施記録（自動追記・Step A-cross-propagate）」
-節があれば、その節（見出しから末尾まで）を改変せずに新しいファイルの末尾（Section 11 より後）へ引き継ぐ
+節があれば、その節（見出しから末尾まで）を改変せずに新しいファイルの末尾（Section 12 より後）へ引き継ぐ
 （Step A-cross-propagate の監査記録であり、再実行で消してはならない）。
 
 If no inter-repo dependencies found → skip cross/ SPO creation; set `HAS_CROSS = false`.
@@ -863,7 +865,7 @@ Let `PROPAGATION_MAP` = `{repo: {providing_repo: [symbol, ...]}, ...}`（symbol 
   3. 当該組（`repo`・`providing_repo` と各 `symbol`）の `deferred` 要素の `status` を `running`、`run` を `{name}` にして `LOG_FILE` を書き戻す
      （途中で止まっても組は `running` で調査の名前を持つため、再実行の Step A「### クロスリポジトリ伝播の調査の再開」が同じ調査を再開し、
      同じシンボルで2つ目の調査を作らない）。
-  4. `{CR_PATH}/04_specout/cross/SPO-{CR}-cross.md` の末尾（Section 11 より後）に監査用ノートを追記する（Section 2〜11 は変更しない）。
+  4. `{CR_PATH}/04_specout/cross/SPO-{CR}-cross.md` の末尾（Section 12 より後）に監査用ノートを追記する（Section 2〜12 は変更しない）。
      下記の見出しがまだ無い場合のみ見出しと注記を先に追記し、続けて1行を追記する:
      ```
      ## 追加探索の実施記録（自動追記・Step A-cross-propagate）
@@ -936,8 +938,8 @@ While `issues_remain` and `round ≤ max_rounds`:
    PROGRESS_CR_PATH: {CR_PATH}, PROGRESS_STEP_NUM: 4a, METRICS_TARGET: {repo}
 
 2. Read review file.
-   - No 🔴/🟡 → `issues_remain = false`, exit loop.
-   - 🔴/🟡 found, `round < max_rounds` → apply fixes, increment `round`, continue.
+   - Section 2 の表に、対応状況が `⬜ 未対応` の 🔴・🟡 の行が無い → `issues_remain = false`, exit loop.
+   - その行がある, `round < max_rounds` → 対応状況が `⬜ 未対応` の 🔴・🟡 の指摘を、`EFFECTIVE_FIX_STRATEGY_SPO` に従って直す（直し方の選び方: 1つの指摘に複数の直し方がありうるとき、`efficiency` は影響が最も小さい直し方を選ぶ。`ideal`・`balanced` は影響が広くても本来あるべき姿の直し方を選ぶ（`balanced` は `ideal` と同じに扱い、人には確認しない）。どちらの場合も、選んだ直し方に必要な範囲だけを直す）。increment `round`, continue.
    - `round = max_rounds`, issues remain:
      1. Append `"⚠️ 未解決の重大指摘あり。人間の判断が必要です。"` to the review output file.
      2. Run via Bash:

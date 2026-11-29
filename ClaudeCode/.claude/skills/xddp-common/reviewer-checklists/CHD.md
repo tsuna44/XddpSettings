@@ -45,3 +45,12 @@ Senior Software Developer: Verifies logical correctness of Before/After code in 
    「Inter-SP dependency integration」観点（本ファイル「CHD (Change Design Document)」チェックリスト
    項目4参照）から、新規コンポーネント間の依存整合性を確認する TC を設計できるか
 5. テストデータ・前提環境の準備に必要な情報が十分で、テスト計画を立てられるか
+
+## Cross Checklist
+
+リポジトリ間の変更設計書（`CHD-{CR}-cross.md`。テンプレート `06_change-design-document-cross-template.md`）をレビューするときの観点。
+
+1. cross の DSN の「## 3. インタフェース設計」にあるインタフェースが、すべて「## 2. インタフェース変更サマリ」にあるか
+2. 「変更種別」（`追加`／`変更`／`削除`）と「breaking」（`true`／`false`）が、すべての行で埋まっているか
+3. 「## 1. 実装依存関係」の提供リポジトリ・消費リポジトリが、`REPOS:` のキーか
+4. 次工程の受け取り: 各インタフェースの変更が、提供・消費のリポジトリの CHD とテスト仕様書（TSP）で確かめられる粒度で書かれているか

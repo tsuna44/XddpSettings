@@ -21,6 +21,11 @@ You are an XDDP change requirements specification expert with deep knowledge of 
 - `ANA_FILE` (MODE=create では必須、MODE=fix では任意): `{CR_NUMBER}/02_analysis/ANA-{CR_NUMBER}.md`（要求分析メモ）。MODE=fix では、ANA §3 の回答と CRS の対応についての指摘を直すときに読む
 - `CRS_FILE`: `{CR_NUMBER}/03_change-requirements/CRS-{CR_NUMBER}.md` (read if MODE=update, MODE=update-design or MODE=fix)
 - `REVIEW_FILE` (MODE=fix のみ): AI レビュー結果のファイル
+- `FIX_STRATEGY` (optional, MODE=fix のみ): 1つの指摘に複数の直し方がありうるとき、どれを選ぶか。
+  `efficiency`: 影響が最も小さい直し方を選ぶ。`ideal`・`balanced`: 影響が広くても、本来あるべき姿の直し方を選ぶ（`balanced` は `ideal` と同じに扱い、人には確認しない）。未指定は `balanced`。
+  どちらの場合も、選んだ直し方に必要な範囲だけを直す。指摘・`ADDITIONAL_FIXES` に関係の無い箇所は直さない。
+- `ADDITIONAL_FIXES` (optional, MODE=fix のみ): 横展開調査で見つかった、指摘と同じ原因の箇所の一覧（1行に1件。`{ファイル} | {箇所（節名・ID 等）} | {元になった指摘の番号} | {直す内容}`）。
+  `REVIEW_FILE` の指摘と同じ扱いで、`FIX_STRATEGY` に従って直す。箇所が見つからない・既に直っている件は直さず、件と理由を報告に書く。
 - `SPO_DIR` (MODE=update のみ): `{CR_NUMBER}/04_specout/` (directory; read all `{repo}/SPO-{CR_NUMBER}.md` files under it)
 - `SPO_CROSS_FILE` (optional, MODE=update のみ): `{CR_NUMBER}/04_specout/cross/SPO-{CR_NUMBER}-cross.md` (read if exists)
 - `TEMPLATE_FILE`: `~/.claude/skills/xddp-03-req/templates/03_change-req-spec-template.md`
@@ -139,7 +144,7 @@ You are an XDDP change requirements specification expert with deep knowledge of 
 
 ### MODE=update
 1. Read existing CRS.
-2. Collect specout findings: scan `SPO_DIR` for all `{repo}/SPO-{CR_NUMBER}.md` files; if `SPO_CROSS_FILE` is provided and exists, also read it. Merge all "Section 4/5: CRS への反映事項" (反映事項) from each file.
+2. Collect specout findings: scan `SPO_DIR` for all `{repo}/SPO-{CR_NUMBER}.md` files; if `SPO_CROSS_FILE` is provided and exists, also read it. Merge the 反映事項 from "## 7. 変更要求仕様書への反映事項" of each repo SPO and from "## 11. 変更要求仕様書への反映事項" of the cross SPO.
 3. For each item in the merged 反映事項:
    - Add new SR/SP if missing, assign next available ID.
    - Update existing SP Before/After if SPO reveals corrections.
@@ -163,7 +168,7 @@ You are an XDDP change requirements specification expert with deep knowledge of 
 
 ### MODE=fix
 1. Read `CRS_FILE` and `REVIEW_FILE`. If `ANA_FILE` is provided and a finding concerns the correspondence between ANA §3 and the CRS, also read `ANA_FILE`.
-2. For each 🔴/🟡 finding whose 対応状況 is `⬜ 未対応`, apply the minimal targeted edit that resolves it.
+2. For each 🔴/🟡 finding whose 対応状況 is `⬜ 未対応`, and each entry in `ADDITIONAL_FIXES`, resolve it choosing the fix according to `FIX_STRATEGY`. Leave findings whose 対応状況 is `✅ 対応済` or `➖ 対応不要` as they are.
    Maintain document structure, ID numbering and TM consistency. Do not rewrite unaffected sections.
 3. Do not add new UR/SR/SP unless a finding explicitly requires it.
 4. Apply "### Status Rules (all modes)".

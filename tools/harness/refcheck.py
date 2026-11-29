@@ -400,6 +400,142 @@ def check_b_subagents(skill_files: list[Path], agents_dir: Path, repo_root: Path
     return violations
 
 
+FIXER_AGENT_RE = re.compile(r"^(\s*)FIXER_AGENT:\s*`?([a-z][a-z0-9-]*)`?\s*$")
+FIXER_PARAMS_RE = re.compile(r"^(\s*)FIXER_PARAMS:\s*$")
+COND_PREFIX_RE = re.compile(r"^[（(][^）)]*[）)]\s*")
+EXPAND_RE = re.compile(r"^\{([A-Za-z_][A-Za-z0-9_]*)(?:\s+の\s+.*)?\s*を展開\}$")
+# `## Review Loop`（review-loop.md 手順5d）が FIXER_PARAMS に足すキー
+REVIEW_LOOP_INJECTED_KEYS = ("FIX_STRATEGY", "ADDITIONAL_FIXES")
+
+
+def _indent(line: str) -> int:
+    return len(line) - len(line.lstrip())
+
+
+def _param_line_key(stripped: str):
+    """FIXER_PARAMS・Let ブロックの1行から ('key', KEY) / ('expand', NAME) / None を返す。"""
+    body = COND_PREFIX_RE.sub("", stripped)
+    m = EXPAND_RE.match(body)
+    if m:
+        return ("expand", m.group(1))
+    m = PAYLOAD_KEY_RE.match(body)
+    if m:
+        return ("key", m.group(1))
+    return None
+
+
+def _let_block_keys(lines, name: str):
+    """同じファイルの `Let `{name}` =` の次の行から、空行かインデントの無い行までのキー集合。無ければ None。"""
+    let_re = re.compile(r"^Let `\{?" + re.escape(name) + r"\}?` =\s*$")
+    for i, line in enumerate(lines):
+        if not let_re.match(line.strip()):
+            continue
+        keys: set[str] = set()
+        for nxt in lines[i + 1:]:
+            if not nxt.strip() or _indent(nxt) == 0:
+                break
+            parsed = _param_line_key(nxt.strip())
+            if parsed and parsed[0] == "key":
+                keys.add(parsed[1])
+        return keys
+    return None
+
+
+def _parse_fixer_blocks(lines):
+    """`FIXER_AGENT:` と、その後の `FIXER_PARAMS:` ブロックを列挙する。
+
+    戻り値: [(agent, line_no(1始まり), [(kind, value, line_no)])]。
+    ブロックは `FIXER_PARAMS:` の次の行から、空行か `FIXER_PARAMS:` 以下のインデントの行の前まで。
+    """
+    blocks = []
+    n = len(lines)
+    for idx, line in enumerate(lines):
+        m = FIXER_AGENT_RE.match(line)
+        if not m:
+            continue
+        agent = m.group(2)
+        p_idx = None
+        for j in range(idx + 1, min(idx + 6, n)):
+            if FIXER_PARAMS_RE.match(lines[j]):
+                p_idx = j
+                break
+        if p_idx is None:
+            continue
+        base = _indent(lines[p_idx])
+        items = []
+        for k in range(p_idx + 1, n):
+            cur = lines[k]
+            if not cur.strip() or _indent(cur) <= base:
+                break
+            parsed = _param_line_key(cur.strip())
+            if parsed:
+                items.append((parsed[0], parsed[1], k + 1))
+        blocks.append((agent, idx + 1, items))
+    return blocks
+
+
+def check_b_fixer_params(skill_files: list[Path], agents_dir: Path, repo_root: Path) -> list[dict]:
+    """`FIXER_AGENT`＋`FIXER_PARAMS` のキーを、修正エージェントの入力の定義と照合する（検査B）。
+
+    - ブロックのキー（条件付きのキーを含む）が、エージェントの Inputs・Optional Inputs の節に無い → error
+    - `{名前 を展開}` は同じファイルの `Let` のブロックのキーに展開して照合する。定義が無ければ warning
+    - `## Review Loop` が足す `FIX_STRATEGY`・`ADDITIONAL_FIXES` がエージェントの入力に無い → error
+    値は照合しない。
+    """
+    violations: list[dict] = []
+    cache: dict[str, tuple | None] = {}
+
+    def inputs(name: str):
+        if name not in cache:
+            apath = agents_dir / f"{name}.md"
+            if not apath.exists():
+                cache[name] = None
+            else:
+                req, opt, _ = _parse_agent_inputs(apath)
+                cache[name] = (req | opt)
+        return cache[name]
+
+    for path in skill_files:
+        try:
+            lines = path.read_text(encoding="utf-8").splitlines()
+        except OSError:
+            continue
+        rel = str(path.relative_to(repo_root))
+        for agent, line_no, items in _parse_fixer_blocks(lines):
+            defined = inputs(agent)
+            if defined is None:
+                violations.append(_v(
+                    "B", "error", rel, line_no,
+                    f"FIXER_AGENT: {agent} に対応するエージェント定義が agents/ に無い",
+                ))
+                continue
+            for kind, value, item_line in items:
+                if kind == "expand":
+                    keys = _let_block_keys(lines, value)
+                    if keys is None:
+                        violations.append(_v(
+                            "B", "warning", rel, item_line,
+                            f"FIXER_PARAMS の {{{value} を展開}} の Let 定義が同じファイルに無く、照合を飛ばした",
+                        ))
+                        continue
+                    check_keys = sorted(keys)
+                else:
+                    check_keys = [value]
+                for key in check_keys:
+                    if key not in defined:
+                        violations.append(_v(
+                            "B", "error", rel, item_line,
+                            f"FIXER_PARAMS の `{key}` が {agent} の Inputs・Optional Inputs に定義されていない",
+                        ))
+            for key in REVIEW_LOOP_INJECTED_KEYS:
+                if key not in defined:
+                    violations.append(_v(
+                        "B", "error", rel, line_no,
+                        f"## Review Loop が FIXER_PARAMS に足す `{key}` が {agent} の Inputs・Optional Inputs に定義されていない",
+                    ))
+    return violations
+
+
 def check_agent_name_frontmatter(agent_files: list[Path], repo_root: Path) -> list[dict]:
     """エージェント frontmatter の name: とファイル名の一致を確認（検査B補助）。"""
     violations: list[dict] = []
@@ -1094,6 +1230,7 @@ def run(repo_root: Path, checks="ABCDEFGHI",introspector: ArgparseIntrospector |
         violations += check_agent_name_frontmatter(agent_files, repo_root)
         violations += check_skill_name_frontmatter(skill_files, repo_root)
         violations += check_b_subagents(skill_files, agents_dir, repo_root)
+        violations += check_b_fixer_params(skill_files, agents_dir, repo_root)
     if "C" in checks:
         violations += check_c_placeholders(skills_dir, repo_root)
     if "D" in checks:

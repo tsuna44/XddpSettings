@@ -73,11 +73,41 @@ class ReviewBriefTestCase(unittest.TestCase):
         self.assertIn("未解決レビュー指摘", types)
 
     def test_marker_review_critical_red_row(self):
-        self._write("03_change-requirements/review/03_req-review.md", "| 1 | 🔴 重大 | 場所 | 内容 |\n")
+        self._write("03_change-requirements/review/03_req-review.md",
+                    "| 1 | 🔴 重大 | 場所 | 内容 | — | ⬜ 未対応 |\n")
         out_path = self.root / ".review-brief.md"
         result = self._run(["generate", "--root", str(self.root), "--step", "3", "--out", str(out_path)])
         types = {t["marker_type"] for t in result["top"]}
         self.assertIn("未解決レビュー指摘", types)
+
+    def _review_critical_lines(self, text):
+        return [ln for ln, kind in mod._extract_markers(
+            "03_change-requirements/review/03_req-review.md", text) if kind == "review_critical"]
+
+    def test_review_critical_template_with_single_status_values(self):
+        # review-template.md の指摘の表と「重要度の定義」の表（例の行1 の対応状況は値を1つにした）
+        text = (
+            "| # | 重要度 | 場所 | 指摘内容 | 対応内容 | 対応状況 |\n"
+            "|---|--------|------|----------|----------|----------|\n"
+            "| 1 | 🔴 重大 | 場所 | 内容 | 修正 | ✅ 対応済 |\n"
+            "| 2 | 🟡 軽微 | 場所 | 内容 | 修正 | ✅ 対応済 |\n"
+            "| 3 | 🔵 提案 | 場所 | 内容 | 理由 | ➖ 対応不要 |\n"
+            "\n### 重要度の定義\n\n"
+            "| 記号 | 重要度 | 定義 |\n|------|--------|------|\n"
+            "| 🔴 | 重大 | 仕様の誤り |\n"
+        )
+        self.assertEqual(self._review_critical_lines(text), [])
+
+    def test_review_critical_all_resolved_is_zero(self):
+        text = ("| 1 | 🔴 重大 | 場所 | 内容 | 修正 | ✅ 対応済 |\n"
+                "| 2 | 🔴 重大 | 場所 | 内容 | 理由 | ➖ 対応不要 |\n")
+        self.assertEqual(self._review_critical_lines(text), [])
+
+    def test_review_critical_one_unresolved_red_row(self):
+        text = ("| 1 | 🔴 重大 | 場所 | 内容 | 修正 | ✅ 対応済 |\n"
+                "| 2 | 🔴 重大 | 場所 | 内容 | — | ⬜ 未対応 |\n"
+                "| 3 | 🟡 軽微 | 場所 | 内容 | — | ⬜ 未対応 |\n")
+        self.assertEqual(self._review_critical_lines(text), [2])
 
     def test_marker_grep_uncovered_pattern(self):
         content = (
@@ -122,7 +152,7 @@ class ReviewBriefTestCase(unittest.TestCase):
 
     def test_top_sorted_by_weight_descending(self):
         self._write("a.md", "確信度: MEDIUM\n")
-        self._write("03_change-requirements/review/b-review.md", "🔴 重大\n")
+        self._write("03_change-requirements/review/b-review.md", "| 1 | 🔴 重大 | 場所 | 内容 | — | ⬜ 未対応 |\n")
         out_path = self.root / ".review-brief.md"
         result = self._run(["generate", "--root", str(self.root), "--step", "3", "--out", str(out_path)])
         weights = [t["weight"] for t in result["top"]]

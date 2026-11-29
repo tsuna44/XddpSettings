@@ -161,7 +161,12 @@ def _extract_markers(rel_path: str, text: str) -> list:
                     and not TABLE_SEPARATOR_RE.match(stripped)
                 ):
                     markers.append((i, "grep_uncovered"))
-        if is_review and ("⚠️ 未解決の重大指摘あり" in line or "🔴" in line):
+        # 未解決の指摘: 未解決の注記の行と、指摘の表の行のうち 🔴 で対応状況が ⬜ 未対応 のもの。
+        # 対応済み・対応不要の行と「重要度の定義」の表の行は数えない。
+        if is_review and (
+            "⚠️ 未解決の重大指摘あり" in line
+            or (stripped.startswith("|") and "🔴" in stripped and "⬜ 未対応" in stripped)
+        ):
             markers.append((i, "review_critical"))
         if "（要確認）" in line:
             markers.append((i, "needs_confirmation"))

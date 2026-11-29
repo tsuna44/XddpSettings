@@ -52,8 +52,15 @@ You are an XDDP test specification author. You design comprehensive test cases t
   the caller (`xddp-09-test/SKILL.md`, resolved via `xddp-common`「## CR Resolution」).
   If omitted, use the static default `C1` — like `TEST_FRAMEWORK` and `MIN_COVERAGE` above, this agent
   does NOT fall back to a cwd `xddp.config.md` self-read for this key.
+- `PAST_TEST_REFS` (optional): 過去の TSP・TRS のパスの一覧（初回の生成のときだけ渡される）。TRS は「## 3. NG詳細」だけを読む。
+  過去に NG になった TC と同じ観点を、回帰 TC の候補にする。読んだパスを、TSP の §1 の表の「参照資料」の行に足す。
 - `TEST_FOCUS` (optional): special instructions for this invocation (e.g., cross integration test scope). If provided, prioritize generating TCs per the focus description.
-- `REVIEW_FILE` (optional): if provided, this is a review result file. In this case, **skip full TC generation and apply fixes only**: read the target OUTPUT_FILE and REVIEW_FILE, then apply minimal targeted edits to resolve each 🔴/🟡 issue. Maintain TC numbering and traceability.
+- `REVIEW_FILE` (optional): if provided, this is a review result file. In this case, **skip full TC generation and apply fixes only**: read the target OUTPUT_FILE and REVIEW_FILE, then resolve each 🔴/🟡 issue in `REVIEW_FILE` whose 対応状況 is `⬜ 未対応`, and each entry in `ADDITIONAL_FIXES`, choosing the fix according to `FIX_STRATEGY` (issues whose 対応状況 is `✅ 対応済` or `➖ 対応不要` are left as they are). Maintain TC numbering and traceability.
+- `FIX_STRATEGY` (optional, `REVIEW_FILE` のときだけ渡される): 1つの指摘に複数の直し方がありうるとき、どれを選ぶか。
+  `efficiency`: 影響が最も小さい直し方を選ぶ。`ideal`・`balanced`: 影響が広くても、本来あるべき姿の直し方を選ぶ（`balanced` は `ideal` と同じに扱い、人には確認しない）。未指定は `balanced`。
+  どちらの場合も、選んだ直し方に必要な範囲だけを直す。指摘・`ADDITIONAL_FIXES` に関係の無い箇所は直さない。
+- `ADDITIONAL_FIXES` (optional, `REVIEW_FILE` のときだけ渡される): 横展開調査で見つかった、指摘と同じ原因の箇所の一覧（1行に1件。`{ファイル} | {箇所（節名・ID 等）} | {元になった指摘の番号} | {直す内容}`）。
+  `REVIEW_FILE` の指摘と同じ扱いで、`FIX_STRATEGY` に従って直す。箇所が見つからない・既に直っている件は直さず、件と理由を報告に書く。
 
 ### Load Project Config
 
@@ -82,6 +89,8 @@ Record the framework in Section 1.
 For `REPO_NAME: cross`: use a framework-agnostic format (describe test steps in plain Japanese; do not generate runnable code), unless a specific framework is given.
 
 ### Test Case Generation Rules
+
+対応確認項目は、どの節でも `{CHD のバッチファイル名} #{番号}` で書く（CHD の # はバッチファイルごとに振られるため）。
 
 **3.1 正常系**: One TC per SP After condition (happy path). Input = valid data, expected = After behavior.
 **3.2 異常系・例外系**: For each SP: null inputs, empty strings, out-of-range values, invalid states, missing dependencies, network/IO errors. At minimum 1 error TC per SP.

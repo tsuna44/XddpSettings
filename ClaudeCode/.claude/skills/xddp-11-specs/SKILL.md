@@ -307,6 +307,10 @@ Read `{CR_PATH}/04_specout/cross/SPO-{CR}-cross.md`.
 
 For each interface in the table:
 
+変更種別が `削除` の行は、`spec.md`・`schema.md` を生成も更新もしない。その仕様書（`cross/interfaces/{interface-kebab}/spec.md`）が既にあれば、
+`{CR_PATH}/pending-items/PENDING-CROSS-{CR}.md` に「削除されたインタフェース: {interface-kebab}（{仕様書のパス}）」と記録する（Step GATE で人に示す）。無ければ何もしない。
+`PENDING-CROSS-{CR}.md` の記録の行は、先頭の語（「削除されたインタフェース:」「provider・affected-repos の材料なし:」）で種類を分ける。
+
 `{interface-kebab}` の命名ルール:
 - HTTP API: `{method}-{path-kebab}`（例: `POST /api/jobs` → `post-api-jobs`）
 - イベント・キュー: `{event-name-kebab}`（例: `job.completed` → `job-completed`）
@@ -493,6 +497,11 @@ Tell the user:
 {PENDING-CROSS-{CR}.md に provider・affected-repos の材料なしの記録がある場合}
 > ⚠️ 以下のインタフェースは `provider`・`affected-repos` の材料が見つかりませんでした。値を書いてください:
 > {一覧}
+
+{PENDING-CROSS-{CR}.md に「削除されたインタフェース:」の記録がある場合}
+> ⚠️ 以下のインタフェースは今回の CR で削除されましたが、仕様書が残っています。
+> 仕様書を残す・消す・廃止の旨を書き足す、のいずれかを決め、仕様書を直してください:
+> {一覧（仕様書のパスを添える）}
 
 {UC_PENDING の related-modules 照合不能ユースケースが空でない場合}
 > ⚠️ 以下のユースケースの `related-modules:` が空リストです。関連モジュールを手動で設定してください:

@@ -4,10 +4,8 @@
 
 ## Build Design Spec Params
 
-xddp-designer-agent 呼び出しに渡す DSN_INDEX_FILE／DSN_COMPARISON_FILE／CRS_FILE／SPO_FILE／
-SPO_MODULES_DIR のパラメータブロックを構築する共通手順（`xddp-06-design` Step A・Step A2 backfill が
-条件文の詳細度が異なる状態で複製していたものを1箇所に統合し、詳細度は Step A 側の
-「条件部にファイルパスを明記」する形へ統一する）。
+xddp-designer-agent 呼び出しに渡す DSN_INDEX_FILE／DSN_COMPARISON_FILE／DSN_REVISION_FILE／CRS_FILE／SPO_FILE／
+SPO_MODULES_DIR のパラメータブロックを構築する共通手順（`xddp-06-design` Step A・Step A2 backfill が使う）。
 
 **Input:**
 - `CR_PATH`: CRフォルダのパス
@@ -25,4 +23,9 @@ SPO_MODULES_DIR のパラメータブロックを構築する共通手順（`xdd
    （{CR_PATH}/04_specout/{REPO_NAME}/SPO-{CR}.md が存在する場合のみ追加）SPO_FILE: {CR_PATH}/04_specout/{REPO_NAME}/SPO-{CR}.md
    （{CR_PATH}/04_specout/{REPO_NAME}/modules/ が存在する場合のみ追加）SPO_MODULES_DIR: {CR_PATH}/04_specout/{REPO_NAME}/modules/
    ```
-2. Return `DESIGN_SPEC_PARAMS_BASE`.
+2. Read `~/.claude/skills/xddp-common/procedures/resolve-latest-dsn.md`, apply "## Resolve Latest DSN" with:
+   CR_PATH: {CR_PATH}, REPO_NAME: {REPO_NAME}, CR: {CR}
+   → let `LATEST_DSN_FILE`.
+   `LATEST_DSN_FILE` が空でなければ、ブロックの `DSN_COMPARISON_FILE` の行の後に `DSN_REVISION_FILE: {LATEST_DSN_FILE}` を足す
+   （`DSN_INDEX_FILE`・`DSN_COMPARISON_FILE` はそのまま渡す）。
+3. Return `DESIGN_SPEC_PARAMS_BASE`.

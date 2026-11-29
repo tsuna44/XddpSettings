@@ -138,7 +138,7 @@ Wait for user confirmation. If 中止 が選択された場合、呼び出し元
    最新仕様書生成の対象とするため。存在しない SPO/DSN/CHD を前提にした生成を防ぐ）の場合:
    1. 基本: `{CR_PATH}/04_specout/{repo}/SPO-{CR}.md` が存在するリポジトリを対象とする。
    2. 追加条件（`IS_MULTI` and `HAS_CROSS` の場合）: `{CR_PATH}/06_design/cross/CHD-{CR}-cross.md` を
-      Read し（存在する場合）、インタフェース変更サマリーで「影響リポジトリ」として列挙されている
+      Read し（存在する場合）、「実装依存関係」の表の「提供リポジトリ」「消費リポジトリ」の列にある
       リポジトリを `AFFECTED_REPOS` に追加する（SPO がなくても overview/architecture.md 更新対象に
       なる可能性があるため）。CHD cross が存在しない場合はこの追加条件は適用しない。
    3. `AFFECTED_REPOS` = 上記1・2で確定したリポジトリのリスト。
@@ -243,6 +243,7 @@ CHD（変更設計書）がインデックス + UR別内容ファイルに分割
 - `load-domain-constraints.md` — Load Domain Constraints: ドメイン制約の読み込み
 - `detect-test-framework.md` — Detect Test Framework: テストフレームワーク自動検出
 - `build-design-spec-params.md` — Build Design Spec Params: xddp-designer-agent 呼び出しパラメータ構築
+- `resolve-latest-dsn.md` — Resolve Latest DSN: `/xddp-sync-design` が作った DSN のリビジョンのうち最新のものの決定
 - `build-arch-agent-paths.md` — Build Arch Agent Paths: xddp-architect-agent 呼び出しパス構築
 - `build-tsp-output-file.md` — Build TSP Output File: TSP 出力ファイルパス構築
 - `ripple-engine-setup.md` — Ripple Engine Setup: 波紋調査の判定エンジン（スライス判定／規則判定）の決定

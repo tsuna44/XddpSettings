@@ -234,9 +234,9 @@ OUTPUT_FILE: {CR_PATH}/08_code-review/VERIFY-{CR}-cross.md
 TODAY: {TODAY}
 VERIFICATION_TASK: |
   Verify that the cross/CHD "インタフェース変更サマリ" is fully implemented:
-  - "新規追加": confirm the interface was added in the provider repo's CODING memo
+  - "追加": confirm the interface was added in the provider repo's CODING memo
   - "変更": confirm the change matches the CODING memo
-  - "削除": confirm the deletion was carried out
+  - "削除": confirm the interface was removed from the provider repo, and that no consumer repo in the 実装依存関係 table still references it
   For each mismatch, flag as NG with details.
 ```
 

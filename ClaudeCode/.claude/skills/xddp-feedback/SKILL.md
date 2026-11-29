@@ -63,7 +63,7 @@ For each `{repo}` in `AFFECTED_REPOS`:
 
 | DOC_TYPE | TARGET_FILES（{repo}） | cross（HAS_CROSSの場合のみ追加） |
 |---|---|---|
-| `arch` | `{CR_PATH}/05_architecture/{repo}/DSN-{CR}-rev*.md` が存在する場合は最大番号のrevファイル（`/xddp-sync-design` 適用後の最新状態を優先）。存在しない場合: `{CR_PATH}/05_architecture/{repo}/DSN-{CR}-comparison.md`（存在すれば）または `{CR_PATH}/05_architecture/{repo}/DSN-{CR}-approach-A.md` | `{CR_PATH}/05_architecture/cross/DSN-{CR}-cross.md` |
+| `arch` | Read `~/.claude/skills/xddp-common/procedures/resolve-latest-dsn.md`, apply "## Resolve Latest DSN" with: `CR_PATH: {CR_PATH}, REPO_NAME: {repo}, CR: {CR}` → `LATEST_DSN_FILE` が空でなければそのファイル（`/xddp-sync-design` 適用後の最新状態を優先）。空の場合: `{CR_PATH}/05_architecture/{repo}/DSN-{CR}-comparison.md`（存在すれば）または `{CR_PATH}/05_architecture/{repo}/DSN-{CR}-approach-A.md` | `{CR_PATH}/05_architecture/cross/DSN-{CR}-cross.md` |
 | `design` | Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Discover CHD Files" with: `CR_PATH: {CR_PATH}, REPO_NAME: {repo}, CR: {CR}` → let `CHD_CONTENT_FILES`（全UR内容ファイル。`xddp-06-design/SKILL.md`「## Step C': Generate Traceability Matrix (TM)」冒頭の `Discover CHD Files` 呼び出しと同一の呼び出し規約） | `{CR_PATH}/06_design/cross/CHD-{CR}-cross.md` |
 | `test` | `{CR_PATH}/09_test-spec/{repo}/TSP-{CR}.md` | `{CR_PATH}/09_test-spec/cross/TSP-{CR}-cross.md` |
 
@@ -294,7 +294,7 @@ If 承認:
   For each 承認された `{file}`:
     ステージングファイル `{file}.pending` の内容を `{file}` へコピーして反映し、
     `{file}.pending` を削除する。
-    xddp-chd-sync-agent の報告（Section 3.7 Process手順8）に「該当変更」列の変更が必要との
+    xddp-chd-sync-agent の報告（`### Process` の手順8）に「該当変更」列の変更が必要との
     指摘があれば、CHD index file（`CHD-{CR}.md`、当該repo）の該当行を更新する
     （`xddp-06-design/SKILL.md`「## Step A: Generate per-repo Change Design Documents
     (UR×バッチ単位)」末尾の「該当変更」列自己申告更新規約を、承認後のこのタイミングで適用する）。

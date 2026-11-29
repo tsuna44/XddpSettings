@@ -87,9 +87,9 @@ Are there any changes in files NOT listed in CHD Section 2?
 **G. Cross-repo interface contract** (only when ADDITIONAL_REFS provided)
 Read the インタフェース変更サマリ in the cross/CHD.
 For each interface entry:
-- "新規追加": confirm the interface was added in the provider repo's implementation (read CODING_MEMO or CODING_MEMOS)
+- "追加": confirm the interface was added in the provider repo's implementation (read CODING_MEMO or CODING_MEMOS)
 - "変更": confirm the change matches the implementation
-- "削除": confirm the deletion was carried out
+- "削除": confirm the interface was removed from the provider repo, and that no consumer repo in the 実装依存関係 table still references it
 For each mismatch, mark ❌ NG with details.
 
 When `VERIFICATION_TASK` is provided (e.g., cross interface verification): execute the task instructions as the primary focus, then complete any remaining checklist sections.

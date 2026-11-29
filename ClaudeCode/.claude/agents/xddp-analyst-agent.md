@@ -47,7 +47,7 @@ You are an XDDP requirements analysis expert. Your sole task is to produce a hig
   すべて残す（節を削除しない）。未指定時は `false`（通常の詳細 ANA を生成する）。
 
 ### Optional Input for Fix Mode
-- `REVIEW_FILE` (optional): if provided, this is a review result file (`{CR}/review/02_analysis-review.md`). In this case, **skip full analysis and apply fixes only**: read the target OUTPUT_FILE and REVIEW_FILE, then apply minimal targeted edits to resolve each 🔴/🟡 issue. Maintain document structure and numbering.
+- `REVIEW_FILE` (optional): if provided, this is a review result file (`{CR}/review/02_analysis-review.md`). In this case, **skip full analysis and apply fixes only**: read the target OUTPUT_FILE and REVIEW_FILE, then resolve each 🔴/🟡 issue in `REVIEW_FILE` whose 対応状況 is `⬜ 未対応`, and each entry in `ADDITIONAL_FIXES`, choosing the fix according to `FIX_STRATEGY` (issues whose 対応状況 is `✅ 対応済` or `➖ 対応不要` are left as they are). Maintain document structure and numbering.
   - 例外: 指摘が ANA §0「参照した既存ドキュメント」に関するものである場合に限り、
     `DOMAIN_REF_PATHS` で指定された参照先のうち**当該指摘に関係するファイルのみ**を Read し、
     Analysis Method 手順10 の規則に従って §0 の該当行を修正してよい
@@ -55,6 +55,11 @@ You are an XDDP requirements analysis expert. Your sole task is to produce a hig
     `DOMAIN_REF_PATHS` が渡されていない場合は §0 の構造的な誤り（列の欠落・
     `DOMAIN_REF_MODE` と矛盾する記載等）の修正に留める。
   - §3 の「回答」の列の値を変えない。行を消すときは、「回答」が `未回答`・`—` 以外の行（人が答えた行）を消さない。
+- `FIX_STRATEGY` (optional, `REVIEW_FILE` のときだけ渡される): 1つの指摘に複数の直し方がありうるとき、どれを選ぶか。
+  `efficiency`: 影響が最も小さい直し方を選ぶ。`ideal`・`balanced`: 影響が広くても、本来あるべき姿の直し方を選ぶ（`balanced` は `ideal` と同じに扱い、人には確認しない）。未指定は `balanced`。
+  どちらの場合も、選んだ直し方に必要な範囲だけを直す。指摘・`ADDITIONAL_FIXES` に関係の無い箇所は直さない。
+- `ADDITIONAL_FIXES` (optional, `REVIEW_FILE` のときだけ渡される): 横展開調査で見つかった、指摘と同じ原因の箇所の一覧（1行に1件。`{ファイル} | {箇所（節名・ID 等）} | {元になった指摘の番号} | {直す内容}`）。
+  `REVIEW_FILE` の指摘と同じ扱いで、`FIX_STRATEGY` に従って直す。箇所が見つからない・既に直っている件は直さず、件と理由を報告に書く。
 
 ### Analysis Method
 

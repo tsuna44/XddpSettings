@@ -105,25 +105,12 @@ Read `~/.claude/skills/xddp-common/procedures/load-steering-context.md`, apply "
 → let `CROSS_RULEBOOK_CONTEXT`.
 
 Generate `{CR_PATH}/06_design/cross/CHD-{CR}-cross.md` (write directly, not via agent):
-- Read `{CR_PATH}/05_architecture/cross/DSN-{CR}-cross.md`
+- Read `~/.claude/skills/xddp-06-design/templates/06_change-design-document-cross-template.md` and write
+  every section of the template（節の構成・表の列・「変更種別」の値〔`追加`／`変更`／`削除`〕はテンプレートのとおりにする）.
+  「## 1. 実装依存関係」「## 2. インタフェース変更サマリ」は、cross/DSN の「## 3. インタフェース設計」「## 4. 実装依存順序」から作る.
 - If `CROSS_RULEBOOK_CONTEXT` is non-empty: apply its interface change conventions
   （project-rulebook-cross.md「API バージョニング規約」・「インタフェース変更手順」）
-  when filling in インタフェース変更サマリ（breaking 判定含む）.
-- Content must include:
-
-### 実装依存関係
-
-| 提供リポジトリ | 消費リポジトリ | インタフェース | 実装順序 |
-|---|---|---|---|
-| （例）repo-a | repo-b | POST /jobs API | repo-a → repo-b |
-
-### インタフェース変更サマリ
-
-| インタフェース | 変更種別 | breaking |
-|---|---|---|
-| （例）POST /jobs | 新規追加 | false |
-
-Derive these tables from the cross/DSN interface design.
+  when filling in「## 2. インタフェース変更サマリ」（breaking 判定含む）.
 
 If cross/DSN does not exist → skip this step.
 （cross行は Step 0.5 の初期値 `| cross | — | ⏳ 未着手 | - |` のまま更新しない — cross/CHD 生成は

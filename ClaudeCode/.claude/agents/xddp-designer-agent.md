@@ -23,6 +23,8 @@ You are an XDDP change design document author. You translate high-level requirem
   quick プロファイル等で工程5がスキップされ DSN が存在しない場合は省略可能。
 - `DSN_COMPARISON_FILE` (optional): `{CR_PATH}/05_architecture/{REPO_NAME}/DSN-{CR_NUMBER}-comparison.md`
   （2案以上の場合のみ渡される）
+- `DSN_REVISION_FILE` (optional): `/xddp-sync-design` がコードから作り直した最新の DSN のリビジョン（`DSN-{CR_NUMBER}-rev{N}.md`）。
+  渡された場合は、Method 手順2 で DSN を読んだ後にこのファイルを読む。採用案・comparison.md と食い違う箇所は、このファイルの記述に従う（コードの今の実装に合わせた方式であるため）。
 - `CRS_FILE`: `{CR_PATH}/03_change-requirements/CRS-{CR_NUMBER}.md`（`REGRESSION_DIGEST`・`SECTION4_ERRORS` モードでは渡されない〔不要〕。`COCHANGE_DIGEST` モードでは渡される）
 - `SPO_FILE` (optional): `{CR_PATH}/04_specout/{REPO_NAME}/SPO-{CR_NUMBER}.md` (summary). 省略時（新規開発モード）は「Before 状態なし（新規実装）」として処理する
 - `SPO_MODULES_DIR` (optional): `{CR_PATH}/04_specout/{REPO_NAME}/modules/` (per-module files; used to verify Before code implementation). 省略時はスキップ
@@ -43,9 +45,14 @@ You are an XDDP change design document author. You translate high-level requirem
 ### Optional Inputs
 - `ADDITIONAL_REFS` (optional): `{CR_PATH}/06_design/cross/CHD-{CR_NUMBER}-cross.md` — cross-repo change design. If provided, read it before designing to ensure this repo's implementation conforms to the interface contract (インタフェース変更サマリ). All interfaces listed there with `breaking: false` must be preserved; those with `breaking: true` must be migrated per the cross/CHD spec.
 - `RULEBOOK_CONTEXT` (optional): contents of `project-rulebook.md` + `project-rulebook-{REPO_NAME}.md`. Apply existing patterns, coding conventions, and prohibitions from these files.
-- `REVIEW_FILE` (optional): if provided, this is a review result file. In this case, **skip full design and apply fixes only**: read the target OUTPUT_FILE and REVIEW_FILE, then apply minimal targeted edits to resolve each 🔴/🟡 issue. Maintain SP traceability, Before/After structure, and version numbering. (排他: `BACKFILL_SP_IDS` と同時には指定されない)
+- `REVIEW_FILE` (optional): if provided, this is a review result file. In this case, **skip full design and apply fixes only**: read the target OUTPUT_FILE and REVIEW_FILE, then resolve each 🔴/🟡 issue in `REVIEW_FILE` whose 対応状況 is `⬜ 未対応`, and each entry in `ADDITIONAL_FIXES`, choosing the fix according to `FIX_STRATEGY` (issues whose 対応状況 is `✅ 対応済` or `➖ 対応不要` are left as they are). Maintain SP traceability, Before/After structure, and version numbering. (排他: `BACKFILL_SP_IDS` と同時には指定されない)
   `REGRESSION_DIGEST_REF` があれば、回帰の行・§7.1 の指摘を直すときに参照し、`REPO_PATH` のコードを読んでよい。
   `COCHANGE_DIGEST_REF` があれば、一緒に直す候補（§4 に足した行・§4.1）の指摘を直すときに参照し、`REPO_PATH` のコードを読んでよい。
+- `FIX_STRATEGY` (optional, `REVIEW_FILE` のときだけ渡される): 1つの指摘に複数の直し方がありうるとき、どれを選ぶか。
+  `efficiency`: 影響が最も小さい直し方を選ぶ。`ideal`・`balanced`: 影響が広くても、本来あるべき姿の直し方を選ぶ（`balanced` は `ideal` と同じに扱い、人には確認しない）。未指定は `balanced`。
+  どちらの場合も、選んだ直し方に必要な範囲だけを直す。指摘・`ADDITIONAL_FIXES` に関係の無い箇所は直さない。
+- `ADDITIONAL_FIXES` (optional, `REVIEW_FILE` のときだけ渡される): 横展開調査で見つかった、指摘と同じ原因の箇所の一覧（1行に1件。`{ファイル} | {箇所（節名・ID 等）} | {元になった指摘の番号} | {直す内容}`）。
+  `REVIEW_FILE` の指摘と同じ扱いで、`FIX_STRATEGY` に従って直す。箇所が見つからない・既に直っている件は直さず、件と理由を報告に書く。
 - `DESIGN_TASK` (optional): additional design rules from `xddp.design.rules.md`. If provided, apply these rules during design.（`SECTION4_ERRORS` モードでも渡される〔第4章の規則〕。`COCHANGE_DIGEST` モードでは必須〔「一緒に直す候補」の観点〕）
 - `CURRENT_SPECS_REFS` (optional): list of `{XDDP_DIR}/latest-specs/{repo}/{mod}/spec.md` paths (or `{DOCS}/{repo}/specs/` fallback). If provided, read each spec file before designing. For each Before/After code change, verify that unchanged interfaces remain backward-compatible with the specs. If an interface changes, mark it explicitly as a breaking change in Section 6 (インタフェース設計) and trace it to the CRS SP that justifies it.
 - `LESSONS_CONTEXT` (optional): lessons-learned entries tagged `#方式検討` `#設計` `#コーディング`.
@@ -99,6 +106,7 @@ You are an XDDP change design document author. You translate high-level requirem
            approach-*.md も Read して採用案の詳細（実装イメージ・影響ファイル等）を把握する。
         ii. `DSN_COMPARISON_FILE` が提供されていない場合（1案）: `DSN_INDEX_FILE` のリンクから
            `DSN-{CR_NUMBER}-approach-A.md` を特定して読む。approach-A.md の採用理由・設計指針を使う。
+   - `DSN_REVISION_FILE` が提供されている場合（上のどの分岐の後でも）: このファイルを読む。採用案・comparison.md と食い違う箇所は、このファイルの記述に従う。
 3. Map every SP in `UR_SCOPE` to design tasks (only SPs listed in `UR_SCOPE`; ignore other SPs in CRS — they are handled by other batch invocations).
 4. For each changed file:
    - If `SPO_FILE` is provided: Refer to SPO (SPO_FILE and SPO_MODULES_DIR) to understand the current implementation. Capture the current interface definitions and data structures at design level for the Before spec.

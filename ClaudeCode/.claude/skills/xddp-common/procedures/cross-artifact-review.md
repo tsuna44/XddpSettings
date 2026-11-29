@@ -34,9 +34,14 @@ cross/ 成果物にはインタフェース仕様等に特化した性質上、�
    DOCUMENT_TYPE: {DOCUMENT_TYPE}, NEXT_DOCUMENT_TYPE: {NEXT_DOCUMENT_TYPE}, TARGET_FILE: {TARGET_FILE},
    REFERENCE_FILES: {REFERENCE_FILES}, REVIEW_ROUND: 1, OUTPUT_FILE: {OUTPUT_FILE},
    （EXTRA_REVIEWER_PARAMS が指定されている場合のみ）EXTRA_REVIEWER_PARAMS: {EXTRA_REVIEWER_PARAMS}
-3. Read `{OUTPUT_FILE}`. If 🔴/🟡 issues found: directly edit `{TARGET_FILE}` to fix the issues
-   （cross/ {DOCUMENT_TYPE} has no dedicated fixer agent — fix inline）. Output updated review summary.
-4. After fixing, re-read `{OUTPUT_FILE}` and count remaining 🔴 rows.
+3. Read `{OUTPUT_FILE}`. Section 2 の表に、対応状況が `⬜ 未対応` の 🔴・🟡 の行があれば、`{TARGET_FILE}` を直接直す
+   （cross/ {DOCUMENT_TYPE} has no dedicated fixer agent — fix inline）。
+   直し方は `{WORKSPACE_ROOT}/xddp.config.md` の `FIX_STRATEGY.{DOCUMENT_TYPE}`（未指定は `balanced`）で選ぶ。`WORKSPACE_ROOT` は呼び出し元が「## CR Resolution」で持っている値を使う。
+   直し方の選び方: 1つの指摘に複数の直し方がありうるとき、`efficiency` は影響が最も小さい直し方を選ぶ。`ideal`・`balanced` は影響が広くても本来あるべき姿の直し方を選ぶ（`balanced` は `ideal` と同じに扱い、人には確認しない）。どちらの場合も、選んだ直し方に必要な範囲だけを直す。
+   直した後、`{OUTPUT_FILE}` の Section 2 の表で、直した行の「対応内容」に直した内容を書き、「対応状況」を `✅ 対応済` にする。
+   直さなかった行は `⬜ 未対応` のまま残す。直す必要が無いと判断した行は、理由を「対応内容」に書いて `➖ 対応不要` にする。Section 1 の件数の表も合わせて直す。
+   Output updated review summary.
+4. After fixing, re-read `{OUTPUT_FILE}` and count the rows in the Section 2 table whose 重要度 is 🔴 and 対応状況 is `⬜ 未対応`.
    If 🔴 items remain: warn the human:
    > ⚠️ cross/ {DOCUMENT_TYPE} レビューで 🔴 指摘 {N} 件が残存しています。手動確認してください: `{OUTPUT_FILE}`
 5. 注: cross/ {DOCUMENT_TYPE} は{DOC_DESCRIPTION}でサイズが小さく、1パスで修正が収束しやすい。

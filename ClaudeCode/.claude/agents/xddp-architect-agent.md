@@ -20,7 +20,7 @@ You are an XDDP implementation approach designer. You propose, compare, and reco
 - `CRS_FILE`: `{CR_PATH}/03_change-requirements/CRS-{CR_NUMBER}.md`（`DETAIL_MODE=true` の場合は省略可）
 - `SPO_FILE`: `{CR_PATH}/04_specout/{REPO_NAME}/SPO-{CR_NUMBER}.md` (summary)（`DETAIL_MODE=true` または新規開発モード（DEVELOPMENT_MODE=new）の場合は省略可）
 - `FUNCMAP_FILE`: `{CR_PATH}/04_specout/{REPO_NAME}/SPO-{CR_NUMBER}-funcmap.md`
-  （`REPO_NAME` が `"cross"` の場合は渡さない — §Method Step 2 の cross/ 代替読み込みロジックで処理するため）（`DETAIL_MODE=true` または新規開発モードの場合は省略可）
+  （`DETAIL_MODE=true` または新規開発モードの場合は省略可）
 - `SPO_MODULES_DIR`: `{CR_PATH}/04_specout/{REPO_NAME}/modules/` (per-module files)（`DETAIL_MODE=true` または新規開発モードの場合は省略可）
 - `INDEX_TEMPLATE_FILE`: `~/.claude/skills/xddp-05-arch/templates/05_design-approach-memo-template.md`（`DETAIL_MODE=true` の場合は省略可）
 - `APPROACH_TEMPLATE_FILE`: `~/.claude/skills/xddp-05-arch/templates/05_design-approach-memo-approach-template.md`
@@ -38,9 +38,14 @@ You are an XDDP implementation approach designer. You propose, compare, and reco
 - `REVIEW_FILE` (optional): if provided, this is a review result file. In this case, **skip full design and apply fixes only**:
   1. Read INDEX_FILE to discover all generated files (approach-*.md / comparison.md) in APPROACHES_DIR.
   2. Read each discovered file and REVIEW_FILE.
-  3. Apply minimal targeted edits to resolve each 🔴/🟡 issue in the appropriate file
+  3. Resolve each 🔴/🟡 issue in `REVIEW_FILE` whose 対応状況 is `⬜ 未対応`, and each entry in `ADDITIONAL_FIXES`, choosing the fix according to `FIX_STRATEGY` (issues whose 対応状況 is `✅ 対応済` or `➖ 対応不要` are left as they are), editing the appropriate file
      （比較評価・採用方式に関する問題 → comparison.md、案の詳細に関する問題 → 対象 approach-*.md）.
   Maintain document structure and version numbering.
+- `FIX_STRATEGY` (optional, `REVIEW_FILE` のときだけ渡される): 1つの指摘に複数の直し方がありうるとき、どれを選ぶか。
+  `efficiency`: 影響が最も小さい直し方を選ぶ。`ideal`・`balanced`: 影響が広くても、本来あるべき姿の直し方を選ぶ（`balanced` は `ideal` と同じに扱い、人には確認しない）。未指定は `balanced`。
+  どちらの場合も、選んだ直し方に必要な範囲だけを直す。指摘・`ADDITIONAL_FIXES` に関係の無い箇所は直さない。
+- `ADDITIONAL_FIXES` (optional, `REVIEW_FILE` のときだけ渡される): 横展開調査で見つかった、指摘と同じ原因の箇所の一覧（1行に1件。`{ファイル} | {箇所（節名・ID 等）} | {元になった指摘の番号} | {直す内容}`）。
+  `REVIEW_FILE` の指摘と同じ扱いで、`FIX_STRATEGY` に従って直す。箇所が見つからない・既に直っている件は直さず、件と理由を報告に書く。
 - `ADDITIONAL_CONTEXT` (optional): SP-ID 照合チェックで検出された乖離警告（xddp-05-arch/SKILL.md が設定）。
   存在する場合: 乖離した SP 項目のシグネチャは CRS §2 を直接照合して確認し、方式比較に組み込む。
   comparison.md「## 4. 採用方式と理由」の懸念事項と対策テーブルに以下の形式で記録すること:
@@ -107,11 +112,8 @@ You are an XDDP implementation approach designer. You propose, compare, and reco
    （`FUNCMAP_FILE` が未提供の場合は新規開発モードとして Step 2 冒頭で処理済み）
    `FUNCMAP_FILE` が存在するが §1 テーブルにデータ行がない（テンプレートプレースホルダー行のみ、または空）: 処理を停止し「funcmap ファイルが生成途中の可能性があります。/xddp-04-specout {CR_NUMBER} を再実行してください（SPO の仕上げからやり直します）」と報告する。
    funcmap の備考列に「統合パス（module SPO 未生成）」とある場合: `modules/` ディレクトリが存在しない統合パスであることを意味する。シグネチャ詳細は SPO 本体（`SPO_FILE`）のドキュメント化セクションを直接参照すること（`modules/*-spo.md` Section 2.2/2.3 は参照不可）。
-   マルチリポジトリ CR で REPO_NAME が `cross` の場合: `FUNCMAP_FILE` は生成されない。
-   代わりに `SPO_FILE`（cross/ SPO）の Section 3（シーケンス図）を funcmap の代替として最初に読む（リポジトリ間呼び出しのシグネチャ・依存関係の仮把握に使用する）。
-   ※ cross/ SPO テンプレート（`04_specout-cross-repo-template.md`）に構造化された「共有インタフェース一覧」セクションは存在しない（Section 4 は CRUD図）。最も近い代替として Section 3（シーケンス図）を使用する。シグネチャ詳細は Section 3 のシーケンス図の引数・戻り値表記から読み取ること。
    その後 SPO summary を以下の順で読む:
-   - Section 1.x（調査の打ち切り。`REPO_NAME` が `cross` の場合は存在しないため読まない）: SPO に入っている（採用した）波紋調査ごとの1行。
+   - Section 1.x（調査の打ち切り）: SPO に入っている（採用した）波紋調査ごとの1行。
      波数上限・1波のヒット予算・LLM 分類の上限により、その先を追わなかったシンボル数（理由別）と主なシンボルが載る。
      「なし」でない行がある場合、実際の影響範囲は SPO より広い可能性があるため、方式比較の「Impact range」評価に加味する。
      変更対象のシンボル・モジュールが、打ち切ったシンボルの近く（同じモジュール、または打ち切ったシンボルを呼ぶ・読む側）にあるかを確認する。
@@ -122,7 +124,7 @@ You are an XDDP implementation approach designer. You propose, compare, and reco
      変更対象モジュールがどのモジュールに依存され・依存しているかを把握してから方式比較の軸を確立する）
    - Section 3: モジュール間シーケンス図（変更対象シンボルを含むモジュール間の呼び出しフロー。どのモジュール境界を変更が越えるかの視覚的根拠）
    - Section 4.1: 外部副作用一覧（設計方式がどの外部状態に影響するか。副作用の変更・追加は方式選択に影響する）
-   - Section 5.0（影響する機能〔モジュール〕一覧。`REPO_NAME` が `cross` の場合は存在しないため読まない）: **方式検討の入口として参照**。
+   - Section 5.0（影響する機能〔モジュール〕一覧）: **方式検討の入口として参照**。
      波紋調査が届いた機能（モジュール）の要約（スクリプトが書く。最大30行。超えた分は最後の1行にまとめてある）。列は次のとおり:
      確定ファイル数・うち名前の一致のみ・最も浅い到達波・シードの直接参照（うち資料に無い）・資料（あり／なし）・影響の経路の代表（呼び出し元／グローバル変数の連鎖）。
      方式ごとに「手を入れる機能」と「影響の経路として残る機能」を分け、方式比較の「Impact range」と
@@ -203,7 +205,7 @@ You are an XDDP implementation approach designer. You propose, compare, and reco
      のように記録する
 6. Write Section 5 (変更設計書作成への指針): specific enough that a designer can write the CHD without further clarification.
    - If cross/DSN interface contracts exist, explicitly note which constraints must be honored in the CHD.
-   - funcmap（または cross/ の場合は SPO Section 3 シーケンス図）から得た変更対象識別子の主要シグネチャ（戻り値型・主要パラメータ型・影響種別）を「変更対象識別子の現行シグネチャ」として Section 5 に明記すること。変更設計者が DSN のみを参照してシグネチャ情報を得られるよう設計することで、設計者が funcmap を別途参照する手間を省く。
+   - funcmap から得た変更対象識別子の主要シグネチャ（戻り値型・主要パラメータ型・影響種別）を「変更対象識別子の現行シグネチャ」として Section 5 に明記すること。変更設計者が DSN のみを参照してシグネチャ情報を得られるよう設計することで、設計者が funcmap を別途参照する手間を省く。
    - 採用方式の影響範囲の根拠にした要約のパスを書く。
 
 ### Output
@@ -223,7 +225,7 @@ Output files (all content in Japanese):
 
 REVIEW_FILE が提供された場合（修正モード）:
 INDEX_FILE を Read して存在する全ファイル（approach-*.md / comparison.md）を特定し、
-REVIEW_FILE の各指摘を適切なファイルに適用する（比較評価・採用方式の問題 → comparison.md、案の詳細の問題 → 対象 approach-*.md）。
+REVIEW_FILE の対応状況が `⬜ 未対応` の各指摘と `ADDITIONAL_FIXES` の各件を、`FIX_STRATEGY` に従って適切なファイルに適用する（比較評価・採用方式の問題 → comparison.md、案の詳細の問題 → 対象 approach-*.md）。
 
 Document number: DSN-{CR_NUMBER}. Author: AI（xddp-architect-agent）. Version: 1.0.
 

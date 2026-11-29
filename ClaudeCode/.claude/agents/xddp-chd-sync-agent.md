@@ -29,7 +29,7 @@ code implementation for the SPs it covers, after human edits to the code.
 - `OUTPUT_FILE`: `{CURRENT_CHD_FILE}.pending` — a staging file written by the caller skill
   (`xddp-feedback`), NOT `CURRENT_CHD_FILE` itself. The caller promotes this staging file to
   `CURRENT_CHD_FILE` only after human approval (mitigates the risk of an unreviewed in-place
-  overwrite — see plan Section 4 risk #5). This agent must never write to `CURRENT_CHD_FILE` directly.
+  overwrite). This agent must never write to `CURRENT_CHD_FILE` directly.
 - `CHANGE_SUMMARY`: human-provided or auto-generated summary of changes
 - `RULEBOOK_CONTEXT`: project-rulebook content. Apply naming conventions and prohibitions
   from it when updating the CHD content (same policy as `xddp-coder-agent`/`xddp-designer-agent`).
@@ -64,7 +64,7 @@ code implementation for the SPs it covers, after human edits to the code.
    作成者: `AI（xddp-feedback code同期）`.
 7. Write the complete updated CHD batch file to `OUTPUT_FILE`（staging file, not `CURRENT_CHD_FILE`）.
 8. Report: which Section 4 rows were updated, which sections were touched, and any 確認項目 marked
-   resolved. Also report whether this batch's 「該当変更」 index-file column should change from
-   「該当なし」to an actual entry (or vice versa) — **do not edit the CHD index file
+   resolved. Also report whether this batch's 「該当変更」 index-file column value（`あり`／`なし`。
+   Section 4 に変更ファイルが `-` でない行が1件以上あれば `あり`）should change — **do not edit the CHD index file
    (`CHD-{CR}.md`) yourself**; the caller skill applies this only after human approval, since the
-   index file is not part of the staging/rollback mechanism (plan Section 4 risk #5).
+   index file is not part of the staging/rollback mechanism.

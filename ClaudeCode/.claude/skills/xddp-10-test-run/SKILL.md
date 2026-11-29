@@ -127,8 +127,9 @@ Read all TRS files.
 Let `COV_THRESHOLD` = `MIN_COVERAGE`（CR Resolution で取得済み）。
 # ⚠️ 移行注意: MIN_COVERAGE 未設定の既存プロジェクトはデフォルト 80% が適用される（従来動作は 100%）。
 # 旧動作を維持する場合は xddp.config.md に MIN_COVERAGE: 100 を明示設定すること。
-Let `MEASURED_COVERAGE`（repo毎）= 各 TRS の Section 1 記載値のうち、`TEST_COVERAGE_TARGET` が `C0` なら
-C0%、`C1`（デフォルト）なら C1% の値。
+Let `MEASURED_COVERAGE`（repo毎）= 各 TRS の Section 1 の表のうち、`TEST_COVERAGE_TARGET` が `C0` なら
+「カバレッジ C0」の行、`C1`（デフォルト）なら「カバレッジ C1」の行の値。値が `未計測（{理由}）` の repo（`cross` は計測しない）は比較から外し、
+人への報告に `⚠️ {repo}: カバレッジ未計測（{理由}）のため目標との比較から外しました` と1行添える。
 
 **If all TCs pass and MEASURED_COVERAGE ≥ COV_THRESHOLD% (all repos + cross/ if applicable):**
 - Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
@@ -189,7 +190,8 @@ Read TRS Section 3 for each `{repo}` in `AFFECTED_REPOS` whose
 `{CR_PATH}/10_test-results/cross/TRS-{CR}-{RUN_NO}.md` Section 3 と同様に確認する（この場合の
 `{repo}` は `cross` として扱い、以下 `DESIGN_IMPACT_REPOS` は `cross` を含みうる集合とする）。
 Let `DESIGN_IMPACT_REPOS` = the subset of those repos（`cross` を含む）whose TRS Section 3 records
-at least one NG entry with a「CHD変更提案」or「CRS変更提案」（`xddp-test-runner-agent.md`「### Phase D」の記録先）。
+at least one NG entry whose「変更設計書への影響」or「変更要求仕様書への影響」row value starts with `あり` and does not contain `／`
+（`xddp-test-runner-agent.md`「### Phase D」の記録先。`／` を含む値はテンプレートのまま〔`あり（…）／なし`〕で、記入されていない）。
 （1つのTRS内で実装バグ由来のNG（Phase Cで修正済み）と設計影響のNGが混在する場合、その repo は
 `DESIGN_IMPACT_REPOS` に含める — 設計影響が1件でもあれば人による判断が必要なため。）
 
@@ -270,7 +272,7 @@ If `DESIGN_IMPACT_REPOS` is not empty:
   テンプレートの `{repo}` が `cross` に解決されるだけで特別扱いは不要）:
   > ❌ テストNG：以下のリポジトリで設計書または変更要求仕様書への変更が必要です。
   > {DESIGN_IMPACT_REPOS の各 repo を列挙}
-  > `{CR_PATH}/10_test-results/{repo}/TRS-{CR}-{RUN_NO}.md` Section 3 の「CHD/CRS変更提案」を確認してください。
+  > `{CR_PATH}/10_test-results/{repo}/TRS-{CR}-{RUN_NO}.md` Section 3 の「変更設計書への影響」「変更要求仕様書への影響」を確認してください。
   >
   > **CHD の修正が必要な場合:** `/xddp-revise {CR} design` を実行して設計書を修正し
   > （`cross` の場合は `xddp-revise/SKILL.md` のリポジトリ選択で `cross` を選択する）、

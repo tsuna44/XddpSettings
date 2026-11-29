@@ -151,14 +151,11 @@ Read `~/.claude/skills/xddp-common/procedures/load-steering-context.md`, apply "
 
 Generate `{CR_PATH}/05_architecture/cross/DSN-{CR}-cross.md` (write directly, not via agent):
 - Read `{CR_PATH}/04_specout/cross/SPO-{CR}-cross.md`
+- Read `~/.claude/skills/xddp-05-arch/templates/05_design-approach-memo-cross-template.md` and write
+  every section of the template（節の構成・表の列はテンプレートのとおりにする）.
 - If `CROSS_RULEBOOK_CONTEXT` is non-empty: apply its naming conventions and interface
   constraints (project-rulebook.md「命名規約」/ project-rulebook-cross.md「API バージョニング
-  規約」・「インタフェース命名規則」) when designing the interface in Section 3.
-- Content must include:
-  - Section 2: クロスリポジトリ実装方式（how inter-repo interfaces will be implemented）
-  - Section 3: インタフェース設計（API signatures, message schemas, shared types — concrete enough for CHD）
-  - Section 4: 実装依存順序（which repo's changes must be built first）
-  - Section 5: リスクと軽減策
+  規約」・「インタフェース命名規則」) when designing the interface in「## 3. インタフェース設計」.
 
 If cross/SPO does not exist → skip this step.
 

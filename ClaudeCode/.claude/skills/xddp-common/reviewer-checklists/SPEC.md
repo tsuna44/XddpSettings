@@ -28,7 +28,7 @@ Applicable to: `{module}/spec.md`, `{module}/state-machine.md`, `{module}/struct
 4. **気づきメモセクション:** フロントマター `has_insights` と「気づき・提案メモ」節の有無の一致・`has_insights` の値と期待値の一致は `LINT_RESULTS.frontmatter.insights_mismatch`・`insights_expected_mismatch` を確認する（機械検査済み・再チェック不要）。
 5. **関連ドキュメントリンク（spec.md のみ）:** state-machine.md・structure.md・sequences/ が存在する場合、spec.md の「関連ドキュメント」セクションにリンクが記載されているか。
 6. **ユースケース整合性（description.md のみ）:** `related-modules:` フロントマターキーが存在するか（`module:` ではなく）。主フロー概要が SPO §3 シーケンス情報と矛盾していないか。ユーザー層補完アクターが不自然でないか（「Browser」固定補完は指摘対象）。
-7. **クロスインタフェース整合性（cross/interfaces/* のみ）:** spec.md の `affected-repos:` が CHD cross の影響リポジトリと一致しているか。`breaking:` フロントマター値がバージョンインクリメントと一致しているか。
+7. **クロスインタフェース整合性（cross/interfaces/* のみ）:** spec.md の `affected-repos:` が CHD cross の「実装依存関係」の表の提供・消費リポジトリと一致しているか。`breaking:` フロントマター値がバージョンインクリメントと一致しているか。
 8. **architecture.md マージ品質（overview/architecture.md のみ）:** SPO サマリーの「## 8. 調査済みモジュール一覧」に無いモジュールのエントリが誤って削除・上書きされていないか（REFERENCE_FILES の SPO サマリーで確かめる）。ドリフト検出候補が気づきメモに記録されているか（もし存在する場合）。
 
 **自動修正対象カテゴリ（呼び出し元スキルが自動修正可能な指摘）:**

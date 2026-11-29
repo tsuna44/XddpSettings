@@ -451,15 +451,15 @@ FIX_STRATEGY:
   DSN: balanced
   CHD: balanced
   TSP: balanced
-  SPEC: balanced
 ```
 
 `FIX_STRATEGY` は AI レビューで指摘された問題の修正方針を工程種別ごとに指定する。
 - `ideal`（PLAN デフォルト）: 複数案がある場合、影響範囲が広くても本来あるべき姿（理想状態）の案を選択する。
-- `balanced`（その他デフォルト）: 複数案がある場合は人に確認する（xddp-plan-review のみ有効。AI フィクサーエージェントでは `ideal` と同等に動作する）。
+- `balanced`（その他デフォルト）: 複数案がある場合は人に確認する（xddp-plan-review のみ有効。AI による修正〔修正エージェント、SPO と cross の成果物のその場の修正〕では `ideal` と同等に動作する）。
 - `efficiency`: 複数案がある場合、最小インパクトの案を選択する。
 
 `REVIEW_MAX_ROUNDS` と同様に種別ごとに設定し、未記載の種別は上記デフォルト値を使用する。
+`SPEC` は使わない（工程11・`xddp-survey` の自動修正は種類を限った指摘を1回だけ直し、直し方を選ばないため）。
 
 ---
 
