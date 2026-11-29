@@ -30,6 +30,30 @@ Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Resolve HAS_CROSS" with:
 → let `HAS_CROSS`.
 （本工程は直前工程＝design の cross CHD の有無で cross 処理要否を判断する）
 
+## Step -2: Open Items Gate
+
+Read `~/.claude/skills/xddp-common/procedures/check-open-items.md`, apply "## Check Open Items" with:
+  CRS_FILE: {CR_PATH}/03_change-requirements/CRS-{CR}.md
+  ON_ERROR: stop
+→ let `OPEN_COUNT`, `OPEN_ITEMS_NOTE`, `OPEN_IDS`.
+
+If `OPEN_COUNT` = 0: 次の手順へ進む。
+
+Else: Tell the user and wait for the answer:
+> {OPEN_ITEMS_NOTE}
+>
+> 未決のまま実装すると、未決の部分を AI が推測で実装する可能性があります。どちらにしますか。
+> 1. 未決を解消してから再実行する（変更要求仕様書を直す。設計に及ぶなら `/xddp-06-design {CR}` も再実行する）
+> 2. このまま実装する
+
+- `1`: Stop（progress.md は変えない）。
+- `2`: Run via Bash:
+  `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_progress.py history-add --cr-path {CR_PATH} --step 7 --text "📝 工程7: 未決 {OPEN_COUNT} 件のまま実装を開始（{TODAY}。対象: {OPEN_IDS}）"`
+  次の手順へ進む。
+
+`/xddp-07-code` を再実行したときも、この手順は毎回行う（未決の状態は再実行の間に変わりうるため）。
+`2` を選ぶたびに1行を足す（日付と対象が入るので、行が重なっても経緯として読める）。
+
 ## Step -1: VCS Branch Setup
 
 Read `~/.claude/skills/xddp-common/procedures/resolve-vcs-target-repos.md`, apply "## Resolve VCS Target Repos" with:

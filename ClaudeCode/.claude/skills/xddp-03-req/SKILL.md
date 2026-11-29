@@ -97,6 +97,7 @@ Read `~/.claude/skills/xddp-common/procedures/review-loop.md`, apply "## Review 
     MODE: fix
     CRS_FILE: {CR_PATH}/03_change-requirements/CRS-{CR}.md
     REVIEW_FILE: {CR_PATH}/03_change-requirements/review/03_change-requirements-review.md
+    ANA_FILE: {CR_PATH}/02_analysis/ANA-{CR}.md
     TODAY: {TODAY}
     AUTHOR_NOTE: レビュー指摘修正 (round {round})
   PROGRESS_CR_PATH: {CR_PATH}
@@ -104,10 +105,16 @@ Read `~/.claude/skills/xddp-common/procedures/review-loop.md`, apply "## Review 
 
 ## Step B2: Human Review Gate
 
+Read `~/.claude/skills/xddp-common/procedures/check-open-items.md`, apply "## Check Open Items" with:
+  CRS_FILE: {CR_PATH}/03_change-requirements/CRS-{CR}.md
+  ON_ERROR: continue
+→ let `OPEN_COUNT`, `OPEN_ITEMS_NOTE`, `OPEN_IDS`.
+
 Read `~/.claude/skills/xddp-common/procedures/human-review-gate.md`, apply "## Human Review Gate" with:
   CR_PATH: {CR_PATH}
   STEP_NUM: 3
   STEP_LABEL: `Step B2`
+  （OPEN_ITEMS_NOTE が空でない場合のみ追加）INTRO_NOTE: {OPEN_ITEMS_NOTE}
   ARTIFACTS_TEXT: |
     - 成果物: `{CR_PATH}/03_change-requirements/CRS-{CR}.md`
     - AIレビュー結果: `{CR_PATH}/03_change-requirements/review/03_change-requirements-review.md`

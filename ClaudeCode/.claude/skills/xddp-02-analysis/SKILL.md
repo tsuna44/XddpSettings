@@ -118,6 +118,8 @@ If `CR_PROFILE` = `quick`:
      → generates `{CR_PATH}/02_analysis/ANA-{CR}.md`（軽量 ANA。出力範囲は `xddp-analyst-agent.md` の
      `QUICK_PROFILE` 定義に従う）。
   3. Wait for the agent to complete and confirm the file was created.
+  3b. 「## Step B1.5: Confirm Ambiguities」の手順をそのまま実行する
+      （答えを CRS の生成に使うため、仕様エージェントを呼ぶ前に行う）。
   4. Resolve Glossary Paths for the spec-writer:
        Let `GLOSSARY_PATHS` = 次の候補パスのうち実在するファイルの絶対パスを ` ; ` で連結した1行:
          - `{DOCS}/glossary.md`
@@ -172,6 +174,7 @@ If `CR_PROFILE` = `quick`:
          MODE: fix
          CRS_FILE: {CR_PATH}/03_change-requirements/CRS-{CR}.md
          REVIEW_FILE: {CR_PATH}/03_change-requirements/review/03_change-requirements-review.md
+         ANA_FILE: {CR_PATH}/02_analysis/ANA-{CR}.md
          TODAY: {TODAY}
          AUTHOR_NOTE: レビュー指摘修正（quick, round {round}）
          QUICK_PROFILE: `true`
@@ -198,6 +201,7 @@ If `CR_PROFILE` = `quick`:
   13. Tell the user:
      > `CR_PROFILE: quick` のため、工程2で軽量 ANA と CRS を統合生成し、CRS へ1ラウンドのAIレビューを実施しました。
      > **次のコマンド:** `/xddp-04-specout {CR}`
+     `UNANSWERED_COUNT` が 1 以上なら、「確認が必要な点のうち未回答: {UNANSWERED_COUNT} 件（CRS で ❓ 未決になっています）」を1行添える。
      `UNRESOLVED_RELATED_MODULES` が空でなければ、Step D と同じ ⚠️ の警告を添える。
   14. Stop（実ファイルの Step A・Step B・Step B2・Step C・Step D には到達しない。Step B3 のみ上記
      手順10として quick パスからも実行する）。
@@ -248,6 +252,38 @@ Read `~/.claude/skills/xddp-common/procedures/review-loop.md`, apply "## Review 
     （DOMAIN_REF_PATHS が空でない場合のみ追加）DOMAIN_REF_PATHS: {各要素を ` ; ` で連結した1行}
   PROGRESS_CR_PATH: {CR_PATH}
   PROGRESS_STEP_NUM: 2
+
+## Step B1.5: Confirm Ambiguities
+
+ANA §3 の「要確認」の行を人に尋ね、答えを ANA に書く。
+
+1. Run via Bash:
+   `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-02-analysis/scripts/ana_questions.py list --ana-file {CR_PATH}/02_analysis/ANA-{CR}.md`
+   - 終了コード `0`: Let `UNANSWERED_COUNT` = 0。この手順を終える。
+   - 終了コード `2`・スクリプトが無い: stderr を示して停止する。
+   - 終了コード `1`: stdout の JSON の `questions` のうち `answered` が `false` の行を `OPEN_QUESTIONS` とする。
+2. `OPEN_QUESTIONS` を次の表で人に示し、答えを求める:
+   > 要求分析で、確認が必要な点が {件数} 件あります。番号ごとに答えてください。
+   > 答え方: `A`（解釈A）／`B`（解釈B）／自由な文章／`後で`（今は答えない）
+   >
+   > | # | 該当UR | 曖昧な点 | 解釈A | 解釈B |
+   > |---|---|---|---|---|
+   > {OPEN_QUESTIONS の各行}
+3. Wait for the user's answers.
+4. 答えのあった行ごとに Run via Bash（`後で`・答えの無い行は実行しない）。回答は標準入力で渡す（引用符で囲んだ引数にしない）:
+   ```
+   PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-02-analysis/scripts/ana_questions.py answer --ana-file {CR_PATH}/02_analysis/ANA-{CR}.md --no {#} --text-stdin <<'XDDP_ANSWER_EOF'
+   {回答}
+   XDDP_ANSWER_EOF
+   ```
+   `{回答}` は、`A` なら `解釈A`、`B` なら `解釈B`、自由な文章ならその文章をそのまま渡す（言い換えない）。
+   文章に `XDDP_ANSWER_EOF` だけの行が含まれる場合は、その行を除いて渡し、除いたことを人に伝える。
+5. 残った未回答の件数を Let `UNANSWERED_COUNT` とする。1 以上なら人に伝える:
+   > 未回答の {UNANSWERED_COUNT} 件は、変更要求仕様書で「❓ 未決」になり、「5. 未決事項」に1行ずつ載ります。
+   > 後で答えるときは、次の3つを行ってください（`/xddp-revise {CR} req` で AI に頼むこともできます）:
+   > 1. 要求分析メモ（ANA）の「3. 曖昧性・不明点の抽出」の該当の行の「回答」に答えを書く
+   > 2. 変更要求仕様書の該当の項目を答えのとおりに直し、ステータスを「確定」にする
+   > 3. 変更要求仕様書の「5. 未決事項」から該当の行を消し、「7. 変更履歴」に決めた内容を書く
 
 ## Step B2: Human Review Gate
 
@@ -372,6 +408,7 @@ Set next command → `/xddp-03-req {CR}`.
 
 ## Step D: Report in Japanese
 Summary: review rounds completed, final issue count, next command.
+If `UNANSWERED_COUNT` ≥ 1, add one line: 「確認が必要な点のうち未回答: {UNANSWERED_COUNT} 件（変更要求仕様書で ❓ 未決になります）」.
 
 If `UNRESOLVED_RELATED_MODULES` is not empty, add:
 > ⚠️ ユースケースの関連モジュール（`related-modules`）のうち、仕様のディレクトリに対応しない値があります。参照先に入っていません。

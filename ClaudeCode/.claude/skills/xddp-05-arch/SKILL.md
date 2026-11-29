@@ -371,12 +371,18 @@ If `HAS_CROSS`:
 
 ## Step B2: Human Review Gate
 
-Build `INTRO_NOTE` by expanding the following (REPO_WARNINGS_MAP is already resolved in this
-skill's scope; omit `INTRO_NOTE` entirely if REPO_WARNINGS_MAP is empty):
-```
-⚠️ SP-ID 照合チェックで以下の警告が見つかりました（Step A で検出・処理は続行済みです）:
-{for each (repo, WARNINGS) in REPO_WARNINGS_MAP: - {repo}: {WARNINGS の内容}}
-```
+Read `~/.claude/skills/xddp-common/procedures/check-open-items.md`, apply "## Check Open Items" with:
+  CRS_FILE: {CR_PATH}/03_change-requirements/CRS-{CR}.md
+  ON_ERROR: continue
+→ let `OPEN_COUNT`, `OPEN_ITEMS_NOTE`, `OPEN_IDS`.
+
+Build `INTRO_NOTE` by concatenating（空でないもののみ。改行でつなぐ。両方空なら `INTRO_NOTE` を省く）:
+- SP-ID 照合の警告（REPO_WARNINGS_MAP is already resolved in this skill's scope; REPO_WARNINGS_MAP が空なら空）:
+  ```
+  ⚠️ SP-ID 照合チェックで以下の警告が見つかりました（Step A で検出・処理は続行済みです）:
+  {for each (repo, WARNINGS) in REPO_WARNINGS_MAP: - {repo}: {WARNINGS の内容}}
+  ```
+- `OPEN_ITEMS_NOTE`
 
 Build `ARTIFACTS_TEXT` by expanding the following (AFFECTED_REPOS/HAS_CROSS are already resolved
 in this skill's scope):
@@ -397,7 +403,7 @@ Read `~/.claude/skills/xddp-common/procedures/human-review-gate.md`, apply "## H
   CR_PATH: {CR_PATH}
   STEP_NUM: 5
   STEP_LABEL: `Step B2`
-  INTRO_NOTE: {built above, omit if REPO_WARNINGS_MAP is empty}
+  INTRO_NOTE: {built above, omit if empty}
   ARTIFACTS_TEXT: {built above}
   REVISE_COMMAND: `/xddp-revise {CR} arch`（対象リポジトリを指定）
   OPTION_NOTE: |

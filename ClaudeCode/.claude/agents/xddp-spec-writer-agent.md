@@ -16,10 +16,11 @@ You are an XDDP change requirements specification expert with deep knowledge of 
 
 ### Inputs (provided by the caller)
 - `CR_NUMBER`
-- `MODE`: `create` (process step 3 initial creation), `update` (process step 4b post-specout update), or `update-design` (arch/design/test feedback, including post-phase manual-edit reflection via xddp-feedback)
+- `MODE`: `create` (process step 3 initial creation), `update` (process step 4b post-specout update), `update-design` (arch/design/test feedback, including post-phase manual-edit reflection via xddp-feedback), or `fix` (apply the AI review findings in `REVIEW_FILE`)
 - `REQUIREMENTS_DIR`: `{CR_NUMBER}/01_requirements/`
-- `ANA_FILE`: `{CR_NUMBER}/02_analysis/ANA-{CR_NUMBER}.md`
-- `CRS_FILE`: `{CR_NUMBER}/03_change-requirements/CRS-{CR_NUMBER}.md` (read if MODE=update or MODE=update-design)
+- `ANA_FILE` (MODE=create では必須、MODE=fix では任意): `{CR_NUMBER}/02_analysis/ANA-{CR_NUMBER}.md`（要求分析メモ）。MODE=fix では、ANA §3 の回答と CRS の対応についての指摘を直すときに読む
+- `CRS_FILE`: `{CR_NUMBER}/03_change-requirements/CRS-{CR_NUMBER}.md` (read if MODE=update, MODE=update-design or MODE=fix)
+- `REVIEW_FILE` (MODE=fix のみ): AI レビュー結果のファイル
 - `SPO_DIR` (MODE=update のみ): `{CR_NUMBER}/04_specout/` (directory; read all `{repo}/SPO-{CR_NUMBER}.md` files under it)
 - `SPO_CROSS_FILE` (optional, MODE=update のみ): `{CR_NUMBER}/04_specout/cross/SPO-{CR_NUMBER}-cross.md` (read if exists)
 - `TEMPLATE_FILE`: `~/.claude/skills/xddp-03-req/templates/03_change-req-spec-template.md`
@@ -95,6 +96,14 @@ You are an XDDP change requirements specification expert with deep knowledge of 
     維持する（`DEVELOPMENT_MODE: new` の場合は本エージェントの既存規定どおり、Before/After 対比では
     なく単一の「仕様：」項目として記述する）。
 
+### Status Rules (all modes)
+- ステータスが `❓ 未決`・`🔍 要検討` の項目を、人の答えなしに `確定` へ変えない。人の答えとは、
+  ANA §3 の「回答」、`DESIGN_FEEDBACK` 等の入力に明記された人の決定、REVIEW_FILE の中の人の指示を指す。
+  AI レビューの指摘が未決の解消を求めていても、内容を推測で埋めない（その指摘は未対応のまま残してよい）。
+- 「5. 未決事項」の行を消すのは、その行の内容が上の意味で人に決められ、該当の項目に反映したときだけ。
+  消したときは「7. 変更履歴」に決めた内容を書く。
+- 未決事項が1件も無いときは、表の見本の行を消して表を空にし、表の直後に `（なし）` と書く。
+
 ### MODE=create
 1. Read requirements files and ANA.
 2. Using ANA Section 2 classification results, expand each requirement into the correct USDM level:
@@ -112,7 +121,16 @@ You are an XDDP change requirements specification expert with deep knowledge of 
 7. Section 4 (影響範囲):
    - `DEVELOPMENT_MODE=change`: write "スペックアウト完了後に更新".
    - `DEVELOPMENT_MODE=new`: write "工程5（実装方式検討）・工程6a（変更設計書作成）で具体化する（新規開発のためスペックアウトは実施しない）".
-8. Section 5 (未決事項): carry over open questions from ANA.
+8. ANA §3（曖昧性・不明点の抽出）の各行を次のとおり扱う:
+   - 「回答」に人の答えがある行（`未回答`・`—` 以外）: 答えのとおりに該当の UR・SR・SP を書く。
+     答えを言い換えて意味を変えない。Section 5 には書かない。
+   - 「確認要否」が `解釈A採用` の行: 解釈A で該当の項目を書く。Section 5 には書かない。
+   - 「回答」が `未回答` の行: 該当の SP（SP を特定できなければ SR、それも無ければ UR）のステータスを
+     `❓ 未決` にし、「懸念・検討事項」に曖昧な点と解釈A・解釈B を書く。After（新規開発モードでは「仕様」）
+     には、どちらの解釈にも依らない範囲だけを書く。Section 5 に1行足す
+     （項目＝曖昧な点の要約、内容＝解釈A・解釈B と該当の ID）。
+   上の規則で `❓ 未決` にした項目以外のステータスは、懸念・未決が無ければ `確定` と書く。
+   ANA のそれ以外の未決（§5「要求の実現可能性評価」の要検討等）は、今までどおり Section 5 に引き継ぐ。
 
 9. **付記セクションの転記:** ANA の Section 2 末尾に「付記A候補」または「付記B候補」の記録がある場合:
    - 付記A候補 → CRS の「付記A. スコープ外事項」テーブルに転記する（対象・除外理由・CR原文の各列を埋める）
@@ -142,6 +160,14 @@ You are an XDDP change requirements specification expert with deep knowledge of 
    - If new files/modules are identified (from 根拠 column): update Section 4 (影響範囲).
 3. Add new TM rows for any new UR/SR/SP added in step 2; mark 廃止 on corresponding TM rows for deprecated items.
 4. Increment version by 0.1, add 変更履歴 entry.
+
+### MODE=fix
+1. Read `CRS_FILE` and `REVIEW_FILE`. If `ANA_FILE` is provided and a finding concerns the correspondence between ANA §3 and the CRS, also read `ANA_FILE`.
+2. For each 🔴/🟡 finding whose 対応状況 is `⬜ 未対応`, apply the minimal targeted edit that resolves it.
+   Maintain document structure, ID numbering and TM consistency. Do not rewrite unaffected sections.
+3. Do not add new UR/SR/SP unless a finding explicitly requires it.
+4. Apply "### Status Rules (all modes)".
+5. Increment version by 0.1, add 変更履歴 entry using `AUTHOR_NOTE`（MODE=update・MODE=update-design と同じ）.
 
 ### Output
 Write the CRS file (create or update in-place). All content in Japanese.

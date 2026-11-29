@@ -44,6 +44,19 @@ starting with `⚠️ 工程`. For each found line, display:
 > ⚠️ {CR番号} {その行の内容}
 (No additional file reads required.)
 
+## 3.5. Check open items in CRS
+
+手順1 で読んだ progress.md ごとに、その CR を `{CR番号}`、CR フォルダを `{WORKSPACE_ROOT}/{XDDP_DIR}/{CR番号}` とする。
+progress.md に `## CR 中止` または `## CR クローズ` の節がある CR は飛ばす。
+`{WORKSPACE_ROOT}/{XDDP_DIR}/{CR番号}/03_change-requirements/CRS-{CR番号}.md` がある CR ごとに:
+Read `~/.claude/skills/xddp-common/procedures/check-open-items.md`, apply "## Check Open Items" with:
+  CRS_FILE: {WORKSPACE_ROOT}/{XDDP_DIR}/{CR番号}/03_change-requirements/CRS-{CR番号}.md
+  ON_ERROR: continue
+→ let `OPEN_COUNT`, `OPEN_ITEMS_NOTE`, `OPEN_IDS`.
+`OPEN_COUNT` が 1 以上なら表示する:
+> ❓ {CR番号} 未決の項目: {OPEN_COUNT} 件（{OPEN_IDS}）
+> SP の一覧は `/xddp-crs-view {CR番号} --format tree --status "🔍 要検討,❓ 未決"` で見られます（UR・SR と「5. 未決事項」は CRS 本文で確かめてください）。
+
 ## 4. 工程11 分割実行の残タスク表示
 
 If `progress.md` contains a "## 工程11 分割実行メモ" section (written by xddp-11-specs when split execution was chosen):

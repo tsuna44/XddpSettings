@@ -229,6 +229,7 @@ CHD（変更設計書）がインデックス + UR別内容ファイルに分割
 - `invoke-reviewer.md` — Invoke Reviewer: xddp-reviewer への Agent tool 呼び出し共通手順
 - `review-loop.md` — Review Loop: AIレビュー→Fixer の反復ループ共通制御フロー
 - `human-review-gate.md` — Human Review Gate: 人レビューゲート共通フロー
+- `check-open-items.md` — Check Open Items: CRS の未決・要検討の項目の列挙と案内文の作成
 - `final-review-pass.md` — Final Review Pass: 最終確認パス
 - `cross-artifact-review.md` — Cross Artifact Review: cross/ 成果物のAIレビュー→インライン修正フロー
 - `snapshot-phase-baseline.md` — Snapshot Phase Baseline: 工程所要時間テレメトリの開始マーカー記録
