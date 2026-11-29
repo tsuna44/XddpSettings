@@ -2,7 +2,7 @@
 """refcheck.py — XDDP ツール自身の参照整合リント（L1・L3／トークン0）
 
 自然言語プログラム（スキル・エージェント定義）は「コンパイラも型検査もない」ため、
-機械検証が容易なのは参照整合性のみである。本スクリプトは以下8種を純 Python で静的検査する。
+機械検証が容易なのは参照整合性のみである。本スクリプトは以下9種を純 Python で静的検査する。
 
 - 検査A: `apply "## X"` が参照先ファイルに実在する見出しを指すか（L1）
 - 検査B: `subagent_type=xddp-XXX` がエージェント定義に解決し、引数契約が整合するか（L1）
@@ -12,6 +12,8 @@
 - 検査F: デプロイ対象における設計根拠・変更履歴記述の検出（L1）
 - 検査G: xddp-common/procedures/ と「## Procedures Index」の整合（L1）
 - 検査H: code-knowledge の宛先のパスを宛先ルーティング表（code-knowledge-boundary.md）以外が書いていないか（L1）
+- 検査I: HEAD にあった見出しが作業ツリーで消え、同じファイルにその見出しへの参照が残っていないか（L1・warning のみ。
+  git が無い・`--root` がリポジトリの最上位でない・HEAD が無い場合は飛ばす）
 
 検査対象は `ClaudeCode/.claude/` のソース（`~/.claude/` のデプロイ済みコピーではない）。
 LLM は一切起動しない（トークン0）。違反があれば exit code 非0。
@@ -29,7 +31,9 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -942,10 +946,142 @@ def check_h_knowledge_paths(md_files: list[Path], repo_root: Path) -> list[dict]
 
 
 # ---------------------------------------------------------------------------
+# 検査I: HEAD から消えた見出しへの参照の残り（L1・warning）
+# ---------------------------------------------------------------------------
+
+# 検査I の見出し: `##`〜`####`（コードフェンスの中は除く）
+CHECK_I_HEADING_RE = re.compile(r"^#{2,4}\s+(.*\S)\s*$")
+FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
+# Step の見出しのラベル部分（`Step B3: …`・`Step C2, C3: …`・`Step -1`・`Step C'`）
+STEP_LABEL_TOKEN = r"-?[A-Za-z0-9][A-Za-z0-9.'\-]*"
+STEP_HEAD_RE = re.compile(rf"^Step\s+({STEP_LABEL_TOKEN}(?:\s*,\s*{STEP_LABEL_TOKEN})*)")
+# 呼び出し元の git フックが設定する変数を外し、`-C {repo_root}` のリポジトリだけを見る
+GIT_ENV_DROP = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")
+
+
+def _git(repo_root: Path, *args: str):
+    """git を実行し stdout を返す。失敗したら None。"""
+    env = {k: v for k, v in os.environ.items() if k not in GIT_ENV_DROP}
+    try:
+        proc = subprocess.run(["git", "-C", str(repo_root), *args],
+                              capture_output=True, env=env)
+    except OSError:
+        return None
+    if proc.returncode != 0:
+        return None
+    return proc.stdout.decode("utf-8", errors="replace")
+
+
+def _check_i_headings(text: str) -> list[tuple[int, str]]:
+    """(行番号, 見出しの本文) を返す。コードフェンスの中は除く。"""
+    out = []
+    fence = None
+    for idx, line in enumerate(text.splitlines()):
+        fm = FENCE_RE.match(line)
+        if fm:
+            mark = fm.group(1)[0]
+            if fence is None:
+                fence = mark
+            elif fence == mark:
+                fence = None
+            continue
+        if fence is not None:
+            continue
+        m = CHECK_I_HEADING_RE.match(line)
+        if m:
+            out.append((idx + 1, m.group(1)))
+    return out
+
+
+def _step_labels(norm: str) -> list[str]:
+    """正規化した見出しが Step の見出しならラベル（`Step B3` 等）の一覧、そうでなければ []。"""
+    m = STEP_HEAD_RE.match(norm)
+    if not norm.startswith("Step ") or not m:
+        return []
+    return ["Step " + tok.strip() for tok in m.group(1).split(",")]
+
+
+def _step_ref_re(label: str):
+    body = re.escape(label[len("Step "):])
+    return re.compile(rf"(?<![A-Za-z0-9\-])Step\s+{body}(?![A-Za-z0-9\-']|\.\d)")
+
+
+def _plain_ref_re(norm: str):
+    return re.compile(rf"#{{2,}}\s*{re.escape(norm)}(?![A-Za-z0-9])")
+
+
+def check_i_lost_headings(md_files: list[Path], repo_root: Path) -> list[dict]:
+    if shutil.which("git") is None:
+        return []
+    top = _git(repo_root, "rev-parse", "--show-toplevel")
+    if top is None or Path(top.strip()).resolve() != repo_root.resolve():
+        return []
+    if _git(repo_root, "rev-parse", "--verify", "-q", "HEAD") is None:
+        return []
+    changed = _git(repo_root, "diff", "--name-only", "-z", "HEAD", "--", REPO_CLAUDE_PREFIX)
+    if changed is None:
+        return []
+    changed_set = {p for p in changed.split("\0") if p}
+
+    texts: dict[Path, str] = {}
+    for path in md_files:
+        try:
+            texts[path] = path.read_text(encoding="utf-8")
+        except OSError:
+            continue
+    work_headings = {p: _check_i_headings(t) for p, t in texts.items()}
+    # 「他のファイルにあれば移った」の判定用: 見出しの全文 → それを持つファイル
+    plain_owners: dict[str, set[Path]] = {}
+    for p, hs in work_headings.items():
+        for _, h in hs:
+            plain_owners.setdefault(normalize_heading(h), set()).add(p)
+
+    violations: list[dict] = []
+    for path in md_files:
+        rel = path.relative_to(repo_root).as_posix()
+        if rel not in changed_set or path not in texts:
+            continue  # 変わっていない・作業ツリーに無い
+        head_text = _git(repo_root, "show", f"HEAD:{rel}")
+        if head_text is None:
+            continue  # HEAD に無い（新しいファイル）
+        cur_heads = work_headings[path]
+        cur_norms = {normalize_heading(h) for _, h in cur_heads}
+        cur_labels = {lab for n in cur_norms for lab in _step_labels(n)}
+        heading_lines = {ln for ln, _ in cur_heads}
+        lines = texts[path].splitlines()
+
+        lost: list[tuple[str, re.Pattern]] = []
+        seen: set[str] = set()
+        for _, h in _check_i_headings(head_text):
+            norm = normalize_heading(h)
+            labels = _step_labels(norm)
+            if labels:
+                for lab in labels:
+                    if lab not in cur_labels and lab not in seen:
+                        seen.add(lab)
+                        lost.append((lab, _step_ref_re(lab)))
+            elif norm not in cur_norms and not (plain_owners.get(norm, set()) - {path}):
+                if norm not in seen:
+                    seen.add(norm)
+                    lost.append((f"## {norm}", _plain_ref_re(norm)))
+
+        for name, pat in lost:
+            refs = [i + 1 for i, line in enumerate(lines)
+                    if (i + 1) not in heading_lines and pat.search(line)]
+            if refs:
+                violations.append(_v(
+                    "I", "warning", rel, refs[0],
+                    f"HEAD にあった見出し『{name}』が無くなり、{'・'.join(f'{n}行' for n in refs)} が参照している。"
+                    "意図した削除か確かめる（意図しない削除なら戻す。意図した削除なら参照を直す）",
+                ))
+    return violations
+
+
+# ---------------------------------------------------------------------------
 # ランナー
 # ---------------------------------------------------------------------------
 
-def run(repo_root: Path, checks="ABCDEFGH", introspector: ArgparseIntrospector | None = None) -> list[dict]:
+def run(repo_root: Path, checks="ABCDEFGHI",introspector: ArgparseIntrospector | None = None) -> list[dict]:
     skills_dir = repo_root / "ClaudeCode/.claude/skills"
     agents_dir = repo_root / "ClaudeCode/.claude/agents"
     skill_files = discover_skill_md(skills_dir) if skills_dir.exists() else []
@@ -970,6 +1106,8 @@ def run(repo_root: Path, checks="ABCDEFGH", introspector: ArgparseIntrospector |
         violations += check_g_procedures_index(repo_root)
     if "H" in checks:
         violations += check_h_knowledge_paths(skill_files + agent_files, repo_root)
+    if "I" in checks:
+        violations += check_i_lost_headings(skill_files + agent_files, repo_root)
     return violations
 
 
@@ -991,8 +1129,8 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="XDDP ツール参照整合リント（L1・L3）")
     parser.add_argument("--root", type=Path, default=None,
                         help="リポジトリルート（既定: このスクリプトから自動探索）")
-    parser.add_argument("--checks", default="ABCDEFGH",
-                        help="実行する検査（A/B/C/D/E/F/G/H の部分集合。既定: ABCDEFGH）")
+    parser.add_argument("--checks", default="ABCDEFGHI",
+                        help="実行する検査（A/B/C/D/E/F/G/H/I の部分集合。既定: ABCDEFGHI）")
     parser.add_argument("--json", action="store_true", help="機械可読 JSON を出力")
     args = parser.parse_args(argv)
 

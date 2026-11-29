@@ -1,9 +1,14 @@
 #!/usr/bin/env python3
-"""test_refcheck.py — refcheck の検査A/B/C/D/E 検出ロジックの unittest（トークン0）。
+"""test_refcheck.py — refcheck の検査A〜I 検出ロジックの unittest（トークン0）。
 
 正例（実リポジトリ = 現状クリーン）と異常系フィクスチャ（tests/fixtures/badrepo）で
-各検査の検出・非検出を固定する。
+各検査の検出・非検出を固定する。検査I は一時ディレクトリに git リポジトリを作って確かめる。
 """
+import contextlib
+import io
+import os
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -372,6 +377,151 @@ class TestCheckH(unittest.TestCase):
         line = "`{KNOW}/_flows/{DOMAIN}-{FLOW_NAME}-sequence.md`\n"
         self.assertEqual(self._check("skills/xddp-rules/code-knowledge-boundary.md", line), [])
         self.assertEqual(self._check("skills/demo/templates/t.md", line), [])
+
+
+HAS_GIT = shutil.which("git") is not None
+SKILL = "ClaudeCode/.claude/skills/demo/SKILL.md"
+OTHER = "ClaudeCode/.claude/skills/other/SKILL.md"
+
+
+def _git_env():
+    return {k: v for k, v in os.environ.items() if k not in refcheck.GIT_ENV_DROP}
+
+
+@unittest.skipUnless(HAS_GIT, "git コマンドが無い")
+class TestCheckI(unittest.TestCase):
+    """検査I: HEAD から消えた見出しへの参照の残り（warning）。"""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name).resolve()
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def _git(self, cwd: Path, *args):
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                        "-c", "commit.gpgsign=false", *args],
+                       cwd=cwd, env=_git_env(), check=True, capture_output=True)
+
+    def _write(self, rel: str, content: str, root=None) -> Path:
+        p = (root or self.root) / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(content, encoding="utf-8")
+        return p
+
+    def _commit(self, files: dict, root=None):
+        root = root or self.root
+        if not (root / ".git").exists():
+            self._git(root, "init", "-q")
+        for rel, content in files.items():
+            self._write(rel, content, root)
+        self._git(root, "add", "-A")
+        self._git(root, "commit", "-q", "-m", "base")
+
+    def _run(self, root=None):
+        root = root or self.root
+        files = sorted((root / "ClaudeCode/.claude/skills").rglob("*.md"))
+        return refcheck.check_i_lost_headings(files, root)
+
+    def _main_exit(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return refcheck.main(["--root", str(self.root), "--checks", "I"])
+
+    def test_lost_step_heading_with_reference_is_warning(self):
+        self._commit({SKILL: "## Step A: Do\n\n手順10: Step B3 を実行する。\n\n## Step B3: Extract\n\nbody\n"})
+        self._write(SKILL, "## Step A: Do\n\n手順10: Step B3 を実行する。\nbody\n")
+        vs = self._run()
+        self.assertEqual(len(vs), 1, vs)
+        self.assertEqual(vs[0]["severity"], "warning")
+        self.assertEqual(vs[0]["line"], 3)
+        self.assertIn("Step B3", vs[0]["message"])
+        # refcheck の exit code は 0（warning のみ）
+        self.assertEqual(self._main_exit(), 0)
+
+    def test_renamed_step_heading_not_flagged(self):
+        self._commit({SKILL: "## Step A: Generate X\n\nStep A を見る。\n"})
+        self._write(SKILL, "## Step A: Generate Y\n\nStep A を見る。\n")
+        self.assertEqual(self._run(), [])
+
+    def test_merged_step_headings_not_flagged(self):
+        self._commit({SKILL: "## Step C2: a\n\n## Step C3: b\n\nStep C3 を参照。\n"})
+        self._write(SKILL, "## Step C2, C3: ab\n\nStep C3 を参照。\n")
+        self.assertEqual(self._run(), [])
+
+    def test_heading_and_reference_both_removed_not_flagged(self):
+        self._commit({SKILL: "## Step A: x\n\nStep B を参照。\n\n## Step B: y\n"})
+        self._write(SKILL, "## Step A: x\n\n参照なし。\n")
+        self.assertEqual(self._run(), [])
+
+    def test_lost_plain_heading_with_reference_is_warning(self):
+        self._commit({SKILL: "## Load Things\n\nbody\n\n## Use\n\napply \"## Load Things\"\n"})
+        self._write(SKILL, "## Use\n\napply \"## Load Things\"\n")
+        vs = self._run()
+        self.assertEqual(len(vs), 1, vs)
+        self.assertIn("## Load Things", vs[0]["message"])
+
+    def test_plain_heading_moved_to_other_file_not_flagged(self):
+        self._commit({SKILL: "## Load Things\n\nbody\n\n## Use\n\n`## Load Things` を使う。\n",
+                      OTHER: "## Other\n"})
+        self._write(SKILL, "## Use\n\n`## Load Things` を使う。\n")
+        self._write(OTHER, "## Other\n\n## Load Things\n\nbody\n")
+        self.assertEqual(self._run(), [])
+
+    def test_new_file_skipped(self):
+        self._commit({OTHER: "## Other\n"})
+        self._write(SKILL, "Step Z を参照。\n## Load Things を参照。\n")
+        self.assertEqual(self._run(), [])
+
+    def test_heading_in_code_fence_not_a_heading(self):
+        # HEAD のフェンスの中の `## Step B3` は見出しではないので、消えても指摘しない
+        self._commit({SKILL: "## Step A: x\n\n```\n## Step B3: example\n```\n\nStep B3 を参照。\n"})
+        self._write(SKILL, "## Step A: x\n\nStep B3 を参照。\n")
+        self.assertEqual(self._run(), [])
+        # 作業ツリーのフェンスの中の `## Step B3` は見出しとみなさず、参照として数える
+        self._commit({SKILL: "## Step A: x\n\n## Step B3: y\n\nStep B3 を参照。\n"})
+        self._write(SKILL, "## Step A: x\n\n```\n## Step B3: y\n```\n\nStep B3 を参照。\n")
+        vs = self._run()
+        self.assertEqual(len(vs), 1, vs)
+        self.assertIn("4行・7行", vs[0]["message"])
+
+    def test_label_boundaries(self):
+        self._commit({SKILL: "## Step B3: x\n\n## Step 4: y\n\nStep B3-review と Step 4a と Step 4.5 を参照。\n"})
+        self._write(SKILL, "Step B3-review と Step 4a と Step 4.5 を参照。\n")
+        self.assertEqual(self._run(), [])
+
+    def test_plain_heading_trailing_parenthetical_normalized(self):
+        self._commit({SKILL: "## X (UR-016)\n\nbody\n\n## Use\n\napply \"## X\"\n"})
+        self._write(SKILL, "## Use\n\napply \"## X\"\n")
+        vs = self._run()
+        self.assertEqual(len(vs), 1, vs)
+
+    def test_unchanged_file_not_checked(self):
+        self._commit({SKILL: "## Use\n\nStep Q を参照。\n"})
+        self.assertEqual(self._run(), [])
+
+    def test_root_is_subdirectory_of_other_repo_skips(self):
+        self._commit({"sub/" + SKILL: "## Step B3: x\n\nStep B3 を参照。\n"})
+        self._write("sub/" + SKILL, "Step B3 を参照。\n")
+        self.assertEqual(self._run(self.root / "sub"), [])
+
+    def test_deleted_file_skipped(self):
+        self._commit({SKILL: "## Step B3: x\n\nStep B3 を参照。\n", OTHER: "## Other\n"})
+        (self.root / SKILL).unlink()
+        self.assertEqual(self._run(), [])
+        self.assertEqual(self._main_exit(), 0)
+
+
+class TestCheckINoRepo(unittest.TestCase):
+    """検査I: git リポジトリでなければ（git が無くても）検査I 全体を飛ばす。"""
+
+    def test_not_a_git_repo_skips(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            p = root / SKILL
+            p.parent.mkdir(parents=True)
+            p.write_text("Step Z を参照。\n", encoding="utf-8")
+            self.assertEqual(refcheck.check_i_lost_headings([p], root), [])
 
 
 class TestDeterministicScripts(unittest.TestCase):
