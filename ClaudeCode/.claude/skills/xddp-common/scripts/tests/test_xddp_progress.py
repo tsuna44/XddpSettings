@@ -443,5 +443,49 @@ class ProgressUpdateTestCase(unittest.TestCase):
             self._run(["check-in-progress", "--cr-path", str(self.cr_path)])
 
 
+
+class DevelopmentModeHeaderTestCase(unittest.TestCase):
+    """テンプレートから作った progress.md（`**開発モード：**` 行あり）で各サブコマンドが動くこと。"""
+
+    TEMPLATE = (Path(__file__).resolve().parents[3]
+                / "xddp-01-init" / "templates" / "00_progress-management-template.md")
+
+    def setUp(self):
+        self.tmpdir = tempfile.TemporaryDirectory()
+        self.cr_path = Path(self.tmpdir.name)
+        text = self.TEMPLATE.read_text(encoding="utf-8")
+        for k, v in (("{CR番号}", "CR-1"), ("{変更タイトル}", "t"), ("{CRプロファイル}", "full"),
+                     ("{開発モード}", "defect"), ("{YYYY-MM-DD}", "2026-12-06")):
+            text = text.replace(k, v)
+        (self.cr_path / "progress.md").write_text(text, encoding="utf-8", newline="\n")
+
+    def tearDown(self):
+        self.tmpdir.cleanup()
+
+    def _run(self, argv):
+        import io
+        from contextlib import redirect_stdout
+        args = mod.build_parser().parse_args(argv)
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            args.func(args)
+        return buf.getvalue()
+
+    def test_template_has_development_mode_line(self):
+        self.assertIn("**開発モード：** {開発モード}", self.TEMPLATE.read_text(encoding="utf-8"))
+
+    def test_subcommands_work_and_keep_mode_line(self):
+        cp = str(self.cr_path)
+        self._run(["update", "--cr-path", cp, "--step", "1", "--state", "🔄 進行中", "--detail", "Step 2: 調査中"])
+        self._run(["history-add", "--cr-path", cp, "--step", "1", "--text", "調査を始めた"])
+        shown = json.loads(self._run(["show", "--cr-path", cp, "--step", "1"]))
+        self.assertEqual(shown["state"], "🔄 進行中")
+        self._run(["set-profile", "--cr-path", cp, "--profile", "quick"])
+        self.assertTrue(json.loads(self._run(["check-in-progress", "--cr-path", cp]))["in_progress"])
+        text = (self.cr_path / "progress.md").read_text(encoding="utf-8")
+        self.assertEqual(text.count("**開発モード：** defect"), 1)
+        self.assertIn("**CRプロファイル：** quick", text)
+
+
 if __name__ == "__main__":
     unittest.main()

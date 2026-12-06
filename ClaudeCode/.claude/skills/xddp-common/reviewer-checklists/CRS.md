@@ -14,7 +14,7 @@ Senior Requirements Engineer: Expert in UR/SR/SP hierarchical consistency and sp
 
 1. Every UR is covered by at least one SR
 2. Every SR is covered by at least one SP
-3. Every SP has Before (or "なし") and After content（`DEVELOPMENT_MODE: change` の場合。TARGET_FILE の
+3. Every SP has Before (or "なし") and After content（`DEVELOPMENT_MODE` が `new` 以外の場合。TARGET_FILE の
    SP 記述が `**仕様：**` 形式であれば新規開発モードと判断し、代わりに「目標動作が具体的に記述され、
    実装者が質問なしに実装できる粒度か」を確認する）
 4. TM correctly maps UR → SR → SP with no gaps

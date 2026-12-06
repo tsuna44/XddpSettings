@@ -69,6 +69,7 @@ XDDP を使うときは以下のディレクトリ構成を想定する。
 | `skills/xddp-common/scripts/` | 全スキルの基盤になるスクリプト（進捗・設定・lint 等） | |
 | `skills/<skill>/*.md`（SKILL.md 以外） | そのスキルの SKILL.md と、そのスキルが起動するエージェントが読む低頻度手順 | フロントマターなし。`# 見出し` + blockquote でスコープを書く。他のスキルの SKILL.md から参照しない（そのファイルを読むエージェントを他のスキルが起動するのはよい。例: `xddp-04-specout/module-documentation.md` を読む `xddp-specout-prelim-agent` は `xddp-investigate` からも起動される） |
 | `skills/xddp-common/procedures/` | 複数スキルから参照する共通プロシージャ（1ファイル1プロシージャ） | フロントマターなし。`xddp-common/SKILL.md`「## Procedures Index」に索引を書く。refcheck 検査G が整合を見る（ADR-0016） |
+| `skills/xddp-01-req-assist/kinds/{name}.json` | 組み込みの要求書作成支援の種別の定義（`defect`）。開発モードごとに1つまで | `xddp_req_assist.py` だけが読む。キーはスクリプトの `TOP_KEYS` に合わせ、`validate`（unittest）で検査する。スキル・エージェントは種別名で分岐せず、`info` が返す値で動く。ワークスペースの独自の定義は作らない（種別ごとに調査エージェントが要るため。ADR-0042） |
 | `skills/xddp-common/profiles/{name}.json` | 組み込みの CR プロファイルの定義（`full`・`quick`） | `xddp_profile.py` だけが読む。選べるキー・値はスクリプトの `STEP_KEYS` と `xddp.config.md` テンプレートの「CR プロファイル設定」に合わせる。独自の定義はワークスペースの `xddp-profiles/` に置く（ADR-0041） |
 | `skills/xddp-common/reviewer-checklists/{DOCUMENT_TYPE}.md` | `xddp-reviewer` が実行時に1つだけ読むチェックリスト | SKILL.md・フロントマターなし。refcheck 検査E が整合を見る（ADR-0014） |
 | `skills/xddp-rules/` | XDDP 規約・ルール文書 | SKILL.md なし。スキルから直接参照する。refcheck 検査H が、`code-knowledge-boundary.md` の宛先ルーティング表のパスを他のファイルが書いていないかを見る |
@@ -281,6 +282,7 @@ Webシステム・業務システム・組み込み・制御システム・科�
 | スキル | 実行する工程（progress.md番号） | 主な成果物ディレクトリ |
 |--------|-------------------------------|---|
 | xddp-01-init | 工程1（要求書作成） | 01_requirements/ |
+| xddp-01-req-assist | 工程1（要求書作成支援。開発モードに種別がある CR だけ。調査 → AI レビュー → 人の判断 → REQ の下書き） | 01_requirements/req-assist/、01_requirements/REQ-{CR}.md（下書き） |
 | xddp-02-analysis | 工程2（要求分析・整理） | 02_analysis/ |
 | xddp-03-req | 工程3（変更要求仕様書作成） | 03_change-requirements/ |
 | xddp-04-specout | 工程4（4a スペックアウト + 4b CRS更新） | 04_specout/ |

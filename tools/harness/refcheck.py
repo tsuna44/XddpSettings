@@ -70,6 +70,7 @@ DETERMINISTIC_SCRIPTS = {
     "rulebook_files.py",
     "impact_hypotheses.py",
     "cochange_knowledge.py",
+    "xddp_req_assist.py",
 }
 
 # 検査E: xddp-reviewer の遅延ロード契約

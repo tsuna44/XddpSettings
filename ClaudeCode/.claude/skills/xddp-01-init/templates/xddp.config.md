@@ -58,10 +58,16 @@ DEVELOPMENT_MODE: change
   Before/After 対比ではなく単一の「仕様」記述になり、CHD の Before 設計・回帰確認項目、
   TSP の回帰テストは「新規コンポーネント間の依存整合性」の確認に置き換わる
   （既存動作が存在しないため）。
+- `defect`: 不具合の修正。`change` と同じ工程を通る。工程1で `/xddp-01-req-assist` が原因を調べ、人が対策を決めてから要求書を下書きする
+
+この値はワークスペースの既定値である。CR ごとの値は `/xddp-01-init --mode {値}` で指定し、progress.md の `**開発モード：**` 行に入る
+（行があればこの設定より優先する。工程の途中で変える場合は人がその行を書き換える）。
+上の3つ以外の値は `change` として扱い、警告を出す。
 
 ```
 # 例: 既存システムへの機能追加 → DEVELOPMENT_MODE: change（デフォルトのため省略可）
 # 例: ゼロからの新規開発       → DEVELOPMENT_MODE: new
+# 例: 不具合の修正が主         → DEVELOPMENT_MODE: defect（CR ごとに /xddp-01-init --mode で選ぶのが通常）
 ```
 
 ---
@@ -478,11 +484,12 @@ REVIEW_MAX_ROUNDS:
   TSP: 2
   SPEC: 2
   PLAN: 3
+  RCA: 2
 ```
 
 種別の対応：`ANA`=要求分析、`CRS`=変更要求仕様書、`SPO`=スペックアウト、
 `DSN`=実装方式設計書、`CHD`=変更設計書、`TSP`=テスト仕様書、`SPEC`=最新仕様書（全リポジトリ・cross/ 共通）、
-`PLAN`=実装プランレビュー（xddp-plan-review スキル用）
+`PLAN`=実装プランレビュー（xddp-plan-review スキル用）、`RCA`=原因調査報告（`/xddp-01-req-assist` の種別 `defect`）
 
 ```
 FIX_STRATEGY:
@@ -493,6 +500,7 @@ FIX_STRATEGY:
   DSN: balanced
   CHD: balanced
   TSP: balanced
+  RCA: balanced
 ```
 
 `FIX_STRATEGY` は AI レビューで指摘された問題の修正方針を工程種別ごとに指定する。

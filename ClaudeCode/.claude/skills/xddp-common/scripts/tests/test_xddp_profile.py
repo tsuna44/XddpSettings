@@ -104,6 +104,19 @@ class TestBuiltinValues(Base):
             for step in ("2", "3"):
                 self.assertEqual(self.step(step)["CRS_NEXT_DOC"], expected, (profile, mode, step))
 
+    def test_crs_next_doc_uses_cr_development_mode(self):
+        # config は new でも、CR の開発モード行が defect なら工程4を通る（SPO）
+        self.set_config("DEVELOPMENT_MODE: new")
+        (self.cr / "progress.md").write_text(
+            "**タイトル：** t  \n**CRプロファイル：** full  \n**開発モード：** defect  \n", encoding="utf-8")
+        out = self.step("2")
+        self.assertEqual(out["CRS_NEXT_DOC"], "SPO")
+        self.assertEqual(out["PROFILE_WARNINGS"], [])
+        (self.cr / "progress.md").write_text(
+            "**タイトル：** t  \n**CRプロファイル：** full  \n**開発モード：** new  \n", encoding="utf-8")
+        self.set_config("DEVELOPMENT_MODE: change")
+        self.assertNotEqual(self.step("2")["CRS_NEXT_DOC"], "SPO")
+
     def test_no_variables_leak_across_steps(self):
         allowed = {
             "2": {"STEP_MERGE_CRS", "STEP_REVIEW_ROUNDS", "CRS_NEXT_DOC"},

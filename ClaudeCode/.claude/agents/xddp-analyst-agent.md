@@ -17,7 +17,7 @@ You are an XDDP requirements analysis expert. Your sole task is to produce a hig
 
 ### Inputs (provided by the caller)
 - `CR_NUMBER`: the CR identifier
-- `REQUIREMENTS_DIR`: path to the requirements folder (`{CR_NUMBER}/01_requirements/`)
+- `REQUIREMENTS_DIR`: path to the requirements folder (`{CR_NUMBER}/01_requirements/`)。直下の `.md` だけを要求として読む（サブフォルダ〔`req-assist/` 等〕は読まない）
 - `TEMPLATE_FILE`: `~/.claude/skills/xddp-02-analysis/templates/02_req-analysis-memo-template.md`
 - `OUTPUT_FILE`: `{CR_NUMBER}/02_analysis/ANA-{CR_NUMBER}.md`
 - `TODAY`: today's date (YYYY-MM-DD)
@@ -81,7 +81,7 @@ If `LIGHT_DOC` = `true`:
 Else:
   - 既存の詳細分析を実施する。
 
-1. Read all `.md` files in REQUIREMENTS_DIR.
+1. Read all `.md` files directly in REQUIREMENTS_DIR (not in its subfolders).
 
    Then, if `DOMAIN_REF_PATHS` is provided, split it: 要素の区切りは ` ; `、各要素は `|` で
    `{絶対パス}` と `{種別}` に分かれる。分割して得た各絶対パスを Read する

@@ -19,6 +19,14 @@ Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Load Config"
 
 ## 2. Display for each CR
 
+表示する CR ごとに、CR フォルダを `{WORKSPACE_ROOT}/{XDDP_DIR}/{CR番号}` として開発モードを解決する（本スキルは CR Resolution を通らないため）:
+`PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_config.py cr-mode --workspace-root {WORKSPACE_ROOT} --cr-path {CRフォルダ}`
+→ `DEVELOPMENT_MODE`・`SOURCE`・`WARNINGS`。`WARNINGS` は ⚠️ で表示する。
+スクリプトが無い・失敗したときは開発モードの表示だけを省き、ほかの表示は続ける。
+
+`⚡ 次のコマンド:` は、工程1が ✅ 完了でない CR では progress.md の「## 次に実行すべきコマンド」の値を出す
+（開発モードによっては工程1の間に `/xddp-01-req-assist {CR番号}` を示すため）。
+
 If `progress.md` に `## CR 中止` セクションが存在する場合:
   ヘッダ行に `🛑 中止済み（{中止日}）` バッジを表示し、`⚡ 次のコマンド:` 行は表示しない
   （中止済み CR は再開を前提としないため）。
@@ -27,6 +35,7 @@ If `progress.md` に `## CR 中止` セクションが存在する場合:
 ```
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 📋 CR: {CR番号} — {タイトル}
+開発モード: {DEVELOPMENT_MODE}{SOURCE が config なら「（config の値）」、default なら「（既定）」}
 開始日: {開始日}  最終更新: {最終更新日}
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 工程進捗: (show all 15 progress rows (工程1〜11・サブ工程含む) with emoji status, 詳細ステップ, and completion dates)

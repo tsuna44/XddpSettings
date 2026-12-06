@@ -238,5 +238,88 @@ class CliTestCase(unittest.TestCase):
         self.assertTrue(any(k["key"] == "XDDP_DIR" for k in keys))
 
 
+
+class DevelopmentModeTestCase(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.ws = Path(self._tmp.name)
+        self.cr = self.ws / "xddp" / "CR-1"
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def config(self, mode):
+        (self.ws / "xddp.config.md").write_text(f"```\nDEVELOPMENT_MODE: {mode}\n```\n", encoding="utf-8")
+
+    def progress(self, mode_line):
+        self.cr.mkdir(parents=True, exist_ok=True)
+        (self.cr / "progress.md").write_text(
+            "**CR番号：** CR-1  \n**CRプロファイル：** full  \n" + mode_line + "**開始日：** 2026-12-06  \n",
+            encoding="utf-8")
+
+    def resolve(self):
+        return mod.resolve_dev_mode(self.ws, self.cr)
+
+    def test_build_bundle_accepts_defect(self):
+        raw = mod.parse_raw("```\nDEVELOPMENT_MODE: defect\n```\n")
+        bundle, warnings = mod.build_bundle(raw, Path("/ws"))
+        self.assertEqual(bundle["DEVELOPMENT_MODE"], "defect")
+        self.assertFalse(any("DEVELOPMENT_MODE" in w for w in warnings))
+
+    def test_build_bundle_invalid_value_falls_back_to_change(self):
+        raw = mod.parse_raw("```\nDEVELOPMENT_MODE: port\n```\n")
+        bundle, warnings = mod.build_bundle(raw, Path("/ws"))
+        self.assertEqual(bundle["DEVELOPMENT_MODE"], "change")
+        self.assertTrue(any("DEVELOPMENT_MODE" in w for w in warnings))
+
+    def test_progress_line_wins(self):
+        self.config("new")
+        self.progress("**開発モード：** defect  \n")
+        self.assertEqual(self.resolve(), {"DEVELOPMENT_MODE": "defect", "SOURCE": "progress", "WARNINGS": []})
+
+    def test_no_line_uses_config(self):
+        self.config("new")
+        self.progress("")
+        self.assertEqual(self.resolve(), {"DEVELOPMENT_MODE": "new", "SOURCE": "config", "WARNINGS": []})
+
+    def test_invalid_line_falls_back_to_config_with_warning(self):
+        self.config("new")
+        self.progress("**開発モード：** fix  \n")
+        out = self.resolve()
+        self.assertEqual((out["DEVELOPMENT_MODE"], out["SOURCE"]), ("new", "config"))
+        self.assertEqual(len(out["WARNINGS"]), 1)
+
+    def test_invalid_config_falls_back_to_change_with_warning(self):
+        self.config("port")
+        out = self.resolve()
+        self.assertEqual((out["DEVELOPMENT_MODE"], out["SOURCE"]), ("change", "default"))
+        self.assertEqual(len(out["WARNINGS"]), 1)
+
+    def test_no_config_no_progress(self):
+        self.assertEqual(self.resolve(), {"DEVELOPMENT_MODE": "change", "SOURCE": "default", "WARNINGS": []})
+
+    def test_unreadable_progress_warns_and_continues(self):
+        self.config("new")
+        self.cr.mkdir(parents=True)
+        (self.cr / "progress.md").write_bytes(b"\xff\xfe\x00bad")
+        out = self.resolve()
+        self.assertEqual((out["DEVELOPMENT_MODE"], out["SOURCE"]), ("new", "config"))
+        self.assertEqual(len(out["WARNINGS"]), 1)
+
+    def test_cli_exit_0_without_config(self):
+        import subprocess
+        p = subprocess.run([sys.executable, str(Path(mod.__file__)), "cr-mode",
+                            "--workspace-root", str(self.ws), "--cr-path", str(self.cr)],
+                           capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(json.loads(p.stdout)["DEVELOPMENT_MODE"], "change")
+
+    def test_cli_missing_cr_path_is_usage_error(self):
+        import subprocess
+        p = subprocess.run([sys.executable, str(Path(mod.__file__)), "cr-mode",
+                            "--workspace-root", str(self.ws)], capture_output=True, text=True)
+        self.assertEqual(p.returncode, 2)
+
+
 if __name__ == "__main__":
     unittest.main()

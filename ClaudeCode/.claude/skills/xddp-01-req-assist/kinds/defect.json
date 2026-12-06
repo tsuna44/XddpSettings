@@ -1,0 +1,12 @@
+{
+  "name": "defect",
+  "description": "不具合の原因を調べ、対策を決めてから要求書を下書きする",
+  "development_mode": "defect",
+  "input":  { "template": "templates/defect-report-template.md", "file": "DEF-{CR}.md" },
+  "agent":  "xddp-req-assist-defect-agent",
+  "report": { "template": "templates/rca-template.md", "file": "RCA-{CR}.md", "detail_dir": "rca", "document_type": "RCA" },
+  "req_required": [
+    { "section": "4.2 結合テスト", "heading": "対策の確認（再現テスト環境）" }
+  ],
+  "stop_decision": { "item": "直すかどうか", "stop_answer": "直さない" }
+}

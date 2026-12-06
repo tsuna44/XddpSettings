@@ -20,7 +20,8 @@ Usage:
 
 サブコマンド:
   step      CR の定義を解決し、工程 STEP の設定値だけを JSON で出す（キーは変数名そのもの。
-            空の値は ""）。PROFILE_WARNINGS に誤りの理由（無ければ空の配列）。
+            空の値は ""）。PROFILE_WARNINGS に誤りの理由（無ければ空の配列）。CRS_NEXT_DOC に使う
+            開発モードは CR の値（xddp_config.py の resolve_dev_mode。cr-mode と同じ解決）。
   name      CR の定義名を {"CR_PROFILE", "PROFILE_WARNINGS"} で出す。
   validate  定義を検査し {"ok", "profiles": [{"name","source","errors","warnings"}]} を出す。
             --name を省くと組み込み・独自のすべてを検査する。
@@ -50,7 +51,7 @@ from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
-from xddp_config import CONFIG_FILENAME, parse_raw  # noqa: E402
+from xddp_config import CONFIG_FILENAME, parse_raw, resolve_dev_mode  # noqa: E402
 
 BUILTIN_DIR = SCRIPT_DIR.parent / "profiles"
 CUSTOM_DIRNAME = "xddp-profiles"
@@ -544,9 +545,9 @@ def _print(obj) -> None:
 def cmd_step(args) -> None:
     ws = Workspace(args.workspace_root)
     doc, warnings = resolve_cr(ws, Path(args.cr_path))
-    dev_mode = ws.config_value("DEVELOPMENT_MODE", "change")
-    out, w2 = step_vars(doc, args.step, dev_mode)
-    out["PROFILE_WARNINGS"] = warnings + w2
+    mode = resolve_dev_mode(ws.root, Path(args.cr_path))
+    out, w2 = step_vars(doc, args.step, mode["DEVELOPMENT_MODE"])
+    out["PROFILE_WARNINGS"] = warnings + w2 + mode["WARNINGS"]
     _print(out)
 
 

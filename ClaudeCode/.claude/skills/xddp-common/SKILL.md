@@ -35,7 +35,7 @@ CR 解決が不要なスキル（`xddp-status`・`xddp-codemap`・`xddp-update-k
   スキップする。`/xddp-abort` 専用。他スキルはこの引数を渡さない。
 
 **Output:** `CR`（解決済みCR番号）, `REST_ARGS`（CR以降の残り引数）、および `## Load Config` が
-返す標準設定バンドル全て。
+返す標準設定バンドル全て（`CR_PROFILE` は Step 1.X、`DEVELOPMENT_MODE` は Step 1.Z で CR の値に上書きされる）。
 On failure, report error and stop.
 
 apply "## Load Config"（本ファイル内）→ 標準設定バンドルを取得する。
@@ -108,6 +108,17 @@ Let `CR_PATH` = `{WORKSPACE_ROOT}/{XDDP_DIR}/{CR}`（この手続き内部限定
    それも無ければ `xddp.config.md` の `CR_PROFILE`（既定 `full`）の順に定義名を解決する。
 2. 出力の `PROFILE_WARNINGS` が空でなければ、各行を ⚠️ で表示して続ける（定義に誤りがある・見つからない
    場合、スクリプトは `full` を返している）。
+
+### Step 1.Z: Resolve Development Mode（追加。Step 1.X の後・Step 1.Y の前に実行）
+
+1. Run via Bash:
+   `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_config.py cr-mode --workspace-root {WORKSPACE_ROOT} --cr-path {CR_PATH}`
+   → 出力の `DEVELOPMENT_MODE` で `DEVELOPMENT_MODE`（`## Load Config` の値）を上書きする。
+   スクリプトは progress.md の `**開発モード：**` 行、無ければ `xddp.config.md` の `DEVELOPMENT_MODE`（既定 `change`）の順に解決する。
+2. 出力の `WARNINGS` が空でなければ、各行を ⚠️ で表示して続ける（値が不正な場合、スクリプトは config の値か `change` を返している）。
+3. If the script is not found: tell the user to run `setup.sh` and stop. If it errors（引数の誤りのときだけ起きる）: display stderr and stop.
+
+（`CR_PATH` は Step 1.X で作ったローカル変数をそのまま使う。）
 
 ### Step 1.Y: Abort Guard（追加。`CR` 確定後・戻り値返却前）
 

@@ -38,12 +38,12 @@ Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Resolve Step Profile" wi
    → let `AFFECTED_REPOS`.
 
 3. **参照先パスの解決（決定的処理はスクリプトへ委譲）:**
-   本手順で Read するのは絞り込みの入力となる `{CR_PATH}/01_requirements/` 配下の変更要求書のみ。
+   本手順で Read するのは絞り込みの入力となる `{CR_PATH}/01_requirements/` 直下の変更要求書のみ（サブフォルダは読まない）。
    `{DOCS}` と latest-specs の直接列挙・上位 N 件の代わりの読み方・正規化・区切り文字ガード・
    `DOMAIN_REF_MODE` 判定は `domain_refs.py` が決定的に行い、絞り込んで確定した**既存知識の参照先ファイルは Read しない**
    （実体の読解は Step A で xddp-analyst-agent が行う）。
 
-   3-0. `{CR_PATH}/01_requirements/` 配下の `.md` を Read し、以降の照合に使う
+   3-0. `{CR_PATH}/01_requirements/` 直下の `.md` を Read し、以降の照合に使う
         **キーワード集合**（UR の対象語・モジュール名・機能名等）を抽出する。
         これは絞り込みの入力であり、既存知識の読解ではない（変更要求書は CR 固有の小さな文書であり、
         Step A で子エージェントも読むが、親側でも絞り込みのために必要なため重複を許容する）。
@@ -163,7 +163,7 @@ If `STEP_MERGE_CRS` = `true`:
        CONFIG_KEY: REVIEW_MAX_ROUNDS.CRS
        （STEP_REVIEW_ROUNDS が空でない場合のみ追加）MAX_ROUNDS_OVERRIDE: `{STEP_REVIEW_ROUNDS}`
        TARGET_FILE: {CR_PATH}/03_change-requirements/CRS-{CR}.md
-       REFERENCE_FILES: [{CR_PATH}/01_requirements/ (all .md), {CR_PATH}/02_analysis/ANA-{CR}.md]
+       REFERENCE_FILES: [{CR_PATH}/01_requirements/ (直下の .md), {CR_PATH}/02_analysis/ANA-{CR}.md]
        REVIEW_OUTPUT_FILE: {CR_PATH}/03_change-requirements/review/03_change-requirements-review.md
        FIXER_AGENT: xddp-spec-writer-agent
        FIXER_PARAMS:
@@ -236,7 +236,7 @@ Read `~/.claude/skills/xddp-common/procedures/review-loop.md`, apply "## Review 
   NEXT_DOCUMENT_TYPE: CRS
   CONFIG_KEY: REVIEW_MAX_ROUNDS.ANA
   TARGET_FILE: {CR_PATH}/02_analysis/ANA-{CR}.md
-  REFERENCE_FILES: [{CR_PATH}/01_requirements/ (all .md files)]
+  REFERENCE_FILES: [{CR_PATH}/01_requirements/ (直下の .md)]
   REVIEW_OUTPUT_FILE: {CR_PATH}/02_analysis/review/02_analysis-review.md
   FIXER_AGENT: xddp-analyst-agent
   FIXER_PARAMS:
@@ -299,7 +299,7 @@ Read `~/.claude/skills/xddp-common/procedures/final-review-pass.md`, apply "## F
   DOCUMENT_TYPE: ANA
   NEXT_DOCUMENT_TYPE: CRS
   TARGET_FILE: {CR_PATH}/02_analysis/ANA-{CR}.md
-  REFERENCE_FILES: [{CR_PATH}/01_requirements/ (all .md files)]
+  REFERENCE_FILES: [{CR_PATH}/01_requirements/ (直下の .md)]
   REVIEW_ROUND: (last_round + 1)
   OUTPUT_FILE: {CR_PATH}/02_analysis/review/02_analysis-review.md
 
@@ -321,7 +321,7 @@ Read `~/.claude/skills/xddp-common/procedures/final-review-pass.md`, apply "## F
    If found: tell the user "{CR} の追記の記録が変更履歴に見つかりました。Step B3 をスキップします。" and skip this step.
    （書いた先が repo 別ファイルだけでも、8. が共通ファイルに印の行を足すので、ここで共通ファイルだけを見ればよい）
 
-3. Read all `.md` files under `{CR_PATH}/01_requirements/`.
+3. Read all `.md` files directly under `{CR_PATH}/01_requirements/`（サブフォルダ〔`req-assist/` 等〕は読まない）.
 
 4. Extract items matching the following categories from the requirements and build a candidate list.
    **Identify the target heading by heading name (not section number).**

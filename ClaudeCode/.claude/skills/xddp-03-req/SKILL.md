@@ -90,7 +90,7 @@ Read `~/.claude/skills/xddp-common/procedures/review-loop.md`, apply "## Review 
   NEXT_DOCUMENT_TYPE: {CRS_NEXT_DOCUMENT_TYPE}
   CONFIG_KEY: REVIEW_MAX_ROUNDS.CRS
   TARGET_FILE: {CR_PATH}/03_change-requirements/CRS-{CR}.md
-  REFERENCE_FILES: [{CR_PATH}/01_requirements/ (all .md), {CR_PATH}/02_analysis/ANA-{CR}.md]
+  REFERENCE_FILES: [{CR_PATH}/01_requirements/ (直下の .md), {CR_PATH}/02_analysis/ANA-{CR}.md]
   REVIEW_OUTPUT_FILE: {CR_PATH}/03_change-requirements/review/03_change-requirements-review.md
   FIXER_AGENT: xddp-spec-writer-agent
   FIXER_PARAMS:
@@ -127,7 +127,7 @@ Read `~/.claude/skills/xddp-common/procedures/final-review-pass.md`, apply "## F
   DOCUMENT_TYPE: CRS
   NEXT_DOCUMENT_TYPE: {CRS_NEXT_DOCUMENT_TYPE}
   TARGET_FILE: {CR_PATH}/03_change-requirements/CRS-{CR}.md
-  REFERENCE_FILES: [{CR_PATH}/01_requirements/ (all .md), {CR_PATH}/02_analysis/ANA-{CR}.md]
+  REFERENCE_FILES: [{CR_PATH}/01_requirements/ (直下の .md), {CR_PATH}/02_analysis/ANA-{CR}.md]
   REVIEW_ROUND: (last_round + 1)
   OUTPUT_FILE: {CR_PATH}/03_change-requirements/review/03_change-requirements-review.md
 

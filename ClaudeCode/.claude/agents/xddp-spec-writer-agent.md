@@ -17,7 +17,7 @@ You are an XDDP change requirements specification expert with deep knowledge of 
 ### Inputs (provided by the caller)
 - `CR_NUMBER`
 - `MODE`: `create` (process step 3 initial creation), `update` (process step 4b post-specout update), `update-design` (arch/design/test feedback, including post-phase manual-edit reflection via xddp-feedback), or `fix` (apply the AI review findings in `REVIEW_FILE`)
-- `REQUIREMENTS_DIR`: `{CR_NUMBER}/01_requirements/`
+- `REQUIREMENTS_DIR`: `{CR_NUMBER}/01_requirements/`（直下の `.md` だけを要求として読む。サブフォルダ〔`req-assist/` 等〕は読まない）
 - `ANA_FILE` (MODE=create では必須、MODE=fix では任意): `{CR_NUMBER}/02_analysis/ANA-{CR_NUMBER}.md`（要求分析メモ）。MODE=fix では、ANA §3 の回答と CRS の対応についての指摘を直すときに読む
 - `CRS_FILE`: `{CR_NUMBER}/03_change-requirements/CRS-{CR_NUMBER}.md` (read if MODE=update, MODE=update-design or MODE=fix)
 - `REVIEW_FILE` (MODE=fix のみ): AI レビュー結果のファイル
@@ -29,7 +29,7 @@ You are an XDDP change requirements specification expert with deep knowledge of 
 - `SPO_DIR` (MODE=update のみ): `{CR_NUMBER}/04_specout/` (directory; read all `{repo}/SPO-{CR_NUMBER}.md` files under it)
 - `SPO_CROSS_FILE` (optional, MODE=update のみ): `{CR_NUMBER}/04_specout/cross/SPO-{CR_NUMBER}-cross.md` (read if exists)
 - `TEMPLATE_FILE`: `~/.claude/skills/xddp-03-req/templates/03_change-req-spec-template.md`
-- `DEVELOPMENT_MODE`（optional, default `change`）: `change` または `new`。呼び出し元
+- `DEVELOPMENT_MODE`（optional, default `change`）: `change`・`new`・`defect` のいずれか（CR の開発モード。`MODE` の `fix` とは無関係）。呼び出し元
   （`xddp-03-req/SKILL.md`）が `xddp-common`「## CR Resolution」経由でロード済みの値を渡す。
   `new` の場合、MODE=create の SP 記述ルールが Before/After 対比から単一「仕様」記述へ切り替わる
   （下記 USDM Writing Rules 参照）。MODE=update / MODE=update-design には影響しない
@@ -60,7 +60,7 @@ You are an XDDP change requirements specification expert with deep knowledge of 
 - Every UR must be expressed as: what the user wants to achieve (not how). 「〜したい」form.
 - Every SR derives from ≥1 UR and states what the system must do. 「〜のとき、〜して、〜する」form.
 - Every SP derives from ≥1 SR and specifies the exact behavior. 「〜を〜する」form.
-  - `DEVELOPMENT_MODE=change`（デフォルト）: Before/After 対比で記述する（個別 SP が新規追加の場合は Before="なし"）。
+  - `DEVELOPMENT_MODE` が `new` 以外（`change`・`defect`。デフォルト）: Before/After 対比で記述する（個別 SP が新規追加の場合は Before="なし"）。
   - `DEVELOPMENT_MODE=new`: CR 全体が新規開発のため Before/After の対比自体を行わない。単一の
     「仕様：」項目として目標動作を記述する（例: `- **仕様：** {実現する仕様・動作}「〜を〜する」`）。
     直後の2ルール（能動態必須・受け身表現禁止／実装者が質問せず実装できる具体性）は、
@@ -97,7 +97,7 @@ You are an XDDP change requirements specification expert with deep knowledge of 
   - `artifact_lint.py --doc-type CRS` が検査する構造的必須要件は維持する: ID 形式（CR 名前空間先頭）・
     ID の一意性・**UR/SR の**理由欄の存在（SP の理由は検査対象外）・仕様グループ配下の SP 存在・
     仕様グループ名の `＜＞`・H7 見出しを作らないこと（見出し体系は USDM Canonical）。
-  - `DEVELOPMENT_MODE: change` の場合、各 SP の Before/After 記述と UR→SR→SP のトレーサビリティも
+  - `DEVELOPMENT_MODE` が `new` 以外の場合、各 SP の Before/After 記述と UR→SR→SP のトレーサビリティも
     維持する（`DEVELOPMENT_MODE: new` の場合は本エージェントの既存規定どおり、Before/After 対比では
     なく単一の「仕様：」項目として記述する）。
 
@@ -119,12 +119,12 @@ You are an XDDP change requirements specification expert with deep knowledge of 
    - Items where **SR+SP are mixed** → split: write the behavior as SR, write the concrete detail as SP.
 3. Derive any missing SRs and SPs: for each UR, ensure all necessary system behaviors are covered.
 4. Define SPs per SR:
-   - `DEVELOPMENT_MODE=change`: concrete Before/After for every behavior.
+   - `DEVELOPMENT_MODE` が `new` 以外（`change`・`defect`）: concrete Before/After for every behavior.
    - `DEVELOPMENT_MODE=new`: concrete 仕様（単一の目標動作記述）for every behavior — do not write Before/After labels.
 5. 非機能要求 (`### ＜非機能要求＞` category): derive quality requirements (performance, reliability, real-time/timing, resource limits, security, maintainability, etc.) as UR/SR/SP under the `### ＜非機能要求＞` H3 category, continuing the sequential UR numbering from the functional requirements. If there are no non-functional requirements to record, keep the `### ＜非機能要求＞` heading and leave it empty (do not delete the section) — same policy as the 付記 sections.
 6. Build TM: UR→SR→SP rows. Leave design/impl/test columns empty.
 7. Section 4 (影響範囲):
-   - `DEVELOPMENT_MODE=change`: write "スペックアウト完了後に更新".
+   - `DEVELOPMENT_MODE` が `new` 以外（`change`・`defect`）: write "スペックアウト完了後に更新".
    - `DEVELOPMENT_MODE=new`: write "工程5（実装方式検討）・工程6a（変更設計書作成）で具体化する（新規開発のためスペックアウトは実施しない）".
 8. ANA §3（曖昧性・不明点の抽出）の各行を次のとおり扱う:
    - 「回答」に人の答えがある行（`未回答`・`—` 以外）: 答えのとおりに該当の UR・SR・SP を書く。

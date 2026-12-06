@@ -8,11 +8,17 @@ JSON で出力する。`## Load Config` の Process を機械化したもの。�
 Usage:
   python3 xddp_config.py load --format json --start-dir .
   python3 xddp_config.py load --list-keys
+  python3 xddp_config.py cr-mode --workspace-root W --cr-path C
 
-Output: 成功時は stdout に設定バンドル JSON。不正値の警告は stderr（1行1件）。
-        失敗時は exit code 非0 + stderr にメッセージ。
+load:    成功時は stdout に設定バンドル JSON。不正値の警告は stderr（1行1件）。
+         失敗時は exit code 非0 + stderr にメッセージ。
+cr-mode: CR の開発モードを解決し、stdout に
+         {"DEVELOPMENT_MODE": "change|new|defect", "SOURCE": "progress|config|default", "WARNINGS": [...]}
+         を出す。progress.md の `**開発モード：**` 行 → xddp.config.md の DEVELOPMENT_MODE →
+         既定 `change` の順。値の誤り・progress.md や config が無い・読めないときも終了コード 0
+         （WARNINGS に理由を入れる）。
 
-終了コード: 0=成功 / 1=実行時エラー / 2=使用法エラー（argparse既定）/ 3=xddp.config.md 未検出。
+終了コード: 0=成功 / 1=実行時エラー / 2=使用法エラー（argparse既定）/ 3=xddp.config.md 未検出（load のみ）。
 """
 
 import argparse
@@ -94,6 +100,10 @@ INT_KEYS = {
 }
 BOOL_KEYS = {"VCS_AUTO_BRANCH"}
 VALID_VCS_TYPES = ("auto", "git", "none")
+# 開発モードの値の一覧（ここだけに置く。xddp_profile.py・xddp_req_assist.py もこれを使う）
+VALID_DEVELOPMENT_MODES = ("change", "new", "defect")
+DEFAULT_DEVELOPMENT_MODE = "change"
+DEV_MODE_PREFIX = "**開発モード：**"
 
 # リポジトリ単位上書き（`{KEY}.{repo}: value`）を持つキー
 OVERRIDE_BASES = (
@@ -108,7 +118,7 @@ KEY_DOCS = [
     {"key": "REPOS_MAP", "default": "{}", "consumer": "全スキル（マルチリポジトリ解決）"},
     {"key": "REPOS_KEYS", "default": "[]", "consumer": "同上"},
     {"key": "IS_MULTI", "default": "(computed = len(REPOS_KEYS) >= 2)", "consumer": "cross/ 成果物生成判定"},
-    {"key": "DEVELOPMENT_MODE", "default": "change", "consumer": "xddp-04-specout・xddp-06-design Step A3・xddp-09-test（new でスキップ）"},
+    {"key": "DEVELOPMENT_MODE", "default": "change", "consumer": "xddp-04-specout・xddp-06-design Step A3・xddp-09-test（new でスキップ）。値は change/new/defect（defect は change と同じ工程を通る）。CR ごとに progress.md の `**開発モード：**` 行で上書き（cr-mode。CR Resolution Step 1.Z）"},
     {"key": "CR_PROFILE", "default": "full", "consumer": "新しい CR のプロファイル名（xddp-01-init が CR に写す）。CR 単位の値と工程ごとの設定値は xddp_profile.py が解決する（CR Resolution Step 1.X・Resolve Step Profile）"},
     {"key": "MIN_COVERAGE", "default": "80", "consumer": "xddp-10-test-run"},
     {"key": "TEST_COVERAGE_TARGET", "default": "C1", "consumer": "xddp-09-test"},
@@ -249,6 +259,13 @@ def build_bundle(raw: dict, workspace_root: Path):
         )
         out["VCS_TYPE"] = "none"
 
+    if out["DEVELOPMENT_MODE"] not in VALID_DEVELOPMENT_MODES:
+        warnings.append(
+            f"DEVELOPMENT_MODE の値 `{out['DEVELOPMENT_MODE']}` は認識できません"
+            f"（有効値: {'/'.join(VALID_DEVELOPMENT_MODES)}）。{DEFAULT_DEVELOPMENT_MODE} として扱います。"
+        )
+        out["DEVELOPMENT_MODE"] = DEFAULT_DEVELOPMENT_MODE
+
     out["DOCS"] = str(workspace_root / out["DOCS_DIR"])
 
     tfr_raw = raw.get("TEST_FRAMEWORK_REPOS")
@@ -288,6 +305,57 @@ def cmd_load(args) -> None:
     print(json.dumps(bundle, ensure_ascii=False))
 
 
+def resolve_dev_mode(workspace_root: Path, cr_path: Path | None) -> dict:
+    """CR の開発モードを解決する。例外を出さない（理由は WARNINGS に入れる）。
+
+    progress.md の `**開発モード：**` 行 → xddp.config.md の DEVELOPMENT_MODE → 既定 change。
+    """
+    warnings: list[str] = []
+    # config の値（無い・読めない・不正なら既定）
+    cfg_val, cfg_source = DEFAULT_DEVELOPMENT_MODE, "default"
+    cfg = Path(workspace_root) / CONFIG_FILENAME
+    if cfg.is_file():
+        try:
+            raw = parse_raw(cfg.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError) as e:
+            raw = {}
+            warnings.append(f"xddp.config.md を読めません（{e}）。開発モードは {DEFAULT_DEVELOPMENT_MODE} とします。")
+        val = raw.get("DEVELOPMENT_MODE")
+        if isinstance(val, str) and val.strip():
+            val = val.strip()
+            if val in VALID_DEVELOPMENT_MODES:
+                cfg_val, cfg_source = val, "config"
+            else:
+                warnings.append(
+                    f"xddp.config.md の DEVELOPMENT_MODE の値 `{val}` は認識できません"
+                    f"（有効値: {'/'.join(VALID_DEVELOPMENT_MODES)}）。{DEFAULT_DEVELOPMENT_MODE} とします。"
+                )
+
+    if cr_path is not None:
+        progress = Path(cr_path) / "progress.md"
+        if progress.is_file():
+            try:
+                lines = progress.read_text(encoding="utf-8").splitlines()
+            except (OSError, UnicodeDecodeError) as e:
+                lines = []
+                warnings.append(f"{progress} を読めません（{e}）。開発モードは xddp.config.md の値か既定を使います。")
+            for line in lines:
+                if line.startswith(DEV_MODE_PREFIX):
+                    val = line[len(DEV_MODE_PREFIX):].strip()
+                    if val in VALID_DEVELOPMENT_MODES:
+                        return {"DEVELOPMENT_MODE": val, "SOURCE": "progress", "WARNINGS": warnings}
+                    warnings.append(
+                        f"progress.md の開発モード行の値 `{val}` は認識できません"
+                        f"（有効値: {'/'.join(VALID_DEVELOPMENT_MODES)}）。{cfg_val} を使います。"
+                    )
+                    break
+    return {"DEVELOPMENT_MODE": cfg_val, "SOURCE": cfg_source, "WARNINGS": warnings}
+
+
+def cmd_cr_mode(args) -> None:
+    print(json.dumps(resolve_dev_mode(Path(args.workspace_root), Path(args.cr_path)), ensure_ascii=False))
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -299,6 +367,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_load.add_argument("--list-keys", action="store_true",
                         help="設定を読み込まず、出力キー名・既定値・消費者の一覧を表示する")
     p_load.set_defaults(func=cmd_load)
+
+    p_mode = sub.add_parser("cr-mode", help="CR の開発モードを解決する（progress.md の行 → config → 既定 change）")
+    p_mode.add_argument("--workspace-root", required=True,
+                        help="xddp.config.md を置くディレクトリ")
+    p_mode.add_argument("--cr-path", required=True,
+                        help="CR フォルダ（無くてもよい。progress.md が無いときは config の値か既定）")
+    p_mode.set_defaults(func=cmd_cr_mode)
 
     return parser
 

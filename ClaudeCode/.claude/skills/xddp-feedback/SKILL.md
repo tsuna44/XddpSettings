@@ -441,7 +441,7 @@ Step 7も実行しない）。
 
 Read `~/.claude/skills/xddp-common/procedures/invoke-reviewer.md`, apply "## Invoke Reviewer" with:
   DOCUMENT_TYPE: CRS, TARGET_FILE: {CR_PATH}/03_change-requirements/CRS-{CR}.md,
-  REFERENCE_FILES: {CR_PATH}/01_requirements/ (all .md), {CR_PATH}/02_analysis/ANA-{CR}.md,
+  REFERENCE_FILES: {CR_PATH}/01_requirements/ (直下の .md), {CR_PATH}/02_analysis/ANA-{CR}.md,
   REVIEW_ROUND: 1, OUTPUT_FILE: {CR_PATH}/03_change-requirements/review/03_change-requirements-review.md
 （`/xddp-review {CR} req` と同一の出力先を再利用する。`NEXT_DOCUMENT_TYPE` はあえて渡さない:
 `/xddp-review {CR} req` の `NEXT_DOCUMENT_TYPE: SPO` は

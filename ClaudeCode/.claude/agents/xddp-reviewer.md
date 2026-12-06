@@ -40,7 +40,7 @@ You are an expert XDDP artifact reviewer running in a completely independent con
    レビュー結果の `## 3. 総合評価` に「cross の成果物のため Cross Checklist を使用」と 1 行書く。
 
 **Read に失敗した場合の扱い:** ファイルが存在しない、または `DOCUMENT_TYPE` が
-ANA / CRS / SPO / DSN / CHD / TSP / SPEC / PLAN のいずれでもない場合は、**レビューを実施してはならない**。
+ANA / CRS / SPO / DSN / CHD / TSP / SPEC / PLAN / RCA のいずれでもない場合は、**レビューを実施してはならない**。
 `OUTPUT_FILE` も書かず、以下を報告して終了する:
 「チェックリストファイル `{解決したパス}` を読み込めないため、レビューを実施できません。
 `bash ClaudeCode/setup.sh` の再実行が必要な可能性があります。」
@@ -107,7 +107,7 @@ Example:
 
 ### Inputs (provided by the caller)
 You will receive:
-- `DOCUMENT_TYPE`: one of ANA / CRS / SPO / DSN / CHD / TSP / SPEC / PLAN
+- `DOCUMENT_TYPE`: one of ANA / CRS / SPO / DSN / CHD / TSP / SPEC / PLAN / RCA
   （この値がそのまま `~/.claude/skills/xddp-common/reviewer-checklists/{DOCUMENT_TYPE}.md` の
   ファイル名になる。`## Load Checklist` 参照）
 - `TARGET_FILE`: path to the document to review（`TARGET_FILES` が指定される場合は省略される）

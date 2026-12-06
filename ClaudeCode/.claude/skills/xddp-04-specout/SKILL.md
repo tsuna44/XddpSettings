@@ -1004,7 +1004,7 @@ While `issues_remain` and `round ≤ max_rounds`:
 1. Read `~/.claude/skills/xddp-common/procedures/invoke-reviewer.md`, apply "## Invoke Reviewer" with:
    DOCUMENT_TYPE: SPO, NEXT_DOCUMENT_TYPE: DSN, TARGET_FILE: {CR_PATH}/04_specout/{repo}/SPO-{CR}.md,
    REFERENCE_FILES: [
-     {CR_PATH}/01_requirements/ (all .md),
+     {CR_PATH}/01_requirements/ (直下の .md),
      {CR_PATH}/03_change-requirements/CRS-{CR}.md,
      {DIRECT_MODULE_DOCS},
      （存在する場合のみ追加）{CR_PATH}/04_specout/{repo}/SPO-{CR}-hypotheses.md
@@ -1033,7 +1033,7 @@ If `HAS_CROSS`:
     NEXT_DOCUMENT_TYPE: DSN
     TARGET_FILE: {CR_PATH}/04_specout/cross/SPO-{CR}-cross.md
     REFERENCE_FILES: [
-      {CR_PATH}/01_requirements/ (all .md),
+      {CR_PATH}/01_requirements/ (直下の .md),
       {CR_PATH}/03_change-requirements/CRS-{CR}.md,
       for each {repo} in AFFECTED_REPOS: {CR_PATH}/04_specout/{repo}/SPO-{CR}.md (if exists)
     ]
