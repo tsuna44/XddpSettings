@@ -4462,6 +4462,9 @@ NOT_REACHED_TEXT = "波紋調査はこのモジュールのファイルに届い
 # 波紋調査を行わないと人が決めた印（{OUTPUT_DIR}/work/no-ripple.json）・追加下調べが関係なしと判断したファイルの記録・
 # document agent の入力の指紋・document agent に渡す ENTRY_POINTS の累積。いずれも {OUTPUT_DIR}/work/ に置く。
 NO_RIPPLE_MARK = "no-ripple.json"
+# 判定エンジンの確認が失敗し、工程4a が初回の波紋調査を作らずに SPO を仕上げた印（{OUTPUT_DIR}/work/ripple-unavailable.json）。
+# 環境が直った工程4a の実行が消す。
+RIPPLE_UNAVAILABLE_MARK = "ripple-unavailable.json"
 GAP_REVIEWED_FILE = "prelim-gap-reviewed.md"
 GAP_REVIEWED_COLUMNS = ("ファイルパス", "判断", "理由")
 GAP_REVIEWED_UNRELATED = "関係なし"
@@ -4494,7 +4497,23 @@ BRIEF_REPRESENTATIVES = 5
 # §5.0・§5.2 の表の直後にスクリプトが置く注記（再実行で置き換えるため、テンプレートの注記と重ならない書き出しにする）。
 NO_RIPPLE_NOTE = "> ※ 波紋調査は行っていない（人の判断。`work/no-ripple.json`）。"
 SCOPE_52_NOTE = "> ※ 資料のあるモジュールのファイルだけを載せる。資料の無いモジュールへの波及は §5.0 と `ripple-summary.md` を参照"
-SUMMARY_NOTE_PREFIXES = ("> ※ ",)
+# 「波紋調査なし」の4種類（優先順位の順。_ripple_none_kind）
+NONE_KIND_NO_RIPPLE = "no-ripple"
+NONE_KIND_UNAVAILABLE = "unavailable"
+NONE_KIND_INCOMPLETE = "incomplete"
+NONE_KIND_NO_ADOPTED = "no-adopted"
+RIPPLE_UNAVAILABLE_TEXT = "波紋調査を実行できなかった（判定エンジンの確認が失敗）"
+RIPPLE_UNAVAILABLE_NOTE = ("> ⚠️ 初回の波紋調査を実行できなかった（判定エンジンの確認が失敗。`work/ripple-unavailable.json`）。"
+                           "下調べの範囲外は未確認。環境を直した後、`/xddp-investigate {cr} ripple --adopt --repo {repo} {{シンボル…}}` で"
+                           "波紋調査を足せる（`/xddp-04-specout {cr}` の再実行は、工程4b の後なら下調べからやり直しになる）。")
+RIPPLE_UNAVAILABLE_PARTIAL_NOTE = ("> ⚠️ 初回の波紋調査を実行できなかった（判定エンジンの確認が失敗。`work/ripple-unavailable.json`）。"
+                                   "表と影響機能は、他に採用した調査の結果と下調べの資料だけ。")
+RIPPLE_UNAVAILABLE_SCOPE = "波紋調査: 未実施（判定エンジンを確認できず）"
+INITIAL_INCOMPLETE_TEXT = "初回の波紋調査が途中（`ripple/initial`）"
+INITIAL_INCOMPLETE_NOTE = "> ⚠️ 初回の波紋調査が途中（状態: {state}）のため、その結果を含まない。下調べの範囲外は未確認。"
+INITIAL_INCOMPLETE_PARTIAL_NOTE = "> ⚠️ 初回の波紋調査が途中（状態: {state}）。表と影響機能は、他に採用した調査の結果と下調べの資料だけ。"
+INITIAL_INCOMPLETE_SCOPE = "波紋調査: 初回の調査が途中（状態: {state}）"
+SUMMARY_NOTE_PREFIXES = ("> ※ ", "> ⚠️ 初回の波紋調査")
 SPO_PRELIM_NOTICE_PREFIX = "> ⚠️ 波紋調査前の資料です。"
 AUTHOR_PRELIM = "AI（xddp-specout-prelim-agent）"
 AUTHOR_BOTH = "AI（xddp-specout-prelim-agent, xddp-specout-document-agent）"
@@ -4771,6 +4790,37 @@ def _run_status(repo_dir: Path, run: str) -> tuple:
 
 def _adopted_names(reg: dict) -> list:
     return [r["run"] for r in reg["runs"] if r.get("adopted") is True]
+
+
+def _ripple_none_kind(repo_dir: Path, work: Path) -> tuple:
+    """(「波紋調査なし」の種類, 初回の調査の状態)。上から先に当たったもの: `work/no-ripple.json`（人の判断）→
+    `work/ripple-unavailable.json`（判定エンジンの確認の失敗）→ 初回の調査の行があり complete でない（途中）→ それ以外（採用0件）。
+    状態は途中のときだけ入れる（それ以外は空文字列）。"""
+    if (work / NO_RIPPLE_MARK).is_file():
+        return NONE_KIND_NO_RIPPLE, ""
+    if (work / RIPPLE_UNAVAILABLE_MARK).is_file():
+        return NONE_KIND_UNAVAILABLE, ""
+    if _find_run(_load_runs(repo_dir), RUN_INITIAL) is not None:
+        status, _data = _run_status(repo_dir, RUN_INITIAL)
+        if status != "complete":
+            return NONE_KIND_INCOMPLETE, status
+    return NONE_KIND_NO_ADOPTED, ""
+
+
+def _ripple_none_texts(kind: str, state: str, cr: str, repo: str) -> dict:
+    """種類ごとの文言。text: §5.0・モジュール資料の文言（採用0件のとき）、note: 採用0件の注記、scope: §1 の調査範囲、
+    partial: 他に採用した調査があるときの注記（2・3 だけ。それ以外は空）、auto: §9 の自動転記の内容（2・3 だけ）。"""
+    if kind == NONE_KIND_NO_RIPPLE:
+        return {"text": NO_RIPPLE_TEXT, "note": NO_RIPPLE_NOTE, "scope": NO_RIPPLE_SCOPE, "partial": "", "auto": ""}
+    if kind == NONE_KIND_UNAVAILABLE:
+        note = RIPPLE_UNAVAILABLE_NOTE.format(cr=cr, repo=repo)
+        return {"text": RIPPLE_UNAVAILABLE_TEXT, "note": note, "scope": RIPPLE_UNAVAILABLE_SCOPE,
+                "partial": RIPPLE_UNAVAILABLE_PARTIAL_NOTE, "auto": note[len("> "):]}
+    if kind == NONE_KIND_INCOMPLETE:
+        note = INITIAL_INCOMPLETE_NOTE.format(state=state)
+        return {"text": INITIAL_INCOMPLETE_TEXT, "note": note, "scope": INITIAL_INCOMPLETE_SCOPE.format(state=state),
+                "partial": INITIAL_INCOMPLETE_PARTIAL_NOTE.format(state=state), "auto": note[len("> "):]}
+    return {"text": NO_ADOPTED_TEXT, "note": NO_ADOPTED_NOTE, "scope": NO_ADOPTED_SCOPE, "partial": "", "auto": ""}
 
 
 def cmd_run_add(args) -> None:
@@ -6369,6 +6419,7 @@ def cmd_regression_candidates(args) -> None:
         p.unlink()
 
     no_ripple = (repo_dir / "work" / NO_RIPPLE_MARK).is_file()
+    none_kind, initial_state = _ripple_none_kind(repo_dir, repo_dir / "work")
     merged = ({"runs": [], "rows": [], "log_texts": [], "states": {}, "registry": {"runs": []}} if no_ripple
               else _load_adopted(repo_dir, repo_path))
     runs = _RegressionRuns(merged)
@@ -6511,7 +6562,7 @@ def cmd_regression_candidates(args) -> None:
                **lists}
     _write_text(prev_path, json.dumps(payload, ensure_ascii=False, indent=1) + "\n")
     _write_text(Path(args.human_out), _regression_human_text(args, elem_out, cand_list, batch_order, runs.names,
-                                                             no_ripple))
+                                                             none_kind, initial_state))
     print(json.dumps({"ok": True, "batches": batch_out, **lists, "skipped_added": skipped_added},
                      ensure_ascii=False))
 
@@ -6568,13 +6619,26 @@ def _regression_digest_text(args, name: str, elems: list, cs: list, others: int,
     return "\n".join(lines) + "\n"
 
 
+def _regression_runs_label(run_names: list, none_kind: str, initial_state: str) -> str:
+    """回帰の候補の全量の「採用した波紋調査」の値（「波紋調査なし」の書き分けは SPO と同じ優先順位）。"""
+    if none_kind == NONE_KIND_NO_RIPPLE and not run_names:
+        return "波紋調査なし（`work/no-ripple.json`）"
+    extra = ""
+    if none_kind == NONE_KIND_UNAVAILABLE:
+        extra = "初回の波紋調査を実行できなかった（判定エンジンの確認が失敗。`work/ripple-unavailable.json`）"
+    elif none_kind == NONE_KIND_INCOMPLETE:
+        extra = f"初回の波紋調査が途中（状態: {initial_state}）"
+    if run_names:
+        return ", ".join(f"`{r}`" for r in run_names) + (f"（{extra}）" if extra else "")
+    return f"なし（{extra}）" if extra else "なし"
+
+
 def _regression_human_text(args, elem_out: list, cand_list: list, batch_order: list, run_names: list,
-                           no_ripple: bool) -> str:
+                           none_kind: str, initial_state: str = "") -> str:
     lines = [f"# 回帰の候補（全量） — {args.repo}", "",
              "> 工程6 Step A3 の回帰の候補の全量（上限なし。LLM には渡さない）。確認対象にしなかった候補を確認項目にする場合は、"
              "CHD §7 に確認種別「回帰」の行を足し、「回帰の候補」列に候補のキーを書く。", "",
-             "- 採用した波紋調査: " + (", ".join(f"`{r}`" for r in run_names) if run_names
-                                       else ("波紋調査なし（`work/no-ripple.json`）" if no_ripple else "なし")),
+             "- 採用した波紋調査: " + _regression_runs_label(run_names, none_kind, initial_state),
              f"- 距離の上限: {args.max_distance or 'なし'}", "", "## 起点の変更シンボル", ""]
     rows = []
     for e in elem_out:
@@ -7763,12 +7827,13 @@ def _impact_ledger_rows(ledger: list, patterns: list) -> list:
 
 def _assemble_summary(spo_text: str, summary, data: dict, args, ctx: dict) -> tuple:
     """SPO サマリーのスクリプトが書く欄（§1・§1.x・§5.0・§5.1・§5.2・§5.5・§8・§9）。`summary` が None は採用した
-    波紋調査なし（`ctx["no_ripple_mark"]` が真なら初回の調査を作らないと人が決めた repo の文言、偽なら採用0件の文言）。"""
+    波紋調査なし（`ctx["ripple_none"]`〔_ripple_none_texts〕の文言で書く）。採用した調査があっても、初回の波紋調査を
+    実行できなかった・途中の repo は §5.0 に `partial` の注記を足す。"""
     lines = spo_text.split("\n")
     ripple = summary is not None
     runs = ctx.get("runs") or []
-    mark = ctx.get("no_ripple_mark", True)
-    none_text, none_note = (NO_RIPPLE_TEXT, NO_RIPPLE_NOTE) if mark else (NO_ADOPTED_TEXT, NO_ADOPTED_NOTE)
+    none = ctx.get("ripple_none") or _ripple_none_texts(NONE_KIND_NO_RIPPLE, "", args.cr, args.repo or "")
+    none_text, none_note = none["text"], none["note"]
     seeds = set(summary.get("seeds") or []) if ripple else set()
     mods = summary["modules"] if ripple else []
     ledger = ctx["ledger"]
@@ -7799,7 +7864,7 @@ def _assemble_summary(spo_text: str, summary, data: dict, args, ctx: dict) -> tu
                           for i in runs) or "—"
         n_mod = len({m["name"] for m in mods} | impact_mods)
     else:
-        scope = prelim_scope + "／" + (NO_RIPPLE_SCOPE if mark else NO_ADOPTED_SCOPE)
+        scope = prelim_scope + "／" + none["scope"]
         origin = "下調べで特定（モジュール資料を参照）"
         n_mod = len(impact_mods)
     rows = [["調査起点", origin], ["調査範囲", scope], ["検出モジュール数", f"{n_mod} モジュール"], ["既存仕様書", old_spec]]
@@ -7823,7 +7888,7 @@ def _assemble_summary(spo_text: str, summary, data: dict, args, ctx: dict) -> tu
     # §5.0 影響する機能（モジュール）一覧（波紋調査の要約。最大 SUMMARY_MAX_ROWS 行）
     if ripple:
         rows = _summary50_rows(mods, documented)
-        note0 = MIN_WAVE_NOTE
+        note0 = [MIN_WAVE_NOTE, none["partial"]] if none["partial"] else MIN_WAVE_NOTE
     else:
         counts = {}
         for e in impact:
@@ -7945,8 +8010,9 @@ def _doc_entry_points(work: Path, entry_points: str, adopted_seeds: list) -> lis
 
 def _inputs_fingerprint(ledger_path: Path, summary_json, no_ripple: bool, crs_path: Path, entry_points: list,
                         request_log_path: Path = None, hypotheses_section: str = "",
-                        hypotheses_file: Path = None) -> str:
-    """document agent の入力の指紋（台帳・波紋調査の要約〔採用した調査の合算〕・初回の調査を作らない印の有無・CRS・
+                        hypotheses_file: Path = None, ripple_none: str = "") -> str:
+    """document agent の入力の指紋（台帳・波紋調査の要約〔採用した調査の合算〕・初回の調査を作らない印の有無・
+    「波紋調査なし」の種類と初回の調査の状態〔ripple_none。_ripple_none_kind〕・CRS・
     ENTRY_POINTS・依頼調査の記録・SPO §5.8 の本文〔--hypotheses-section-file〕・影響仮説のファイル〔--hypotheses-file〕の SHA-256）。
     依頼調査の記録・§5.8 の本文が無ければ空として扱う。影響仮説のファイルは、指定しなければ指紋の項目に入れず、
     指定したがファイルが無ければ空の内容の SHA-256 を入れる。"""
@@ -7958,6 +8024,7 @@ def _inputs_fingerprint(ledger_path: Path, summary_json, no_ripple: bool, crs_pa
     _put("ledger", ledger_path.read_bytes() if ledger_path.is_file() else b"")
     _put("ripple_summary", Path(summary_json).read_bytes() if summary_json else b"")
     _put("no_ripple", b"1" if no_ripple else b"0")
+    _put("ripple_none", ripple_none.encode("utf-8"))
     _put("crs", crs_path.read_bytes())
     _put("entry_points", ",".join(entry_points).encode("utf-8"))
     _put("request_log", request_log_path.read_bytes() if request_log_path and request_log_path.is_file() else b"")
@@ -8093,8 +8160,9 @@ def cmd_assemble_spo(args) -> None:
     SPO・モジュール資料の版の確定、SPO サマリーのスクリプトが書く欄（§1・§1.x・§5.0・§5.1・§5.2・§5.5・§8・§9）を書く。
     `--hypotheses-section-file` があれば §5.8（影響仮説）の注記の後をその内容で置き換え、入力の指紋に含める。
     `--hypotheses-file` があれば影響仮説のファイルの内容を入力の指紋に含める（SPO の本文は変えない）。
-    `--repo-dir` の採用した調査の合算で組み立てる（採用した調査が0件なら波紋調査なしとして書く。`work/no-ripple.json` の
-    有無で文言を書き分ける）。合算の要約は `{repo-dir}/work/ripple-summary.json`（ripple-summary --repo-dir の出力）。
+    `--repo-dir` の採用した調査の合算で組み立てる（採用した調査が0件なら波紋調査なしとして書く。`work/no-ripple.json`・
+    `work/ripple-unavailable.json` の有無と初回の調査の状態で文言を書き分ける〔_ripple_none_kind〕。初回の波紋調査を実行できなかった・
+    途中の repo は、採用した調査があっても §5.0 の注記と §9 の自動転記の行を書く）。合算の要約は `{repo-dir}/work/ripple-summary.json`（ripple-summary --repo-dir の出力）。
     LLM が書く欄は変えない。
     document agent に渡す ENTRY_POINTS（doc_entry_points）と入力の指紋（inputs_fingerprint・inputs_changed）、document agent の
     起動の要否（doc_agent_needed: inputs_changed が真、または SPO-{CR}-funcmap.md が無い）を返す（指紋の保存は commit-assemble-inputs が行う）。
@@ -8164,7 +8232,9 @@ def cmd_assemble_spo(args) -> None:
                 _err(f"verify-sweep の JSON を読めません: {sp}（{e}）")
         sweeps.append((info["run"], sweep))
     mark = (work / NO_RIPPLE_MARK).is_file()
-    none_text = NO_RIPPLE_TEXT if mark else NO_ADOPTED_TEXT
+    none_kind, initial_state = _ripple_none_kind(repo_dir, work)
+    ripple_none = _ripple_none_texts(none_kind, initial_state, args.cr, data.get("repo") or args.repo or "")
+    none_text = ripple_none["text"]
 
     plan = _apply_layout(args, data, out_dir, pairs, ledger_files, [])
     layout = plan["layout"]
@@ -8226,11 +8296,13 @@ def cmd_assemble_spo(args) -> None:
         notes += run_notes
     if ripple:
         notes += _ripple_notes(summary, sweeps)
+    if ripple_none["auto"]:
+        notes.append(f"{AUTO_NOTE_PREFIX} {ripple_none['auto']}")
     exclude_patterns = _split_csv(args.exclude or "")
     ctx = {"layout": layout, "letters": letters, "pairs": pairs, "ledger": ledger,
            "documented_modules": {e["module"] for e in ledger}, "exclude_patterns": exclude_patterns,
            "testability": _memo_testability(memo_path), "notes": notes,
-           "runs": merged["runs"], "no_ripple_mark": mark}
+           "runs": merged["runs"], "ripple_none": ripple_none}
     # 入力の指紋と document agent の起動の要否は §9 を組み立てる前に求める（§9 の document agent の行を消すかを決めるため）
     hyp_section = ""
     if args.hypotheses_section_file:
@@ -8244,7 +8316,8 @@ def cmd_assemble_spo(args) -> None:
     entry_points = _doc_entry_points(work, args.entry_points, adopted_seeds)
     fingerprint = _inputs_fingerprint(ledger_path, summary_path, mark, crs_path, entry_points,
                                       work / DOC_REQUEST_LOG_FILE, hyp_section,
-                                      Path(args.hypotheses_file) if args.hypotheses_file else None)
+                                      Path(args.hypotheses_file) if args.hypotheses_file else None,
+                                      f"{none_kind}:{initial_state}")
     inputs_changed = fingerprint != _saved_fingerprint(work)
     doc_agent_needed = inputs_changed or not (out_dir / f"SPO-{args.cr}-funcmap.md").is_file()
     ctx["doc_agent_needed"] = doc_agent_needed

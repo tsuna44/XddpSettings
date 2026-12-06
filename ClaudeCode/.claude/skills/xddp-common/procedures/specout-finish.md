@@ -6,7 +6,7 @@
 
 repo 1つの SPO を、下調べの資料と**採用した波紋調査の合算**から仕上げる。シードが直接参照するのに資料の無いファイルは追加下調べで
 資料にし（採用した全調査のシードが対象）、波紋調査の結果はスクリプトが SPO と資料に反映する。採用した調査が0件の repo は、下調べの
-資料だけで SPO を仕上げる（`work/no-ripple.json` の有無で文言をスクリプトが書き分ける）。per-repo progress table は更新しない。
+資料だけで SPO を仕上げる（`work/no-ripple.json`・`work/ripple-unavailable.json` の有無と初回の調査の状態で、文言をスクリプトが書き分ける）。per-repo progress table は更新しない。
 
 **Input:** `CR`, `CR_PATH`, `repo`, `REPOS_MAP`, `ENTRY_POINTS`（人が引数で指定したエントリポイント。工程4a の引数のときだけ。空でよい。
 採用した調査のシードは `assemble-spo` が加える）, `XDDP_DIR`, `DOCS`, `EXCLUDE_PATTERNS`, `INCLUDE_EXTENSIONS`,
@@ -109,7 +109,7 @@ Let `OUT` = `{CR_PATH}/04_specout/{repo}`、`WORK` = `{OUT}/work`、
    1. `{OUT}/SPO-{CR}-hypotheses.md` があり、`{HW}/check.json` が無いか、影響仮説のファイルまたは台帳（`{WORK}/documented-files.md`）より古ければ
       （人が影響仮説のファイルを直した場合、追加下調べ・依頼調査で台帳が増えた場合等）:
       1. Read `~/.claude/skills/xddp-common/procedures/ripple-engine-setup.md`, apply "## Ripple Engine Setup" with:
-           SPECOUT_SLICE: {SPECOUT_SLICE}, SPECOUT_SLICE_PYTHON_BIN: {SPECOUT_SLICE_PYTHON_BIN}, ON_FAILURE: fallback
+           SPECOUT_SLICE: {SPECOUT_SLICE}, SPECOUT_SLICE_PYTHON_BIN: {SPECOUT_SLICE_PYTHON_BIN}
          → let `SLICE_PY`, `EFFECTIVE_SLICE_ENGINE`, `FALLBACK_NOTE`, `FALLBACK_FROM`, `FALLBACK_TO`, `SETUP_ERROR`。
          呼び出し元が既に Ripple Engine Setup を行っていても、ここで決め直す。
          - `FALLBACK_NOTE` が空でなければ、それに「直した後にその Python で検査し直すには、`{HW}/check.json` を消して `{RERUN_COMMAND}` を再実行する」を添えて人に示し、続ける（止めない）。

@@ -6475,7 +6475,8 @@ class AssembleSummaryTest(_DocBase):
         r = self._run(self._assemble_argv(entry_points="b,a"))
         h = hashlib.sha256()
         for name, value in (("ledger", self.ledger.read_bytes()), ("ripple_summary", self.summary_json.read_bytes()),
-                            ("no_ripple", b"0"), ("crs", self.crs.read_bytes()), ("entry_points", b"a,b"),
+                            ("no_ripple", b"0"), ("ripple_none", b"no-adopted:"), ("crs", self.crs.read_bytes()),
+                            ("entry_points", b"a,b"),
                             ("request_log", b""), ("hypotheses_section", b"")):
             h.update(name.encode("utf-8") + b"\n" + value + b"\n")
         self.assertEqual(r["inputs_fingerprint"], h.hexdigest())
@@ -6559,7 +6560,7 @@ class AssembleSummaryTest(_DocBase):
         import hashlib
         h = hashlib.sha256()
         for name, value in (("ledger", self.ledger.read_bytes()), ("ripple_summary", self.summary_json.read_bytes()),
-                            ("no_ripple", b"1"),
+                            ("no_ripple", b"1"), ("ripple_none", b"no-ripple:"),
                             ("crs", self.crs.read_bytes()), ("entry_points", b""), ("request_log", b""),
                             ("hypotheses_section", b"")):
             h.update(name.encode("utf-8") + b"\n" + value + b"\n")
@@ -7389,6 +7390,28 @@ class RegressionCandidatesTest(unittest.TestCase):
                                                         encoding="utf-8")
         self.assertEqual(self._run()["direct_search_elements"], ["seed_fn"])
 
+    def test_human_text_runs_label_follows_ripple_none_kind(self):
+        label = mod._regression_runs_label
+        self.assertEqual(label([], mod.NONE_KIND_NO_RIPPLE, ""), "波紋調査なし（`work/no-ripple.json`）")
+        self.assertEqual(label([], mod.NONE_KIND_NO_ADOPTED, ""), "なし")
+        self.assertIn("判定エンジンの確認が失敗", label([], mod.NONE_KIND_UNAVAILABLE, ""))
+        self.assertEqual(label([], mod.NONE_KIND_INCOMPLETE, "in-progress"), "なし（初回の波紋調査が途中（状態: in-progress））")
+        self.assertEqual(label(["run-1"], mod.NONE_KIND_INCOMPLETE, "in-progress"),
+                         "`run-1`（初回の波紋調査が途中（状態: in-progress））")
+        self.assertEqual(label(["initial"], mod.NONE_KIND_NO_ADOPTED, ""), "`initial`")
+        self._src("u.c", "int u(void) { return seed_fn(); }\n")
+        self._basic_run()
+        for r in self.runs:
+            r["adopted"] = False
+        (self.spec / "ripple" / "runs.json").write_text(json.dumps({"cr": "CR-1", "repo": "svc", "runs": self.runs}),
+                                                        encoding="utf-8")
+        (self.spec / "work").mkdir()
+        (self.spec / "work" / "ripple-unavailable.json").write_text("{}", encoding="utf-8")
+        self._elements([("seed_fn", "a.c", "関数", "振る舞い")])
+        self._run()
+        text = self.human.read_text(encoding="utf-8")
+        self.assertIn("- 採用した波紋調査: なし（初回の波紋調査を実行できなかった（判定エンジンの確認が失敗。", text)
+
     def test_multiple_runs_prefix_and_cross_repo_elements(self):
         self._basic_run()
         self._add_run("cross-lib-1", {
@@ -7912,6 +7935,109 @@ class RippleRunsTest(_DocBase):
         self.assertIn("### 2.A.9 波紋調査の結果\n" + mod.WRITER_SCRIPT_COMMENT + "\n\n" + mod.NO_ADOPTED_TEXT, spo)
         self.assertNotIn(f"| {mod.NO_RIPPLE_TEXT} |", spo)
         self.assertNotIn(mod.NO_RIPPLE_NOTE, spo)
+
+    # 「波紋調査なし」の4種類の書き分け（人の判断・判定エンジンの確認の失敗・初回の調査が途中・採用0件）
+    def _prepare_none(self):
+        self._write_ledger(AssembleSummaryTest.LEDGER)
+        self._write_prelim_spo([("auth", DRAFT_AUTH.split("\n", 2)[2]), ("net", DRAFT_NET.split("\n", 2)[2])])
+
+    def _mark(self, name):
+        (self.work / name).write_text('{"cr": "CR-2026-970", "repo": "svc"}', encoding="utf-8")
+
+    def test_ripple_none_kind_priority(self):
+        kind = lambda: mod._ripple_none_kind(self.out, self.work)
+        self.assertEqual(kind(), (mod.NONE_KIND_NO_ADOPTED, ""))           # 初回の調査が complete
+        self._set_state(state="in-progress")
+        self.assertEqual(kind(), (mod.NONE_KIND_INCOMPLETE, "in-progress"))
+        self.state_path.unlink()
+        self.log_path.unlink()
+        self.assertEqual(kind(), (mod.NONE_KIND_INCOMPLETE, mod.RUN_STATUS_NOT_STARTED))
+        self._mark(mod.RIPPLE_UNAVAILABLE_MARK)                              # 印と not-started の両方 → 2
+        self.assertEqual(kind(), (mod.NONE_KIND_UNAVAILABLE, ""))
+        self._mark(mod.NO_RIPPLE_MARK)                                       # 両方の印 → 1（人の判断）
+        self.assertEqual(kind(), (mod.NONE_KIND_NO_RIPPLE, ""))
+        self.runs_json.unlink()                                              # 初回の調査の行が無い
+        (self.work / mod.NO_RIPPLE_MARK).unlink()
+        (self.work / mod.RIPPLE_UNAVAILABLE_MARK).unlink()
+        self.assertEqual(kind(), (mod.NONE_KIND_NO_ADOPTED, ""))
+
+    def test_assemble_ripple_unavailable_without_adopted(self):
+        self._prepare_none()
+        self._mark(mod.RIPPLE_UNAVAILABLE_MARK)
+        r = self._assemble_without_adopted()
+        self.assertFalse(r["ripple"])
+        spo = self._spo()
+        note = mod.RIPPLE_UNAVAILABLE_NOTE.format(cr="CR-2026-970", repo="svc")
+        self.assertIn("`/xddp-investigate CR-2026-970 ripple --adopt --repo svc {シンボル…}`", note)
+        self.assertIn("／" + mod.RIPPLE_UNAVAILABLE_SCOPE + " |", spo)
+        self.assertIn(f"| {mod.RIPPLE_UNAVAILABLE_TEXT} |", spo[spo.index("### 1.x"):spo.index("## 2.")])
+        self.assertIn(note, spo[spo.index("### 5.0"):spo.index("### 5.1")])
+        self.assertIn(note, spo[spo.index("### 5.2"):spo.index("### 5.3")])
+        self.assertIn("### 2.A.9 波紋調査の結果\n" + mod.WRITER_SCRIPT_COMMENT + "\n\n" + mod.RIPPLE_UNAVAILABLE_TEXT, spo)
+        self.assertIn(f"{mod.AUTO_NOTE_PREFIX} {note[2:]}", spo[spo.index("## 9."):spo.index("## 10.")])
+        for human in (f"| {mod.NO_ADOPTED_TEXT} |", f"| {mod.NO_RIPPLE_TEXT} |", mod.NO_ADOPTED_NOTE, mod.NO_RIPPLE_NOTE,
+                      mod.NO_ADOPTED_SCOPE, mod.NO_RIPPLE_SCOPE, "\n" + mod.NO_ADOPTED_TEXT, "\n" + mod.NO_RIPPLE_TEXT):
+            self.assertNotIn(human, spo)                                     # 「人の判断」の文言が出ない
+        # 再実行で注記・§9 の行が増えない
+        before = self._spo()
+        self._run(self._assemble_argv())
+        self.assertEqual(self._spo().count(note), before.count(note))
+
+    def test_assemble_no_ripple_mark_wins_over_unavailable(self):
+        self._prepare_none()
+        self._mark(mod.RIPPLE_UNAVAILABLE_MARK)
+        self._mark(mod.NO_RIPPLE_MARK)
+        self._assemble_without_adopted()
+        spo = self._spo()
+        self.assertIn(mod.NO_RIPPLE_NOTE, spo)
+        self.assertNotIn(f"| {mod.RIPPLE_UNAVAILABLE_TEXT} |", spo)
+        self.assertNotIn("判定エンジンの確認が失敗。`work/ripple-unavailable.json`）。下調べ", spo)
+        self.assertNotIn("| [自動転記]", spo[spo.index("## 9."):spo.index("## 10.")])
+
+    def test_assemble_initial_incomplete_without_adopted(self):
+        self._prepare_none()
+        self._set_state(state="in-progress")
+        self._assemble_without_adopted()
+        spo = self._spo()
+        note = mod.INITIAL_INCOMPLETE_NOTE.format(state="in-progress")
+        self.assertIn(f"| {mod.INITIAL_INCOMPLETE_TEXT} |", spo)
+        self.assertIn(note, spo[spo.index("### 5.0"):spo.index("### 5.1")])
+        self.assertIn("### 2.A.9 波紋調査の結果\n" + mod.WRITER_SCRIPT_COMMENT + "\n\n" + mod.INITIAL_INCOMPLETE_TEXT, spo)
+        self.assertIn(f"{mod.AUTO_NOTE_PREFIX} {note[2:]}", spo[spo.index("## 9."):spo.index("## 10.")])
+        self.assertNotIn("判定エンジン", note)                               # 原因を書かない
+        for human in (f"| {mod.NO_ADOPTED_TEXT} |", f"| {mod.NO_RIPPLE_TEXT} |", mod.NO_ADOPTED_NOTE, mod.NO_RIPPLE_NOTE,
+                      mod.NO_ADOPTED_SCOPE, mod.NO_RIPPLE_SCOPE, "\n" + mod.NO_ADOPTED_TEXT, "\n" + mod.NO_RIPPLE_TEXT):
+            self.assertNotIn(human, spo)                                     # 「人の判断」の文言が出ない
+
+    def test_assemble_partial_notes_with_other_adopted_run(self):
+        self._prepare_none()
+        self._second_run()
+        self._unadopt_all()
+        self._cmd("run-adopt", "run-1", "--by", "human", "--today", "t")
+        self._set_state(state="in-progress")
+        self._run(["doc-targets", "--repo-dir", str(self.out), "--ledger", str(self.ledger),
+                   "--module-assignments", str(self.assign), "--auto-assign"])
+        self._run(self._merged_ripple_argv())
+        r = self._run(self._assemble_argv())
+        self.assertEqual((r["ripple"], r["adopted_runs"]), (True, ["run-1"]))
+        sec50 = self._section50()
+        partial = mod.INITIAL_INCOMPLETE_PARTIAL_NOTE.format(state="in-progress")
+        self.assertIn(partial, sec50)
+        self.assertIn(mod.MIN_WAVE_NOTE, sec50)
+        self.assertNotIn(mod.INITIAL_INCOMPLETE_TEXT, sec50)
+        sec9 = self._spo()[self._spo().index("## 9."):self._spo().index("## 10.")]
+        self.assertIn(mod.INITIAL_INCOMPLETE_NOTE.format(state="in-progress")[2:], sec9)
+        self._mark(mod.RIPPLE_UNAVAILABLE_MARK)
+        r2 = self._run(self._assemble_argv())
+        self.assertTrue(r2["inputs_changed"])
+        sec50 = self._section50()
+        self.assertIn(mod.RIPPLE_UNAVAILABLE_PARTIAL_NOTE, sec50)
+        self.assertNotIn(partial, sec50)                                    # 前の注記は残らない
+        self.assertEqual(sec50.count(mod.RIPPLE_UNAVAILABLE_PARTIAL_NOTE), 1)
+
+    def _section50(self):
+        spo = self._spo()
+        return spo[spo.index("### 5.0"):spo.index("### 5.1")]
 
     def test_assemble_merges_two_runs_and_notes_missing_sweeps(self):
         self._write_ledger(AssembleSummaryTest.LEDGER)

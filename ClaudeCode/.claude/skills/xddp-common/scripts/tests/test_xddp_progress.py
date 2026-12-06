@@ -239,6 +239,49 @@ class ProgressUpdateTestCase(unittest.TestCase):
         text = (self.cr_path / "progress.md").read_text(encoding="utf-8")
         self.assertIn("re-discover 実施（2026-01-02）追加エントリポイント: foo", text)
 
+    def _run_history_stdin(self, stdin_text, extra=()):
+        import io
+        from contextlib import redirect_stdout, redirect_stderr
+        parser = mod.build_parser()
+        args = parser.parse_args(
+            ["history-add", "--cr-path", str(self.cr_path), "--step", "4a", *extra])
+        fake = io.TextIOWrapper(io.BytesIO(stdin_text.encode("utf-8")), encoding="utf-8")
+        old = sys.stdin
+        sys.stdin = fake
+        try:
+            with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                args.func(args)
+        finally:
+            sys.stdin = old
+
+    def test_history_add_text_stdin_keeps_shell_metacharacters(self):
+        body = "判定エンジンの確認が失敗（error: can't open \"$HOME/x\" `py`）\n戻り方: 再実行"
+        self._run_history_stdin("  " + body + "\n", ["--text-stdin"])
+        text = (self.cr_path / "progress.md").read_text(encoding="utf-8")
+        self.assertIn(
+            "判定エンジンの確認が失敗（error: can't open \"$HOME/x\" `py`） 戻り方: 再実行", text)
+        self._run(["update", "--cr-path", str(self.cr_path), "--step", "4a",
+                   "--state", "✅ 完了", "--detail", "-"])
+        text = (self.cr_path / "progress.md").read_text(encoding="utf-8")
+        self.assertIn("戻り方: 再実行", text)
+
+    def test_history_add_text_and_stdin_are_exclusive(self):
+        with self.assertRaises(SystemExit) as cm:
+            self._run_history_stdin("x", ["--text", "y", "--text-stdin"])
+        self.assertEqual(cm.exception.code, 2)
+
+    def test_history_add_requires_text_or_stdin(self):
+        with self.assertRaises(SystemExit) as cm:
+            self._run_history_stdin("x")
+        self.assertEqual(cm.exception.code, 2)
+
+    def test_history_add_empty_stdin_is_usage_error(self):
+        before = (self.cr_path / "progress.md").read_text(encoding="utf-8")
+        with self.assertRaises(SystemExit) as cm:
+            self._run_history_stdin(" \n \n", ["--text-stdin"])
+        self.assertEqual(cm.exception.code, 2)
+        self.assertEqual((self.cr_path / "progress.md").read_text(encoding="utf-8"), before)
+
     def test_close_state_creates_section_and_updates(self):
         self._run([
             "close-state", "--cr-path", str(self.cr_path),

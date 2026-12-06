@@ -77,7 +77,10 @@ Let `PY` = `command -v python3 || command -v python` の結果、`BFS` = `~/.cla
    - `NAME` の調査があり、それ以外（途中で止まった調査）: `SYMBOLS` は使わない（続きから行う）。
 4. Read `~/.claude/skills/xddp-common/procedures/ripple-engine-setup.md`, apply "## Ripple Engine Setup" with:
      SPECOUT_SLICE: {SPECOUT_SLICE}, SPECOUT_SLICE_PYTHON_BIN: {SPECOUT_SLICE_PYTHON_BIN}
-   → let `SLICE_PY`, `PROBE_ENGINE`, `EFFECTIVE_SLICE_ENGINE`, `USE_PROBE_WARNING`.
+   → let `SLICE_PY`, `PROBE_ENGINE`, `EFFECTIVE_SLICE_ENGINE`, `USE_PROBE_WARNING`, `FALLBACK_NOTE`, `FALLBACK_LOCK_NOTE`, `SETUP_ERROR`.
+   - `SETUP_ERROR` が空でない: 「⚠️ 判定エンジンの確認が失敗したため、波紋調査を行えません（{SETUP_ERROR}）。環境を直してから同じコマンドを
+     再実行してください」と伝えて終わる（調査の記録は作らない。手順3 で書いた `meta.json` は残り、再実行で使われる）。
+   - `FALLBACK_NOTE` が空でない: `FALLBACK_NOTE` と `FALLBACK_LOCK_NOTE`（空でなければ）を人に示して続ける。
 5. Read `~/.claude/skills/xddp-common/procedures/ripple-run.md`, apply "## Ripple Run" with:
      CR: {CR}, CR_PATH: {CR_PATH},
      REPO_RUNS: {{repo}: [{run: {NAME}, origin: `human`（`arch-`・`cross-`・`callslot` の続きはその調査の由来）, symbols: {SYMBOLS}, meta_file: {O}/ripple/{NAME}/meta.json,

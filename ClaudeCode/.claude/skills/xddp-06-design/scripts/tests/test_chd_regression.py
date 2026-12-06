@@ -214,6 +214,12 @@ class ChdRegressionTest(unittest.TestCase):
         (self.spec / "svc" / "work").mkdir()
         (self.spec / "svc" / "work" / "no-ripple.json").write_text("{}", encoding="utf-8")
         self.assertTrue(self._status(rec)[1]["stale"])
+        rec = self._record()
+        (self.spec / "svc" / "work" / "ripple-unavailable.json").write_text("{}", encoding="utf-8")
+        self.assertTrue(self._status(rec)[1]["stale"])
+        rec = self._record()
+        (self.spec / "svc" / "work" / "ripple-unavailable.json").unlink()
+        self.assertTrue(self._status(rec)[1]["stale"])
 
     def test_status_other_repo_only_when_cross_run(self):
         rec = self._record()

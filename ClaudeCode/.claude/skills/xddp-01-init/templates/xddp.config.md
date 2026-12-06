@@ -226,9 +226,9 @@ SPECOUT_SLICE_H_AS: auto
   （`.cc` `.cpp` `.cxx` `.hpp` `.hh` `.hxx`）があれば `cpp`。デフォルト: `auto`
 - `SPECOUT_SLICE_PYTHON_BIN`: tree-sitter を入れた Python のパス（`MD2EXCEL_PYTHON_BIN` と同じ扱い）。`specout_slice.py`
   の実行（規則判定を含む）に使う。デフォルト: 空（`python3` を自動検出）
-  SPO の仕上げで影響仮説を検査し直すときは、この Python で判定エンジンの確認が失敗しても止めず、設定しない場合と同じ Python で
-  続ける。それでも失敗すれば写しの追跡の候補を作らずに検査を進める。どちらも ⚠️ で示す（工程4a の開始時・Step A-Seed・波紋調査・
-  工程6 では止まる）。
+  この Python で判定エンジンの確認が失敗しても止めず、設定しない場合と同じ Python で続ける。それでも失敗すれば、判定エンジンを使う
+  検査（波紋調査・写しの追跡の候補・一緒に直す候補）を飛ばして進む。どちらも ⚠️ で示し、成果物と progress.md の履歴に残す。
+  fallback 先に tree-sitter が無いと、その実行で新しく始めた波紋調査は規則判定で記録され、パスを直しても変わらない。
 
 ```
 # tree-sitter のインストール例（SPECOUT_SLICE_PYTHON_BIN に venv の Python を指定する場合）:

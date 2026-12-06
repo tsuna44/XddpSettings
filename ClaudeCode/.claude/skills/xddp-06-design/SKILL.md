@@ -40,7 +40,7 @@ Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Resolve HAS_CROSS" with:
    各バッチファイルのレビュー回数 `last_round` は `{CR_PATH}/06_design/{repo}/review/06_design-review-{UR_ID}[-{N}].md` の「レビュー回数」の値（ファイルが無ければ 0）。
    CRS の UR 抜粋 `crs-scope-{UR_ID}.md` が無ければ「## Step B」と同じコマンドで作る。
 4. 「## Step A2.5: Co-change Candidates」を `REGRESSION_RERUN: {REGRESSION_RERUN}` で `REGRESSION_REPOS` について行い、続けて「## Step A3: Regression Scope」を同じ引数で、続けて「## Step A3-review: Review Regression Rows」を行う（Step A2.5・Step A3 は repo の単位で止まらないので、失敗した repo があっても、書き換えたファイルはすべてレビューされる）。
-5. 日本語で報告して終わる（「## Step 0」以降は行わない）: `REGRESSION_REPOS` の各 repo の `COCHANGE_NOTES[repo]` と `REGRESSION_NOTES[repo]`、`COCHANGE_FAILED_REPOS` があれば「⚠️ 次の repo は一緒に直す候補を算出できませんでした: {repo と stderr}」（`kind: section4` の案内は下の Step A3 と同じ）、書き換えたバッチファイル、Final Review Pass の結果のファイル、`A3_FAILED_REPOS` があれば失敗の種類ごとに「⚠️ 次の repo は回帰の範囲を算出できませんでした: {repo と stderr}」と次の案内（`kind: section4` は「/xddp-revise {CR} design で CHD §4 を直してから /xddp-06-design {CR} regression --repo {repo} を実行してください」、`kind: candidates` は「stderr の原因〔採用した波紋調査の状態ファイル・CHD のインデックスとバッチファイル等〕を確かめてください〔波紋調査の状態は /xddp-investigate {CR} list〕。直したら /xddp-06-design {CR} regression --repo {repo} を実行してください」）、
+5. 日本語で報告して終わる（「## Step 0」以降は行わない）: `REGRESSION_REPOS` の各 repo の `COCHANGE_NOTES[repo]` と `REGRESSION_NOTES[repo]`、`COCHANGE_FAILED_REPOS` があれば「⚠️ 次の repo は一緒に直す候補を算出できませんでした: {repo と stderr}」（`kind: section4` の案内は下の Step A3 と同じ。`kind: engine` は「判定エンジンの確認が失敗しました（`SPECOUT_SLICE_PYTHON_BIN` の Python・`specout_slice.py` を確かめてください）。直したら /xddp-06-design {CR} regression --repo {repo} を実行してください」。`kind: candidates` とは案内を分ける）、書き換えたバッチファイル、Final Review Pass の結果のファイル、`A3_FAILED_REPOS` があれば失敗の種類ごとに「⚠️ 次の repo は回帰の範囲を算出できませんでした: {repo と stderr}」と次の案内（`kind: section4` は「/xddp-revise {CR} design で CHD §4 を直してから /xddp-06-design {CR} regression --repo {repo} を実行してください」、`kind: candidates` は「stderr の原因〔採用した波紋調査の状態ファイル・CHD のインデックスとバッチファイル等〕を確かめてください〔波紋調査の状態は /xddp-investigate {CR} list〕。直したら /xddp-06-design {CR} regression --repo {repo} を実行してください」）、
    「TSP を作成済みなら /xddp-09-test {CR} を再実行してください」。
 
 ## Step 0: Reference Current Specs
@@ -268,7 +268,20 @@ Let `PY` = `$(command -v python3 || command -v python)`. Let `COCHANGE_CHANGED_F
 If `DEVELOPMENT_MODE` = `new`: `COCHANGE_NOTE` = 空文字列とし、このステップの残りを行わない（既存のコードが無い）。
 Let `AFTER_CODING` = progress.md の工程7 が `⬜ 未着手` でなければ true、それ以外は false。
 `COCHANGE_ENGINE_READY` が true でなければ: Read `~/.claude/skills/xddp-common/procedures/ripple-engine-setup.md`, apply "## Ripple Engine Setup" with
-  SPECOUT_SLICE: {SPECOUT_SLICE}, SPECOUT_SLICE_PYTHON_BIN: {SPECOUT_SLICE_PYTHON_BIN} → let `SLICE_PY`, `EFFECTIVE_SLICE_ENGINE`。`COCHANGE_ENGINE_READY` = true。
+  SPECOUT_SLICE: {SPECOUT_SLICE}, SPECOUT_SLICE_PYTHON_BIN: {SPECOUT_SLICE_PYTHON_BIN} → let `SLICE_PY`, `EFFECTIVE_SLICE_ENGINE`, `FALLBACK_NOTE`, `SETUP_ERROR`。
+  履歴は次の形で残す（自由文をシェルの引数に埋め込まない。文頭を `⚠️ 工程6a:` にしない）:
+  ```
+  PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_progress.py history-add --cr-path {CR_PATH} --step 6a --text-stdin <<'XDDP_HISTORY_EOF'
+  {残す文}
+  XDDP_HISTORY_EOF
+  ```
+  - `SETUP_ERROR` が空でない: `COCHANGE_ENGINE_READY` を true にしない（この実行の後の呼び出しで決め直す）。対象の各 repo について
+    `COCHANGE_NOTES[repo]` を空にしてから Run via Bash: `"$PY" ~/.claude/skills/xddp-06-design/scripts/chd_cochange.py invalidate --work-dir {CR_PATH}/06_design/{repo}/work/cochange --human-out {CR_PATH}/06_design/{repo}/cochange-candidates.md`、
+    `{repo, kind: engine, stderr: SETUP_ERROR}` を `COCHANGE_FAILED_REPOS` に足し、`COCHANGE_NOTES[repo]` = `"⚠️ {repo}: 判定エンジンの確認が失敗したため、一緒に直す候補を算出しなかった: {SETUP_ERROR}。環境を直してから /xddp-06-design {CR} regression --repo {repo} を実行してください"` とする。
+    履歴に「一緒に直す候補を判定エンジンの確認の失敗で算出せず（{repo…}: {SETUP_ERROR の1行目}）。戻り方: 環境を直してから /xddp-06-design {CR} regression --repo {repo} を実行する」を残す。
+    下の For each を行わず、`COCHANGE_NOTE` を組み立てて（このステップの最後と同じ）このステップを終える。
+  - `FALLBACK_NOTE` が空でない: `FALLBACK_NOTE` を人に示し、履歴に残して続ける。`COCHANGE_ENGINE_READY` = true。
+  - それ以外: `COCHANGE_ENGINE_READY` = true。
 （Step A2 の後に続けて行う場合だけ）Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
   CR_PATH: {CR_PATH}, STEP_NUM: 6a, STATE: 🔄 進行中, DETAIL_STEP: `Step A2.5: 一緒に直す候補の算出中`
 

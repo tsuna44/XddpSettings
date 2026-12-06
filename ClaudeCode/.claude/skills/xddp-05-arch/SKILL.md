@@ -253,7 +253,24 @@ If `IS_MULTI`: per-repo progress table を更新: `| {repo} | ✅ 完了 | ⏳ �
    を書く（申告の理由は自由文のためシェルの引数で渡さない）。
 4. Read `~/.claude/skills/xddp-common/procedures/ripple-engine-setup.md`, apply "## Ripple Engine Setup" with:
      SPECOUT_SLICE: {SPECOUT_SLICE}, SPECOUT_SLICE_PYTHON_BIN: {SPECOUT_SLICE_PYTHON_BIN}
-   → let `SLICE_PY`, `PROBE_ENGINE`, `EFFECTIVE_SLICE_ENGINE`, `USE_PROBE_WARNING`.
+   → let `SLICE_PY`, `PROBE_ENGINE`, `EFFECTIVE_SLICE_ENGINE`, `USE_PROBE_WARNING`, `FALLBACK_NOTE`, `FALLBACK_LOCK_NOTE`, `SETUP_ERROR`.
+   履歴は次の形で残す（自由文をシェルの引数に埋め込まない。文頭を `⚠️ 工程5:` にしない）:
+   ```
+   PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_progress.py history-add --cr-path {CR_PATH} --step 5 --text-stdin <<'XDDP_HISTORY_EOF'
+   {残す文}
+   XDDP_HISTORY_EOF
+   ```
+   - `FALLBACK_NOTE` が空でない: `FALLBACK_NOTE` と `FALLBACK_LOCK_NOTE`（空でなければ）を人に示し、`FALLBACK_NOTE` を履歴に残して続ける。
+   - `SETUP_ERROR` が空でない: "## Ripple Run" を行わない。許可した申告のうち `runs.json` に行が無い調査（新しい調査）ごとに Run via Bash:
+     `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-04-specout/scripts/specout_bfs.py run-add --repo-dir {CR_PATH}/04_specout/{repo} --run {名前} --origin architect-agent --today {TODAY} --meta-file {手順3 の meta.json}`
+     （`not-started` の行ができる。exit 1 は stderr を示し、その申告も下の `FAILED` に入れる）。
+     許可した申告をすべて `FAILED`（理由「判定エンジンを確認できず: {SETUP_ERROR の1行目}」）とし、`DONE` を空にして手順6 へ進む（案は DSN の「未検証」のまま）。
+     人に次を示す:
+     > ⚠️ 判定エンジンの確認が失敗したため（{SETUP_ERROR}）、申告の波紋調査を行えませんでした。案の影響範囲は「未検証」のまま進みます。
+     > 環境を直した後に `/xddp-investigate {CR} ripple --name {名前} --repo {repo}`（シンボルなし）で調べ、`/xddp-05-arch {CR}` を再実行してください。
+     履歴に「波紋調査の申告を判定エンジンの確認の失敗で行えず（{repo} 案{X}: {名前}…。{SETUP_ERROR の1行目}）。戻り方: 環境を直した後に
+     /xddp-investigate {CR} ripple --name {名前} --repo {repo} で調べ、/xddp-05-arch {CR} を再実行する」を残す。
+   - それ以外は次を行う。
    Read `~/.claude/skills/xddp-common/procedures/ripple-run.md`, apply "## Ripple Run" with:
      CR: {CR}, CR_PATH: {CR_PATH},
      REPO_RUNS: {repo → 許可した調査のリスト（同じ repo の案A・案B は順に回る）。各要素 {run: {名前}, origin: `architect-agent`,

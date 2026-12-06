@@ -130,7 +130,25 @@ Else:
 
 Read `~/.claude/skills/xddp-common/procedures/ripple-engine-setup.md`, apply "## Ripple Engine Setup" with:
   SPECOUT_SLICE: {SPECOUT_SLICE}, SPECOUT_SLICE_PYTHON_BIN: {SPECOUT_SLICE_PYTHON_BIN}
-→ let `SLICE_PY`, `PROBE_ENGINE`, `EFFECTIVE_SLICE_ENGINE`, `USE_PROBE_WARNING`.
+→ let `SLICE_PY`, `PROBE_ENGINE`, `EFFECTIVE_SLICE_ENGINE`, `USE_PROBE_WARNING`, `FALLBACK_NOTE`, `FALLBACK_LOCK_NOTE`, `FALLBACK_FROM`,
+`FALLBACK_TO`, `SETUP_ERROR`.
+- `SETUP_ERROR` が空でない: `RIPPLE_UNAVAILABLE` = true。次（以下 `RIPPLE_UNAVAILABLE_MSG`）を人に示し、下の「履歴の残し方」で残して続ける（止めない）:
+  > ⚠️ 判定エンジンの確認（probe）が失敗しました（{SETUP_ERROR}）。この実行では波紋調査を行わず、下調べ資料で SPO を仕上げます
+  > （影響範囲は下調べで読んだ範囲に限られます）。環境を直した後の戻り方は、工程4a の最後（Step E）で示します。
+- それ以外: `RIPPLE_UNAVAILABLE` = false。`AFFECTED_REPOS` の各 repo について、`{CR_PATH}/04_specout/{repo}/work/ripple-unavailable.json`
+  があれば消す（Step A の状態テーブルより前に消す）。`FALLBACK_NOTE` が空でなければ、`FALLBACK_NOTE` と `FALLBACK_LOCK_NOTE`（空でなければ）を
+  人に示し、下の「履歴の残し方」で残して続ける。
+
+**履歴の残し方**（この SKILL で、自由文〔`SETUP_ERROR`・`FALLBACK_NOTE` 等〕を含む履歴を残すときはすべてこの形にする。文をシェルの引数に埋め込まない）:
+```
+PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_progress.py history-add --cr-path {CR_PATH} --step 4a --text-stdin <<'XDDP_HISTORY_EOF'
+{残す文}
+XDDP_HISTORY_EOF
+```
+残す文の文頭を `⚠️ 工程4a:` にしない（その形の行は工程の完了で消える）。
+
+`RIPPLE_UNAVAILABLE` が true の実行では、`SLICE_PY`・`EFFECTIVE_SLICE_ENGINE` は空である。判定エンジンを使う処理（Ripple Engine Check・`extend`・
+`callslot-candidates`・`probe`・`init`・波ループ・"## Ripple Run"）は、以下の各ステップの `RIPPLE_UNAVAILABLE` の扱いに従って行わない。
 `EFFECTIVE_SLICE_ENGINE` は、Step A-Prelim 手順5 の "## Hypotheses Check"（一緒に直す候補の作成）、Step A-Seed（初回の調査を新しく作る repo）の
 `seed-preview` と `init`、Step A-cross-propagate が作る調査の `init`（"## Ripple Run"）に渡す。既に状態ファイルがある調査の判定エンジンは state の `slice_engine` を正とする（"## Ripple Engine Check"）。
 
@@ -177,15 +195,21 @@ For each `{repo}` in `AFFECTED_REPOS`, run via Bash:
 → 出力 JSON を以下の判定エンジンの照合・上限の更新・状態テーブル・件数一致検証で使う（`state`/`wave_write_complete`/`max_wave_depth`/
 `truncated_wave_limit_count`/`slice_engine`）。
 
-**判定エンジンの照合:** この実行で初回の調査の探索を進める repo（`in-progress` の repo と、`complete` で `truncated_wave_limit_count` > 0
+**判定エンジンを確認できない実行（`RIPPLE_UNAVAILABLE` = true）:** 下の判定エンジンの照合と上限の更新を行わない。
+- 初回の調査の行が `in-progress` の repo: `ENGINE_UNAVAILABLE_REPOS` に入れ、状態テーブルの処理を飛ばし、波ループに入れない
+  （「**波ループ終了後**」の扱いで、止めずに Step A-Document へ進む）。
+- `complete` で `truncated_wave_limit_count` > 0 かつ `EFFECTIVE_MAX_WAVE_DEPTH` が `max_wave_depth` より大きい repo: 上限を更新せず `complete` のまま扱い、
+  「{repo}: 判定エンジンを確認できないため、波数上限の更新を見送りました（環境を直して再実行すると更新します）」と伝える。
+
+**判定エンジンの照合（`RIPPLE_UNAVAILABLE` = false のとき）:** この実行で初回の調査の探索を進める repo（`in-progress` の repo と、`complete` で `truncated_wave_limit_count` > 0
 かつ `EFFECTIVE_MAX_WAVE_DEPTH` が `max_wave_depth` より大きい repo）について、
 Read `~/.claude/skills/xddp-common/procedures/ripple-engine-check.md`, apply "## Ripple Engine Check" with:
   CR: {CR}, CR_PATH: {CR_PATH}, repo: {repo}, run: initial, RUN_DIR: {R0}, STATE_SLICE_ENGINE: {slice_engine},
   PROBE_ENGINE: {PROBE_ENGINE}, RERUN_COMMAND: `/xddp-04-specout {CR}`, TODAY: {TODAY}
 `switched` の repo は `SWITCHED_REPOS` に {repo} と `SWITCHED_WAVE` を記録する。`blocked` の repo は `ENGINE_BLOCKED_REPOS` に入れ、上限の更新と
-状態テーブルの処理を飛ばし、波ループに入れない（「**波ループ終了後**」の案内で Step A-Document へ進まずに停止する）。
+状態テーブルの処理を飛ばし、波ループに入れない（「**波ループ終了後**」の扱いで、止めずに Step A-Document へ進む）。
 
-**上限の更新（状態テーブルの前。状態によらない）:** 初回の調査に状態ファイルがある repo のうち `ENGINE_BLOCKED_REPOS` に入っていない
+**上限の更新（`RIPPLE_UNAVAILABLE` = false のとき。状態テーブルの前。状態によらない）:** 初回の調査に状態ファイルがある repo のうち `ENGINE_BLOCKED_REPOS` に入っていない
 ものについて:
 - `status --brief` の `max_wave_depth` より `EFFECTIVE_MAX_WAVE_DEPTH` が大きい repo: Run via Bash:
   `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-04-specout/scripts/specout_bfs.py extend --path {R0}/work/bfs-state.json --max-wave {EFFECTIVE_MAX_WAVE_DEPTH} --today {TODAY}`
@@ -199,12 +223,13 @@ Read `~/.claude/skills/xddp-common/procedures/ripple-engine-check.md`, apply "##
 | 初回の調査の行（`state`） | 対応 |
 |---|---|
 | 行が無く、`work/no-ripple.json` がある | 初回の調査を作らないと人が決めた repo。Step A-Prelim・discovery-setup・Step A-Seed・波ループをスキップし、Step A-Document へ進む（下調べの資料・台帳・人が直した SPO を消さない） |
+| 行が無いか `not-started` で、`work/ripple-unavailable.json` がある | 判定エンジンを確認できなかった前の実行で、初回の調査を作らなかった repo（`RIPPLE_UNAVAILABLE` = true の実行だけで当たる。false の実行では Step 0.55 で印を消してある）。`work/no-ripple.json` の行と同じく Step A-Prelim・discovery-setup・Step A-Seed・波ループをスキップし、Step A-Document へ進む（下調べの資料・台帳・人が直した SPO を消さない） |
 | 行が無い、または `not-started` | Step A-Prelim → discovery-setup → Step A-Seed（`run-add`・`init` を含む）を実行してから波ループに入る |
 | `missing` | 「{repo} の初回の調査の状態ファイルがありません。`specout_bfs.py run-remove --repo-dir {CR_PATH}/04_specout/{repo} --run initial --today {TODAY}` で取り除いてから `/xddp-04-specout {CR}` を再実行してください（下調べ資料と候補表は残り、シード確認から再開します）」と伝えて停止する |
 | `in-progress` | 波ループが中断している（上限の更新で `in-progress` に戻った repo を含む）。Step A-Prelim・discovery-setup・Step A-Seed はスキップし、波ループを `search` から再開する（Visited/Frontier は bfs-state.json から自動復元される） |
 | `complete` | Discovery 済み。下記「**初回の調査の出力と採用**」の対象かを確かめて、Document フェーズへ進む |
 
-（`work/no-ripple.json` の行は、行が無い場合の他の行より先に判定する。）
+（`work/no-ripple.json` の行、`work/ripple-unavailable.json` の行の順に、行が無い場合・`not-started` の他の行より先に判定する。）
 
 **件数一致検証:** 初回の調査に状態ファイルがある repo（この実行の前から状態ファイルがあった repo）について、
 Read `~/.claude/skills/xddp-common/procedures/ripple-count-check.md`, apply "## Ripple Count Check" with:
@@ -218,11 +243,11 @@ Read `~/.claude/skills/xddp-common/procedures/ripple-count-check.md`, apply "## 
 
 **Step A-Prelim: 下調べ（初回のみ）**
 
-初回の調査の行が無いか `not-started` で、`{CR_PATH}/04_specout/{repo}/work/no-ripple.json` も**存在しない** `{repo}` のみを対象とする
+初回の調査の行が無いか `not-started` で、`{CR_PATH}/04_specout/{repo}/work/no-ripple.json`・`work/ripple-unavailable.json` のどちらも**存在しない** `{repo}` のみを対象とする
 （以下「setup 対象 repo」。Step A-Prelim・discovery-setup・Step A-Seed で同じ集合を使う）。
 初回の調査が `in-progress`・`complete` の repo は Step A-Prelim・discovery-setup・Step A-Seed のいずれも行わない
 （`specout_bfs.py init` は state 既存時に異常終了する）。
-`work/no-ripple.json` がある repo は Step A-Prelim・discovery-setup・Step A-Seed・波ループのいずれも行わず、Step A-Document へ進む。
+`work/no-ripple.json`・`work/ripple-unavailable.json` がある repo は Step A-Prelim・discovery-setup・Step A-Seed・波ループのいずれも行わず、Step A-Document へ進む。
 setup 対象 repo が無ければ、Step A-Prelim・discovery-setup・Step A-Seed を飛ばして「### 波ループ」へ進む。
 
 Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
@@ -305,7 +330,8 @@ HYPOTHESES_TEMPLATE: ~/.claude/skills/xddp-04-specout/templates/04_specout-hypot
        CR: {CR}, CR_PATH: {CR_PATH}, repo: {repo}, REPOS_MAP: {REPOS_MAP}, DOCS: {DOCS}, EXCLUDE_PATTERNS: {EXCLUDE_PATTERNS},
        INCLUDE_EXTENSIONS: {INCLUDE_EXTENSIONS}, SLICE_PY: {SLICE_PY}, EFFECTIVE_SLICE_ENGINE: {EFFECTIVE_SLICE_ENGINE},
        SPECOUT_SLICE_H_AS: {SPECOUT_SLICE_H_AS}, DESIGN_COCHANGE_MIN_FIELDS: {DESIGN_COCHANGE_MIN_FIELDS},
-       DESIGN_COCHANGE_MAX_DEPTH: {DESIGN_COCHANGE_MAX_DEPTH}
+       DESIGN_COCHANGE_MAX_DEPTH: {DESIGN_COCHANGE_MAX_DEPTH}, FALLBACK_FROM: {FALLBACK_FROM}, FALLBACK_TO: {FALLBACK_TO},
+       FIELDTRACE_UNAVAILABLE: {RIPPLE_UNAVAILABLE}
      → let `HYP_STATUS`, `CHECK_EXIT`, `CHECK_CMD`, `HYP_CHECK_NOTES`, `COCHANGE_DIGEST`, `ERROR_TEXT`。
      `HYP_CHECK_NOTES` を `HYP_NOTES[repo]` に足す。
    - `no_file`: `HYP_NOTES[repo]` に「影響仮説のファイルが無い。下調べからやり直すには `{OUT}/work/prelim-index.md` を消して `/xddp-04-specout {CR}` を再実行する」を足す。
@@ -381,12 +407,40 @@ INCLUDE_EXTENSIONS: {INCLUDE_EXTENSIONS}
 Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
   CR_PATH: {CR_PATH}, STEP_NUM: 4a, STATE: 🔄 進行中, DETAIL_STEP: `Step A-Seed: シード確認中`
 
+**判定エンジンを確認できない実行（`RIPPLE_UNAVAILABLE` = true）:** 人が影響仮説と候補表を見る関門は残し（影響仮説の直し・「波紋調査なし」の
+指示はそのまま受け付ける）、以下の手順を次のとおり変える。
+- 手順1: `callslot-candidates` を実行しない（`CALLSLOT[{repo}]` は候補0件として扱う）。`seed-preview` は `--slice-engine rule` で実行する。
+- 手順2: `GATE` = `SPECOUT_SEED_GATE`（`adopted_count` = 0・`all_adopted_noisy_or_over_budget` の条件は当てはめない）。
+- 提示: 先頭に `RIPPLE_UNAVAILABLE_MSG` を再掲する。波紋調査を行う前提の文は、消さずに次のとおり言い換えて出す:
+
+  | 提示・問いの文 | この実行で出す文 |
+  |---|---|
+  | 候補表の見出しの「波紋調査: 行う（既定）」（`NO_RIPPLE_REPOS` に入っていない repo） | 「波紋調査: この実行では行えない（判定エンジンを確認できず）」 |
+  | 警告の「予算超過＝1波の予算を超えるため、第0波で丸ごと打ち切られる」 | 「予算超過＝1波の予算を超えるため、波紋調査を行うときに第0波で丸ごと打ち切られる」 |
+  | `over_budget` の「`予算超過` の候補は、波紋調査で丸ごと打ち切られます」 | 「`予算超過` の候補は、波紋調査を行うときに丸ごと打ち切られます」 |
+  | `adopted_count` = 0 の「⚠️ 採用された候補がありません。候補を追加してください」 | 「ℹ️ 採用された候補がありません。この実行ではこのまま確定できます（環境を直して波紋調査を行うときは候補が要ります）」 |
+  | `all_adopted_noisy` = true の「⚠️ 採用した候補の全件がヒット過多です。…候補を見直してください」 | 「ℹ️ 採用した候補の全件がヒット過多です。環境を直して波紋調査を行うときは、候補を見直してください」 |
+  | `all_adopted_noisy_or_over_budget` = true の「⚠️ 採用した候補の全件がヒット過多か予算超過です。…」 | 「ℹ️ 採用した候補の全件がヒット過多か予算超過です。環境を直して波紋調査を行うときは、候補を見直すか、シンボルを分けてください」 |
+  | 前の調査 `callslot` の「この実行で続けて、完了したら採用します」 | 「判定エンジンを確認できないため、この実行では続けません（環境を直して再実行すると続けます）」 |
+  | 問いの「波紋調査（シードからの機械的な調査）は既定で行います。行わない repo は「`{repo}`: 波紋調査なし」と指示してください（…）」 | 「この実行では波紋調査（シードからの機械的な調査）を行えません（判定エンジンを確認できないため）。候補表の編集は、環境を直して再実行したときの波紋調査に使います。環境を直した後も波紋調査を行わない repo は「`{repo}`: 波紋調査なし」と指示してください（下調べ資料で工程4a を完了します。影響範囲は下調べで読んだ範囲に限られます）」 |
+  | 選択肢の「**確定** → 「行う」の repo は採用した候補で波紋調査を開始し、…」 | 「**確定** → 下調べ資料で SPO を仕上げます（波紋調査はこの実行では行えません）」 |
+  | 選択肢の「**中断する** → 波紋調査を始めずに中断します（…）」 | 「**中断する** → SPO を仕上げずに中断します（`/xddp-04-specout {CR}` で、この確認から再開します）」 |
+
+  同じ呼び出し口の関数の 🔗 の節・選ぶ問い・`SPECOUT_SEED_GATE` = false のときの ℹ️ は、`CALLSLOT[{repo}].candidate_count` が0なので出ない。
+- 「確定」: 「採用が0件の repo は確定させない」を当てはめない（0件でも確定できる）。`callslot-choose`（`--revalidate`）を実行しない。
+- `SPECOUT_SEED_GATE` = false: `callslot-choose`（`--revalidate --no-start`）を実行しない（`callslot-seeds.json` は前の記録のまま残す）。
+- 手順3 を行わず、代わりに印を書く。書く時点は、`GATE` = true なら「確定」の後（`NO_RIPPLE_REPOS` の `no-ripple.json` を書いた後）、`GATE` = false なら提示の後。
+  `NO_RIPPLE_REPOS` に入っていない全 setup 対象 repo について、Write ツールで `{CR_PATH}/04_specout/{repo}/work/ripple-unavailable.json` に
+  `{"cr": "{CR}", "repo": "{repo}", "date": "{TODAY}", "error": "{SETUP_ERROR の1行目}"}` を書く（`run-add`・`probe`・`init` を行わない）。
+  `NO_RIPPLE_REPOS` の repo は `no-ripple.json` を書き、`work/ripple-unavailable.json` があれば消す（人の判断を優先する）。
+  印を書いたら「### 波ループ」へ進む（印のある repo は波ループに入らない）。
+
 For each setup 対象 repo（discovery-setup を起動しなかった repo を含む）:
 0. `{CR_PATH}/04_specout/{repo}/work/seed-candidates.md` が無い場合、または `APPEND_ONLY` = `false` で起動した repo に
    `{CR_PATH}/04_specout/{repo}/work/seed-input.json` が無い場合（discovery-setup の失敗）: stderr・エージェントの返答を提示し、
    当該 repo を setup 対象から外す（以降の手順・波ループの対象にしない）。`SEED_FAILED_REPOS` に加え、
    波ループ終了後に失敗した repo として提示する。
-1. Run via Bash（同じ呼び出し口の関数。`{WORK}` = `{CR_PATH}/04_specout/{repo}/work`）:
+1. Run via Bash（同じ呼び出し口の関数。`{WORK}` = `{CR_PATH}/04_specout/{repo}/work`。`RIPPLE_UNAVAILABLE` = true なら実行しない）:
    ```
    "{SLICE_PY}" ~/.claude/skills/xddp-04-specout/scripts/specout_slice.py callslot-candidates --engine {EFFECTIVE_SLICE_ENGINE} \
      --seed-candidates {WORK}/seed-candidates.md --repo-path {REPOS_MAP[repo]} \
@@ -405,7 +459,7 @@ For each setup 対象 repo（discovery-setup を起動しなかった repo を�
      --exclude "{EXCLUDE_PATTERNS}" --include-ext "{INCLUDE_EXTENSIONS}" \
      --backend {SPECOUT_BACKEND_OVERRIDES.get(repo, SPECOUT_BACKEND)} \
      --hit-filter {EFFECTIVE_HIT_FILTER} --max-files-per-module {SPECOUT_MAX_FILES_PER_MODULE} \
-     --wave-hit-budget {SPECOUT_WAVE_HIT_BUDGET} --slice-engine {EFFECTIVE_SLICE_ENGINE} \
+     --wave-hit-budget {SPECOUT_WAVE_HIT_BUDGET} --slice-engine {`RIPPLE_UNAVAILABLE` = true なら rule、それ以外は EFFECTIVE_SLICE_ENGINE} \
      --slice-h-as {SPECOUT_SLICE_H_AS} \
      --ledger {CR_PATH}/04_specout/{repo}/work/documented-files.md
    ```
@@ -424,11 +478,14 @@ For each setup 対象 repo（discovery-setup を起動しなかった repo を�
      `prelim-index.md` だけを削除するよう案内しないこと（候補表が残っていると下調べが再起動されない）。
    - どちらのパスも示されない: stderr を提示して停止する。
    その他の実行時エラーは stderr を表示して停止する。
-2. `GATE` = `SPECOUT_SEED_GATE` が `true`、またはいずれかの repo（`NO_RIPPLE_REPOS` に入っていない repo。初回の提示では空）で
+2. `GATE`（`RIPPLE_UNAVAILABLE` = true なら `SPECOUT_SEED_GATE` の値だけで決める）= `SPECOUT_SEED_GATE` が `true`、またはいずれかの repo（`NO_RIPPLE_REPOS` に入っていない repo。初回の提示では空）で
    `adopted_count` = 0 または `all_adopted_noisy_or_over_budget` = true。
    `NO_RIPPLE_REPOS`（波紋調査を行わないと人が指示した repo）は空で始める。
 
-全 setup 対象 repo 分をまとめて提示する（repo ごとに。候補表を Read して転記する）。repo ごとに、候補表の前に影響仮説を示す
+全 setup 対象 repo 分をまとめて提示する（repo ごとに。候補表を Read して転記する）。`RIPPLE_UNAVAILABLE` = true なら、先頭に `RIPPLE_UNAVAILABLE_MSG` を再掲し、
+上の「判定エンジンを確認できない実行」の言い換えで出す。`RIPPLE_UNAVAILABLE` = false で `FALLBACK_NOTE` が空でなければ、先頭に `FALLBACK_NOTE` と
+`FALLBACK_LOCK_NOTE`（空でなければ）を再掲する（手順3 の `init` で判定エンジンが調査に固定される前に気付けるようにする。直す場合は「中断する」を選び、
+パスを直して再実行する）。repo ごとに、候補表の前に影響仮説を示す
 （本文は `{CR_PATH}/04_specout/{repo}/work/hypotheses/digest.md`〔Step A-Prelim 手順5 の「仮説の確認の手順」の check の `--digest-out`〕をそのまま転記し、件数・行を自分で数えたり選んだりしない）:
 > 🧭 **{repo} の影響仮説**（`{CR_PATH}/04_specout/{repo}/SPO-{CR}-hypotheses.md`）
 > {`digest.md` があればその内容の転記}
@@ -504,7 +561,7 @@ For each setup 対象 repo（discovery-setup を起動しなかった repo を�
   どちらの後も、その repo で Step A-Prelim 手順5 の「仮説の確認の手順」を行う。手順1 へ戻る（再提示）。
 - 「編集した」と答えた場合: setup 対象 repo（`PRELIM_FAILED_REPOS` を除く）のうち、Step A-Prelim 手順5 の
   「仮説の確認の対象の条件」に当てはまる repo を先にすべて決め、それぞれで「仮説の確認の手順」を行う。手順1 へ戻る。
-- 「確定」の場合: 手順1 を全 setup 対象 repo について再実行し、最新の候補表で判定する。
+- 「確定」の場合（`RIPPLE_UNAVAILABLE` = true なら、採用0件の判定と `callslot-choose` を上の「判定エンジンを確認できない実行」のとおり変える）: 手順1 を全 setup 対象 repo について再実行し、最新の候補表で判定する。
   採用が0件の repo（`NO_RIPPLE_REPOS` に入っていない repo に限る）が残っている場合は確定させず、その repo の候補の追加か
   「波紋調査なし」を求めて再度尋ねる（`init` は起点なしでは開始できない）。0件の repo が無ければ:
   - `NO_RIPPLE_REPOS` に入っていない各 repo について、同じ呼び出し口の関数の選択を今の候補で検証し直す。
@@ -529,10 +586,10 @@ For each setup 対象 repo（discovery-setup を起動しなかった repo を�
   下調べ資料のパス（各 repo の `SPO-{CR}.md`・`modules/`）を示し、次を案内して終了する（工程4b へ進まない）:
   > `/xddp-04-specout {CR}` を再実行すると、下調べ資料と候補表をそのまま使ってシード確認から再開します
   > （エントリポイントを引数で指定した場合は候補表に追記されます）。
-- `GATE` = false の場合: 提示のみで手順3 へ進み、全 setup 対象 repo で波紋調査を行う（`NO_RIPPLE_REPOS` は空のまま。
+- `GATE` = false の場合（`RIPPLE_UNAVAILABLE` = true なら、提示の後に手順3 の代わりに印を書く）: 提示のみで手順3 へ進み、全 setup 対象 repo で波紋調査を行う（`NO_RIPPLE_REPOS` は空のまま。
   「中断する」は選べない）。手順3 の前に、下記「`SPECOUT_SEED_GATE` = false の場合」のコマンドを全 setup 対象 repo について実行する。
 
-`SPECOUT_SEED_GATE` = false の場合（`GATE` = false の経路と、採用0件等で `GATE` = true になった場合の両方）は、同じ呼び出し口の関数の
+`SPECOUT_SEED_GATE` = false の場合（`GATE` = false の経路と、採用0件等で `GATE` = true になった場合の両方。`RIPPLE_UNAVAILABLE` = true の実行では行わない）は、同じ呼び出し口の関数の
 選択肢を尋ねず、手順3 の前に `NO_RIPPLE_REPOS` に入っていない repo ごとに Run via Bash:
 `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-04-specout/scripts/specout_slice.py callslot-choose --revalidate --no-start --candidates-json {WORK}/callslot-candidates.json --today {TODAY} --out {WORK}/callslot-seeds.json`
 （記録が無ければ「行わない」で作る。前の記録は選択を残したまま `pending` だけを外す。新しく調査を作らない。exit 1 は stderr を表示して
@@ -541,7 +598,7 @@ For each setup 対象 repo（discovery-setup を起動しなかった repo を�
 > 新しく調べる場合は工程4a の後に `/xddp-investigate {CR} ripple --adopt --repo {repo} {シンボル…}` を実行してください
 > （候補の全量: `{list_file}`）。
 
-3. `NO_RIPPLE_REPOS` に入っていない全 setup 対象 repo について（`NO_RIPPLE_REPOS` の repo には手順3 を行わない）:
+3. `NO_RIPPLE_REPOS` に入っていない全 setup 対象 repo について（`NO_RIPPLE_REPOS` の repo には手順3 を行わない。`RIPPLE_UNAVAILABLE` = true なら手順3 を行わず、上の「判定エンジンを確認できない実行」のとおり印を書く）:
    - 初回の調査の行が無い場合: `{R0}/`（`{CR_PATH}/04_specout/{repo}/ripple/initial/`）・`{CR_PATH}/04_specout/{repo}/SPO-{CR}-funcmap.md` の
      いずれかが残っていれば削除し、その旨を1行で通知する（記録の無い調査のディレクトリと funcmap は前回の残骸であり、状態と整合しない。
      funcmap は SPO の仕上げで作り直される）。続けて Run via Bash:
@@ -595,6 +652,8 @@ discovery-setup・document フェーズは `init` を実行しないため、こ
 ### クロスリポジトリ伝播の調査の再開（`IS_MULTI` = true で `{CR_PATH}/04_specout/cross/work/cross-propagation-log.json` がある場合のみ）
 
 前回の実行で作ったクロスリポジトリ伝播の調査（伝播の記録で `status` = `running` の組）を、ここで完了・採用させる。
+`RIPPLE_UNAVAILABLE` = true なら本節を行わず、`running` の組があれば「⚠️ 判定エンジンを確認できないため、クロスリポジトリ伝播の調査の再開を見送りました
+（伝播の記録は `running` のまま残り、環境を直して再実行すると再開します）」と伝える。
 1. 「## Step A-cross-propagate」の「**照合**」を行う。
 2. 伝播の記録の `running` の組の `run`（調査の名前）を、消費 repo（組の `repo`）ごとに重複を除いて集める（`run-list` の `state` が
    `in-progress`・`not-started`・`complete` の調査。採用の有無によらない。採用済みで記録だけが `running` のまま止まった組も含める）。
@@ -613,7 +672,8 @@ discovery-setup・document フェーズは `init` を実行しないため、こ
 ### 波ループ
 
 Let `ACTIVE_RUNS` = `AFFECTED_REPOS` のうち、上表の判定または Step A-Seed の `init` により初回の調査が `in-progress` になった repo
-（`ENGINE_BLOCKED_REPOS`、`work/no-ripple.json` がある repo、`PRELIM_FAILED_REPOS`・`SEED_FAILED_REPOS` は含めない）→
+（`ENGINE_BLOCKED_REPOS`・`ENGINE_UNAVAILABLE_REPOS`、`work/no-ripple.json`・`work/ripple-unavailable.json` がある repo、`PRELIM_FAILED_REPOS`・`SEED_FAILED_REPOS` は含めない。
+`RIPPLE_UNAVAILABLE` = true の実行では空になる）→
 {run: `initial`, RUN_DIR: {R0}, RERUN_COMMAND: `/xddp-04-specout {CR}`}。
 `ACTIVE_RUNS` が空でなければ、Read `~/.claude/skills/xddp-common/procedures/ripple-wave-loop.md`, apply "## Ripple Wave Loop" with:
   CR: {CR}, CR_PATH: {CR_PATH}, ACTIVE_RUNS: {ACTIVE_RUNS}, REPOS_MAP: {REPOS_MAP}, SLICE_PY: {SLICE_PY}, PROBE_ENGINE: {PROBE_ENGINE},
@@ -643,36 +703,48 @@ PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-04-
 （stdout の `skipped`）。
 
 **波ループ終了後:**
-初回の調査が `complete` の repo について、per-repo progress table を更新: `| {repo} | ✅ 完了 | ⏳ 未着手 | - |`
-`work/no-ripple.json` がある repo について、per-repo progress table を更新: `| {repo} | ⏭️ 初回なし（人の判断） | ⏳ 未着手 | - |`
+`ENGINE_FAILED_REPOS` = `SEED_SUMMARY_FAILED`・`WAVE_FAILED` のうち `engine` が true の repo（判定エンジンが使えないための失敗）。
+`ENGINE_INCOMPLETE_REPOS` = `ENGINE_BLOCKED_REPOS`・`ENGINE_UNAVAILABLE_REPOS`・`ENGINE_FAILED_REPOS` の和（初回の調査が途中のまま、
+止めずに下調べ資料と他に採用した調査で SPO を仕上げる repo）。
+per-repo progress table を更新する:
+- 初回の調査が `complete` の repo: `| {repo} | ✅ 完了 | ⏳ 未着手 | - |`
+- `work/no-ripple.json` がある repo: `| {repo} | ⏭️ 初回なし（人の判断） | ⏳ 未着手 | - |`
+- `work/ripple-unavailable.json` がある repo: `| {repo} | ⚠️ 初回なし（判定エンジンを確認できず） | ⏳ 未着手 | - |`
+- `ENGINE_INCOMPLETE_REPOS` の repo: `| {repo} | ⚠️ 波紋調査が途中（判定エンジンが使えない） | ⏳ 未着手 | - |`
 
-`SEED_SUMMARY_FAILED`・`WAVE_FAILED` は "## Ripple Wave Loop" の「### 波ループ終了後」が案内を提示済みである。どちらかが空でなければ、
-"## Progress Update" を CR_PATH: {CR_PATH}, STEP_NUM: 4a, STATE: 🔄 進行中,
-DETAIL_STEP: `Step A: 波紋調査の途中で停止（{repo をカンマ区切り}）` で適用し、Step A-Document 以降へ進まずに停止する
-（`complete` になった他の repo の探索状態は保持され、再実行でそれらの波ループは再実行されない）。
-`PRELIM_FAILED_REPOS`（Step A-Prelim 手順4 で外した repo。下調べが完了しなかった repo）があれば、その一覧と
-下調べのエージェントの返答を提示し、`/xddp-04-specout {CR}` を再実行するよう案内する（再実行で下調べからやり直す）。
-この場合は Step A-Document 以降へ進まずに停止する。
-`SEED_FAILED_REPOS`（Step A-Seed 手順0 で外した repo。候補表が作られなかった repo）があれば、その一覧と
-discovery-setup の返答を提示し、`/xddp-04-specout {CR}` を再実行するよう案内する（初回の調査が無いため、再実行で
-Step A-Prelim から始まる。下調べ資料は再利用される）。この場合は Step A-Document 以降へ進まずに停止する。
-`ENGINE_BLOCKED_REPOS` が空でなければ、その一覧と "## Ripple Engine Check" の「### 提示文」の選択肢1・3の案内を再掲し（選択肢3 の
-`{REDO_TEXT}` は、repo ごとに初回の調査 `initial` で Read `~/.claude/skills/xddp-common/procedures/ripple-redo.md`, apply "## Ripple Redo"
-〔`REASON: same-seeds`, `ENGINE_OFF: true`〕を適用して得る）、上記の
-per-repo progress table の更新を行ったうえで "## Progress Update" を CR_PATH: {CR_PATH}, STEP_NUM: 4a, STATE: 🔄 進行中,
-DETAIL_STEP: `Step A: 判定エンジンが使えないため停止（{ENGINE_BLOCKED_REPOS をカンマ区切り}）` で適用し、Step A-Document 以降へ
-進まずに停止する（外した repo は、選択肢1で再実行すると波ループの途中から続く）。
-`ZERO_SEED` が空でなければ、上記の per-repo progress table の更新を行ったうえで、
-"## Progress Update" を CR_PATH: {CR_PATH}, STEP_NUM: 4a, STATE: 🔄 進行中,
-DETAIL_STEP: `Step A: 投入シンボル0件のため停止（{ZERO_SEED の repo をカンマ区切り}）` で適用し、
-"## Ripple Wave Loop" が提示した案内を再掲して、Step A-Document 以降へ進まずに停止する（シードのない repo の SPO は作れないため）。
+`ENGINE_INCOMPLETE_REPOS` の案内（止めない。原因で分ける）:
+- `ENGINE_BLOCKED_REPOS`・`ENGINE_FAILED_REPOS`（判定エンジンが使えない。"## Ripple Wave Loop" が提示した案内を含む）: 「{repo…} の初回の波紋調査は
+  途中のまま、下調べ資料で SPO を仕上げます」と、"## Ripple Engine Check" の「### 提示文」の選択肢1・3の案内を再掲する（選択肢3 の
+  `{REDO_TEXT}` は、repo ごとに初回の調査 `initial` で Read `~/.claude/skills/xddp-common/procedures/ripple-redo.md`, apply "## Ripple Redo"
+  〔`REASON: same-seeds`, `ENGINE_OFF: true`〕を適用して得る）。
+- `ENGINE_UNAVAILABLE_REPOS`（判定エンジンの確認そのものが失敗）: 「⚠️ 判定エンジンの確認が失敗したため（{SETUP_ERROR}）、{repo…} の初回の波紋調査（途中）を
+  続けられませんでした。下調べ資料で SPO を仕上げます。環境を直して `/xddp-04-specout {CR}` を再実行すると、波ループの途中から続けます」。
+- どちらも、Step 0.55 の「履歴の残し方」で「初回の波紋調査が途中のまま SPO を仕上げた（{repo…}。判定エンジンが使えない: {原因の1行目}）。
+  環境を直して /xddp-04-specout {CR} を再実行すると波ループの途中から続く（工程4b の CRS の更新までやり直す）」を残す。
+
+次の停止の条件を、上から順に確かめる（どれかに当たれば、Step A-Document 以降へ進まずに停止する。`ENGINE_INCOMPLETE_REPOS` だけなら停止しない）:
+- `SEED_SUMMARY_FAILED`・`WAVE_FAILED` のうち `engine` が false のもの（"## Ripple Wave Loop" の「### 波ループ終了後」が案内を提示済み）があれば、
+  "## Progress Update" を CR_PATH: {CR_PATH}, STEP_NUM: 4a, STATE: 🔄 進行中,
+  DETAIL_STEP: `Step A: 波紋調査の途中で停止（{repo をカンマ区切り}）` で適用し、停止する
+  （`complete` になった他の repo の探索状態は保持され、再実行でそれらの波ループは再実行されない）。
+- `PRELIM_FAILED_REPOS`（Step A-Prelim 手順4 で外した repo。下調べが完了しなかった repo）があれば、その一覧と
+  下調べのエージェントの返答を提示し、`/xddp-04-specout {CR}` を再実行するよう案内して停止する（再実行で下調べからやり直す）。
+- `SEED_FAILED_REPOS`（Step A-Seed 手順0 で外した repo。候補表が作られなかった repo）があれば、その一覧と
+  discovery-setup の返答を提示し、`/xddp-04-specout {CR}` を再実行するよう案内して停止する（初回の調査が無いため、再実行で
+  Step A-Prelim から始まる。下調べ資料は再利用される）。
+- `ZERO_SEED` が空でなければ、"## Progress Update" を CR_PATH: {CR_PATH}, STEP_NUM: 4a, STATE: 🔄 進行中,
+  DETAIL_STEP: `Step A: 投入シンボル0件のため停止（{ZERO_SEED の repo をカンマ区切り}）` で適用し、
+  "## Ripple Wave Loop" が提示した案内を再掲して停止する（シードのない repo の SPO は作れないため）。
 
 ### 同じ呼び出し口の関数の調査
 
 上の停止のどれにも当たらなかった場合だけ行う（停止した場合は行わない）。以下 `{O}` = `{CR_PATH}/04_specout/{repo}`。
+`RIPPLE_UNAVAILABLE` = true なら本節全体を行わない（前の実行で初回の調査が `complete`・採用済みの repo も含む。`callslot-seeds.json` の `pending` は
+変えないので、環境を直して再実行すると続く）。下の「対象」に当たる repo があれば「⚠️ 判定エンジンを確認できないため、{repo…} の同じ呼び出し口の関数の
+調査を見送りました」と伝える。
 
 対象: `{O}/work/callslot-seeds.json` があり、初回の調査（`initial`）が `complete` で採用済み（`run-list` の `adopted` が true）で、
-`{O}/work/no-ripple.json` が無い repo。対象が無ければ本節を終える。
+`{O}/work/no-ripple.json`・`{O}/work/ripple-unavailable.json` が無い repo。対象が無ければ本節を終える。
 
 repo ごとに Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-04-specout/scripts/specout_bfs.py run-list --repo-dir {O}`
 （exit 非0 は stderr を表示して停止する）→ 調査 `callslot` の行。`callslot-seeds.json` の `pending` と合わせて決める:
@@ -725,7 +797,8 @@ Read `~/.claude/skills/xddp-common/procedures/specout-finish.md`, apply "## Spec
 - `FINISH_STATUS` = `stopped`: "## Progress Update" を CR_PATH: {CR_PATH}, STEP_NUM: 4a, STATE: 🔄 進行中,
   DETAIL_STEP: `Step A-Document: SPO の仕上げで停止（{repo}）` で適用し、停止する（再実行は `/xddp-04-specout {CR}`）。
 - `ok`: per-repo progress table を更新: `| {repo} | {Discovery 列} | ✅ 完了 | {TODAY} |`（Discovery 列は、`work/no-ripple.json` がある
-  repo は `⏭️ 初回なし（人の判断）`、それ以外は `✅ 完了`。`ADOPTED_RUNS` が空でなければ `（採用 {件数} 件）` を添える）。
+  repo は `⏭️ 初回なし（人の判断）`、`work/ripple-unavailable.json` がある repo は `⚠️ 初回なし（判定エンジンを確認できず）`、
+  `ENGINE_INCOMPLETE_REPOS` の repo は `⚠️ 波紋調査が途中（判定エンジンが使えない）`、それ以外は `✅ 完了`。`ADOPTED_RUNS` が空でなければ `（採用 {件数} 件）` を添える）。
 
 ## Step A-cross: Cross-repo SPO Synthesis (only when HAS_CROSS = true)
 
@@ -785,6 +858,10 @@ Update progress table: `| cross | — | ✅ 完了 | {TODAY} |`
 
 If `HAS_CROSS` != `true` or `SPECOUT_CROSS_PROPAGATE` != `true`: このセクション全体をスキップし、
 Step A2 へ進む。
+
+`RIPPLE_UNAVAILABLE` = true なら、このセクション全体を行わずに「⚠️ 判定エンジンを確認できないため、クロスリポジトリ伝播を見送りました」と伝え、
+Step A2 へ進む。伝播の記録（`LOG_FILE`）は書かない（次の実行で、環境が直っていれば今までどおり投入される。`work/no-ripple.json` の repo の
+`status` を `no-ripple` にして再試行しない扱いとは分ける）。
 
 Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
   CR_PATH: {CR_PATH}, STEP_NUM: 4a, STATE: 🔄 進行中, DETAIL_STEP: `Step A-cross-propagate: クロスリポジトリ伝播探索中`
@@ -969,7 +1046,7 @@ in this skill's scope; the expanded result is a plain multi-line string, not a t
 ```
 **成果物:**
 {for each repo in AFFECTED_REPOS:}
-- {repo}: `{CR_PATH}/04_specout/{repo}/SPO-{CR}.md`{`work/no-ripple.json` がある repo は「（初回の波紋調査なし・人の判断）」}{採用した調査があれば「（採用した調査 {件数} 件: {名前…}）」}
+- {repo}: `{CR_PATH}/04_specout/{repo}/SPO-{CR}.md`{`work/no-ripple.json` がある repo は「（初回の波紋調査なし・人の判断）」、`work/ripple-unavailable.json` がある repo は「（初回の波紋調査なし・判定エンジンを確認できず）」、`ENGINE_INCOMPLETE_REPOS` の repo は「（初回の波紋調査が途中・判定エンジンが使えない）」}{採用した調査があれば「（採用した調査 {件数} 件: {名前…}）」}
   {`modules/` がある場合のみ}- モジュール: `{CR_PATH}/04_specout/{repo}/modules/`
   {`SPO-{CR}-hypotheses.md` がある場合のみ}- 影響仮説（全量。人が判定を直してよい。直した場合は、この確認の後に SPO の仕上げをやり直して §5.8・§7・§9 に反映するかを尋ねます）: `{CR_PATH}/04_specout/{repo}/SPO-{CR}-hypotheses.md`
   {採用した調査がある repo のみ}- 波紋調査の結果（採用した調査の合算の全量）: `{CR_PATH}/04_specout/{repo}/ripple-summary.md`
@@ -1140,7 +1217,10 @@ Report: repos investigated, waves executed per repo, affected file count per rep
 `work/documented-files.md`・`work/prelim-gap-reviewed.md`・`work/hypotheses/digest.md`・`{CR_PATH}/metrics.jsonl` の `specout_doc_summary` の最新の行から転記する。
 自分で数え直さない）:
 - 影響仮説（cross 以外）: `{CR_PATH}/04_specout/{repo}/work/hypotheses/digest.md` の1行目（件数の行）と「残った不足:」の行をそのまま転記する（無ければ「影響仮説のファイルが無い」）。
-- 波紋調査: 調査ごとに名前・由来・状態・採用の有無（`run-list`）。初回の調査を作らなかった repo は「未実施（人の判断。`work/no-ripple.json`）」。
+- 波紋調査: 調査ごとに名前・由来・状態・採用の有無（`run-list`）。初回の調査を作らなかった repo は「未実施（人の判断。`work/no-ripple.json`）」、
+  `work/ripple-unavailable.json` がある repo は「未実施（判定エンジンを確認できず。`work/ripple-unavailable.json`）」と、下の「**直した後の戻り方**」。
+  `ENGINE_INCOMPLETE_REPOS` の repo は「途中（判定エンジンが使えない。環境を直して `/xddp-04-specout {CR}` を再実行すると波ループの途中から続く。
+  工程4b の CRS の更新までやり直す）」。
   以下の判定エンジン〜再訪の項目は採用した調査ごとに出す（採用した調査が無い repo は出さない）。
 - 同じ呼び出し口の関数（`work/callslot-seeds.json` がある repo だけ。1行）: 選択（`choice` が `none`＝行わない／`recommended`＝おすすめ／
   `selected`＝選択）・シード数（`symbols` の数）・調査 `callslot` の状態と採用の有無（`run-list`。行が無ければ「なし」）。
@@ -1159,3 +1239,10 @@ Report: repos investigated, waves executed per repo, affected file count per rep
 - 要約の拡大による再訪の件数（`metrics.jsonl` の `revisit_count` の合計）。
 `HAS_CROSS` = true の場合は、`{CR_PATH}/04_specout/cross/work/cross-propagation-log.json` の `status` = `no-ripple` の要素の数
 （初回の波紋調査を作らない repo のため見送ったクロスリポジトリ伝播）を報告する（0 なら省略）。
+
+**直した後の戻り方**（`work/ripple-unavailable.json` がある repo があるときに示す）:
+> 環境を直した後、波紋調査を足すには次のどちらかを行う:
+> - `/xddp-investigate {CR} ripple --adopt --repo {repo} {シンボル…}`: 人の調査として足し、採用すると SPO を仕上げ直す（下調べ資料・人が直した SPO は残る。
+>   CRS には反映されないので、必要なら `/xddp-feedback` 等で反映する）。
+> - `/xddp-04-specout {CR}` の再実行: 工程4b で CRS を更新した後なので、下調べからやり直しになる（SPO・モジュール資料・候補表・影響仮説は作り直され、
+>   人が SPO に加えた直しは消える）。工程4b の CRS の更新までやり直す。

@@ -321,6 +321,7 @@ def fingerprint(args) -> str:
         "adopted_runs": runs,
         "discovery_logs": {r: _sha256_file(repo_dir / "ripple" / r / "discovery-log.md") for r in runs},
         "no_ripple": (repo_dir / "work" / "no-ripple.json").is_file(),
+        "ripple_unavailable": (repo_dir / "work" / "ripple-unavailable.json").is_file(),
         "params_key": args.params_key,
     }
     return hashlib.sha256(json.dumps(material, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()

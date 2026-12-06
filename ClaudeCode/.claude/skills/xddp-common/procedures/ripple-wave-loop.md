@@ -12,8 +12,10 @@
 repo ごとに1つ）, `REPOS_MAP`, `SLICE_PY`, `PROBE_ENGINE`, `EXCLUDE_PATTERNS`, `INCLUDE_EXTENSIONS`,
 `SPECOUT_CLASSIFY_CHUNK_SIZE`, `SPECOUT_CLASSIFY_PARALLEL`, `SEED_GATE_DONE`（第0波のシードを人がシード確認で見た調査なら true）, `TODAY`
 
-**Output:** `COMPLETED`（`complete` になった repo → 調査）, `SEED_SUMMARY_FAILED`（repo → {調査, stderr}）,
-`WAVE_FAILED`（repo → {調査, stderr, 失敗した step}）, `ZERO_SEED`（`search` が exit 4 で外れた repo → 調査）
+**Output:** `COMPLETED`（`complete` になった repo → 調査）, `SEED_SUMMARY_FAILED`（repo → {調査, stderr, engine}）,
+`WAVE_FAILED`（repo → {調査, stderr, 失敗した step, engine}）, `ZERO_SEED`（`search` が exit 4 で外れた repo → 調査）。
+`engine` は判定エンジンが使えないための失敗（シード要約の取り込みの exit 5、step b-0 の `classify` の exit 5）なら true、それ以外の失敗
+（2回目の exit 6 を含む）は false。
 
 以下、`{R}` は当該 repo の `RUN_DIR`、`{STATE}` は `{R}/work/bfs-state.json`、`{WAVES}` は `{R}/work/waves/`、
 `{LOG}` は `{R}/discovery-log.md` を表す。
@@ -28,7 +30,7 @@ repo ごとに1つ）, `REPOS_MAP`, `SLICE_PY`, `PROBE_ENGINE`, `EXCLUDE_PATTERN
 Run via Bash:
   `"{SLICE_PY}" ~/.claude/skills/xddp-04-specout/scripts/specout_slice.py seed-summary --path {STATE} --out {R}/work/seed-summaries.json`
   （`--symbols` は渡さない。対象は state の取り込み待ちのシード）
-  exit 5 の場合は "## Ripple Engine Check" の「### 提示文」（選択肢1〜3）を示し、当該 repo を取り込みの失敗とする。
+  exit 5 の場合は "## Ripple Engine Check" の「### 提示文」（選択肢1〜3）を示し、当該 repo を取り込みの失敗（`engine: true`）とする。
   それ以外の exit 非0 は stderr を表示し、当該 repo を取り込みの失敗とする。
 stdout の `globals` が空でなければ、Run via Bash:
   `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-04-specout/scripts/specout_bfs.py merge-frontier --path {STATE} --symbols '{globals をカンマ区切り}' --as-seed-globals --summaries-file {stdout の summaries_file}`
@@ -130,7 +132,7 @@ For each `{repo}` in `ACTIVE`, run via Bash:
   `"{SLICE_PY}" ~/.claude/skills/xddp-04-specout/scripts/specout_slice.py classify --path {STATE} --hits {slice_chunk（step a）} --out {WAVES}wave-{N}-chunk-S-class.json`
 （判定エンジンは state の `slice_engine` で決まる。ヒット0件のスライス用チャンクでも実行し、空の classification を書く）
 - exit 5（判定エンジンが使えない）: "## Ripple Engine Check" の「### 提示文」（選択肢1〜3）を示し、当該 `{repo}` を `ACTIVE` から外して
-  `WAVE_FAILED` に入れる。
+  `WAVE_FAILED` に入れる（`engine: true`）。
 - その他の exit 非0: stderr を表示し、当該 `{repo}` を `ACTIVE` から外して `WAVE_FAILED` に入れる（step c の失敗と同じ扱い）。
 - 成功: **`CLASS_CHUNKS[{repo}]`** の先頭に `{WAVES}wave-{N}-chunk-S-class.json` を置く。
 

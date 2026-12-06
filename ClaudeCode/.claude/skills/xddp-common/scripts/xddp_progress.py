@@ -10,11 +10,17 @@ Usage:
   python3 xddp_progress.py update --cr-path CR_PATH --step STEP --state STATE [--detail DETAIL] [--artifact-link LINK]
   python3 xddp_progress.py note-add --cr-path CR_PATH --step STEP --text TEXT
   python3 xddp_progress.py note-remove --cr-path CR_PATH --step STEP
-  python3 xddp_progress.py history-add --cr-path CR_PATH --step STEP --text TEXT
+  python3 xddp_progress.py history-add --cr-path CR_PATH --step STEP (--text TEXT | --text-stdin)
   python3 xddp_progress.py show --cr-path CR_PATH --step STEP
   python3 xddp_progress.py close-state --cr-path CR_PATH --state STATE [--detail DETAIL]
   python3 xddp_progress.py set-profile --cr-path CR_PATH --profile {full|quick}
   python3 xddp_progress.py check-in-progress --cr-path CR_PATH
+
+history-add:
+  「## 備考・メモ」に平文の履歴を1行足す（工程を ✅ 完了にしても消えない）。文は --text の値、または --text-stdin のときの
+  標準入力（UTF-8）の全文（どちらか一方を必ず指定する）。どちらの経路でも、前後の空白・改行を除き、文中の改行（CR・LF）を
+  空白に置き換えて1行にする。自由文（引用符・`$`・バッククォートを含みうる文）は --text-stdin と引用符付きのヒアドキュメントで渡す。
+  Exit codes: 0=書き込んだ／1=progress.md が無い／2=使用法の誤り（--text と --text-stdin の両方・どちらも無い・文が空）
 
 `close-state` は「## 工程進捗」テーブル（工程1〜11専用）とは別枠の `xddp-close` 自身の実行状態
 （`## xddp-close 進捗` セクション）を管理する（xddp-close はテーブルに行を持たないため）。
@@ -243,13 +249,29 @@ def cmd_note_remove(args) -> None:
     print(json.dumps({"ok": True, "removed_count": removed}, ensure_ascii=False))
 
 
+def _history_text(args) -> str:
+    if (args.text is None) == (not args.text_stdin):
+        print("error: --text と --text-stdin のどちらか一方を指定してください", file=sys.stderr)
+        sys.exit(2)
+    if args.text_stdin:
+        raw = sys.stdin.buffer.read().decode("utf-8")
+    else:
+        raw = args.text
+    text = re.sub(r"[ \t]*(?:\r\n|\r|\n)[ \t]*", " ", raw.strip())
+    if not text:
+        print("error: 履歴の文が空です", file=sys.stderr)
+        sys.exit(2)
+    return text
+
+
 def cmd_history_add(args) -> None:
+    text = _history_text(args)
     path = _progress_path(args.cr_path)
     lines = _read(path)
     start, end = _ensure_notes_section(lines)
-    lines.insert(end, args.text)
+    lines.insert(end, text)
     _write(path, lines)
-    print(json.dumps({"ok": True, "added": args.text}, ensure_ascii=False))
+    print(json.dumps({"ok": True, "added": text}, ensure_ascii=False))
 
 
 def cmd_close_state(args) -> None:
@@ -392,7 +414,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_history_add = sub.add_parser("history-add")
     p_history_add.add_argument("--cr-path", required=True)
     p_history_add.add_argument("--step", required=True)
-    p_history_add.add_argument("--text", required=True)
+    p_history_add.add_argument("--text", default=None)
+    p_history_add.add_argument("--text-stdin", action="store_true",
+                               help="履歴の文を標準入力（UTF-8）から読む（--text と排他）")
     p_history_add.set_defaults(func=cmd_history_add)
 
     p_close_state = sub.add_parser("close-state")
