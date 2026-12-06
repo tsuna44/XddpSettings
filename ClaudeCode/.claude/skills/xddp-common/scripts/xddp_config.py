@@ -109,7 +109,7 @@ KEY_DOCS = [
     {"key": "REPOS_KEYS", "default": "[]", "consumer": "同上"},
     {"key": "IS_MULTI", "default": "(computed = len(REPOS_KEYS) >= 2)", "consumer": "cross/ 成果物生成判定"},
     {"key": "DEVELOPMENT_MODE", "default": "change", "consumer": "xddp-04-specout・xddp-06-design Step A3・xddp-09-test（new でスキップ）"},
-    {"key": "CR_PROFILE", "default": "full", "consumer": "xddp-set-profile・回帰の範囲（xddp-06-design Step A3・Regression Status）。CR単位上書きは CR Resolution Step 1.X が別途解決"},
+    {"key": "CR_PROFILE", "default": "full", "consumer": "新しい CR のプロファイル名（xddp-01-init が CR に写す）。CR 単位の値と工程ごとの設定値は xddp_profile.py が解決する（CR Resolution Step 1.X・Resolve Step Profile）"},
     {"key": "MIN_COVERAGE", "default": "80", "consumer": "xddp-10-test-run"},
     {"key": "TEST_COVERAGE_TARGET", "default": "C1", "consumer": "xddp-09-test"},
     {"key": "EXCLUDE_PATTERNS", "default": "tests/,test/,...", "consumer": "波紋調査（xddp-04-specout・xddp-investigate・xddp-05-arch）・回帰の範囲（xddp-06-design Step A3・Regression Status）・一緒に直す候補（xddp-06-design Step A2.5・Regression Status）"},

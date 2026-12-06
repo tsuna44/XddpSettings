@@ -29,6 +29,8 @@ DESIGN_COCHANGE_MIN_FIELDS, DESIGN_COCHANGE_MAX_DEPTH.
 `SPECOUT_SLICE_PYTHON_BIN` は未指定時 空、`SPECOUT_MAX_AFFECTED_FILES` は未指定時 `20`、
 `DESIGN_COCHANGE_MIN_FIELDS` は未指定時 `3`、`DESIGN_COCHANGE_MAX_DEPTH` は未指定時 `4`（SPO の仕上げの影響仮説の再検査で使う）。)
 Let `CR_PATH` = `{WORKSPACE_ROOT}/{XDDP_DIR}/{CR}`.
+Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Resolve Step Profile" with `CR_PATH`, `STEP: 5`
+→ `STEP_CROSS_ONLY`, `SPO_DETAIL`.
 
 Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Resolve Affected Repos" with:
   REPOS_KEYS: {REPOS_KEYS}, IS_MULTI: {IS_MULTI}, CR_PATH: {CR_PATH}, FILTER_BY_SPO: false
@@ -64,12 +66,12 @@ architect agent 呼び出しの `ALTERNATIVES_TASK: {pass ARCH_RULES content as-
 
 ## Step -1: CR_PROFILE Check
 
-If `CR_PROFILE` = `quick`:
+If `STEP_CROSS_ONLY` = `true`:
   1. If `HAS_CROSS` = true（ファイル冒頭の `## Resolve HAS_CROSS` で解決済み。マルチリポジトリかつ
      `{CR_PATH}/04_specout/cross/SPO-{CR}-cross.md` が存在する場合）:
      a. 本ファイルの「## Step A-cross: Generate cross/DSN (API-first principle — only when HAS_CROSS = true)」
         の手順をそのまま実行し、`{CR_PATH}/05_architecture/cross/DSN-{CR}-cross.md` を生成する
-        （per-repo の方式比較は行わない。quick では cross インタフェース契約のみを確定させる）。
+        （per-repo の方式比較は行わない。この経路では cross インタフェース契約のみを確定させる）。
      b. 本ファイルの「## Step B-cross: Cross DSN AI Review (only when HAS_CROSS = true)」の手順を
         そのまま実行する（`## Cross Artifact Review` は元来1パス構成であり、`MAX_ROUNDS_OVERRIDE` の
         対象外）。
@@ -80,14 +82,14 @@ If `CR_PROFILE` = `quick`:
      d. 本ファイルの「## Step D: Regenerate CRS Excel (UR-016)」の手順をそのまま実行する（Step C で
         CRS が更新された場合のみ実行、という既存条件のとおり）。
      e. Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
-          CR_PATH: {CR_PATH}, STEP_NUM: 5, STATE: ⏭️ スキップ（quick: cross DSN のみ生成）,
+          CR_PATH: {CR_PATH}, STEP_NUM: 5, STATE: ⏭️ スキップ（cross DSN のみ生成）,
           DETAIL_STEP: `-`,
           ARTIFACT_LINK: `[cross/DSN-{CR}-cross.md](05_architecture/cross/DSN-{CR}-cross.md)`
         （`## Step E: Update progress.md` は使わない。理由は本節冒頭「採用する対策」参照 —
         `xddp-set-profile/SKILL.md` の判定文字列との整合を保つため）。
      f. 次に実行すべきコマンド → `/xddp-06-design {CR}`
      g. ユーザーに通知:
-        > `CR_PROFILE: quick` のため、工程5（実装方式検討）の per-repo 方式比較はスキップし、
+        > CR プロファイル `{CR_PROFILE}` の設定により、工程5（実装方式検討）の per-repo 方式比較はスキップし、
         > リポジトリ間インタフェース契約（cross DSN）のみ生成しました。cross DSN の内容は
         > CRS へフィードバック済みです
         > （工程6a の cross CHD・工程9 の cross TSP・工程11 の `latest-specs/cross/interfaces/` が
@@ -99,13 +101,13 @@ If `CR_PROFILE` = `quick`:
           CR_PATH: {CR_PATH}, STEP_NUM: 5, STATE: ⏭️ スキップ（対象外）, DETAIL_STEP: `-`
      b. 次に実行すべきコマンド → `/xddp-06-design {CR}`
      c. ユーザーに通知:
-        > `CR_PROFILE: quick` のため、工程5（実装方式検討）はスキップします。
+        > CR プロファイル `{CR_PROFILE}` の設定により、工程5（実装方式検討）はスキップします。
         > **次のコマンド:** `/xddp-06-design {CR}`
      d. Stop.
 
 ## Step 0: Reference Current Specs
 
-（`CR_PROFILE` = `full` の場合のみ到達）
+（`STEP_CROSS_ONLY` = `false` の場合のみ到達）
 
 For each `{repo}` in `AFFECTED_REPOS`:
 Let `SPO_SUMMARY` = `{CR_PATH}/04_specout/{repo}/SPO-{CR}.md`.
@@ -494,7 +496,7 @@ Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
   CR_PATH: {CR_PATH}, STEP_NUM: 5, STATE: 🔄 進行中, DETAIL_STEP: `Step C: CRSフィードバック中`
 
 **採用案の波紋調査の採用と SPO の仕上げ:** cross 以外の repo ごとに次を行う。repo ごとの DSN（`DSN-{CR}-comparison.md` も
-`DSN-{CR}-approach-A.md` も）が無い repo は飛ばす（`CR_PROFILE: quick` の Step -1 の経路では repo ごとの DSN が無いため、すべて飛ばされる）。
+`DSN-{CR}-approach-A.md` も）が無い repo は飛ばす（`STEP_CROSS_ONLY` = `true` の Step -1 の経路では repo ごとの DSN が無いため、すべて飛ばされる）。
 Let `O` = `{CR_PATH}/04_specout/{repo}`、`PY` = `command -v python3 || command -v python` の結果、`BFS` = `~/.claude/skills/xddp-04-specout/scripts/specout_bfs.py`。
 1. 採用方式を読む（`DSN-{CR}-comparison.md` の `**採用方式：** 案{X}`。1案モードは案A）。
 2. Run via Bash: `"$PY" "$BFS" run-list --repo-dir {O}` → `runs`。由来が `architect-agent` の調査のうち `approach` が採用方式で状態が
@@ -505,7 +507,7 @@ Let `O` = `{CR_PATH}/04_specout/{repo}`、`PY` = `command -v python3 || command 
 3. Run via Bash: `"$PY" "$BFS" finish-needed --repo-dir {O}` → `needed` が true の repo（手順2 で採用が変わった repo と、前回の SPO の仕上げが
    途中で止まった repo が当たる）について:
    Read `~/.claude/skills/xddp-common/procedures/specout-doc-levels.md`, apply "## Specout Doc Levels" with:
-     CR_PROFILE: {CR_PROFILE}, SPECOUT_DIAGRAM_LEVEL: {SPECOUT_DIAGRAM_LEVEL}, SPECOUT_SEQUENCE_LEVELS: {SPECOUT_SEQUENCE_LEVELS}
+     SPO_DETAIL: {SPO_DETAIL}, SPECOUT_DIAGRAM_LEVEL: {SPECOUT_DIAGRAM_LEVEL}, SPECOUT_SEQUENCE_LEVELS: {SPECOUT_SEQUENCE_LEVELS}
    → let `EFFECTIVE_DIAGRAM_LEVEL`, `EFFECTIVE_SEQUENCE_LEVELS`, `EFFECTIVE_SPO_DETAIL_LEVEL`.
    Read `~/.claude/skills/xddp-common/procedures/specout-finish.md`, apply "## Specout Finish" with:
      CR: {CR}, CR_PATH: {CR_PATH}, repo: {repo}, REPOS_MAP: {REPOS_MAP}, ENTRY_POINTS: 空, XDDP_DIR: {XDDP_DIR},
@@ -521,7 +523,7 @@ Let `O` = `{CR_PATH}/04_specout/{repo}`、`PY` = `command -v python3 || command 
 4. 続けて下記の CRS へのフィードバックを行う。採用案の影響は DSN（反映モードで書かれた影響範囲）を通じて CRS に入る。
 
 Read all per-repo DSN files: 各 {repo} の comparison.md（2案以上の場合）または approach-A.md（1案の場合）
-（存在する場合のみ。`CR_PROFILE: quick` かつ `HAS_CROSS` = true の経路では Step A が未実行のため
+（存在する場合のみ。`STEP_CROSS_ONLY` = `true` かつ `HAS_CROSS` = true の Step -1 の経路では Step A が未実行のため
 per-repo ファイルは存在せず対象外となる）、および cross/DSN-{CR}-cross.md（if exists）。
 フィードバック抽出は採用方式・設計指針が記載されているファイルから行う。
 For each file, extract items that are not yet reflected in CRS (new constraints, NF requirements,

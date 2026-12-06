@@ -6299,11 +6299,20 @@ class AssembleSummaryTest(_DocBase):
         rows = [ln for ln in sec52.split("\n") if ln.startswith("| ") and "第" in ln]
         self.assertEqual(len(rows), 2)
         self.assertIn("第1波", rows[0])
-        self.assertIn("> quick プロファイルのため代表例のみ記載。詳細は discovery-log.md を参照", sec52)
+        self.assertIn("> 記載量を減らす設定（spo_detail: brief）のため代表例のみ記載。詳細は discovery-log.md を参照", sec52)
         self.assertIn(mod.SCOPE_52_NOTE, sec52)
+        # 以前の文言の注記が残る SPO を仕上げ直すと、新しい注記1つに置き換わる
+        spo_path = self.out / "SPO-CR-2026-970.md"
+        spo_path.write_text(spo_path.read_text(encoding="utf-8").replace(
+            mod.BRIEF_NOTE, "> quick プロファイルのため代表例のみ記載。詳細は discovery-log.md を参照"), encoding="utf-8")
+        with patch.object(mod, "BRIEF_REPRESENTATIVES", 2):
+            self._run(self._assemble_argv(level="brief"))
+        sec52 = self._section("### 5.2", "### 5.3")
+        self.assertNotIn("quick プロファイル", sec52)
+        self.assertEqual(sec52.count(mod.BRIEF_NOTE), 1)
         self._run(self._assemble_argv())  # full に戻すと注記は消える
         sec52 = self._section("### 5.2", "### 5.3")
-        self.assertNotIn("quick プロファイルのため代表例のみ記載", sec52)
+        self.assertNotIn("代表例のみ記載", sec52)
         self.assertEqual(sec52.count(mod.SCOPE_52_NOTE), 1)
 
     def test_summary_rows_are_capped(self):

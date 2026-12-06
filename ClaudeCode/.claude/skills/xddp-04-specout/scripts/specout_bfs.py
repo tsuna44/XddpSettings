@@ -4492,7 +4492,9 @@ WRITER_SCRIPT_KEEP_COMMENT = ("<!-- 書き手: スクリプト（specout_bfs.py 
 TESTABILITY_UNCONFIRMED = "未確認"
 TESTABILITY_NOTE_UNREAD = "下調べ・追加下調べ・依頼調査で読んでいないファイル（波紋調査で到達）"
 TESTABILITY_NOTE_NO_MEMO = "累積観察メモにテスト可能性の行が無い"
-BRIEF_NOTE = "> quick プロファイルのため代表例のみ記載。詳細は discovery-log.md を参照"
+BRIEF_NOTE = "> 記載量を減らす設定（spo_detail: brief）のため代表例のみ記載。詳細は discovery-log.md を参照"
+# 以前の注記の書き出し。既にある SPO を仕上げ直したときに残さないよう、置き換えの対象に含める
+BRIEF_NOTE_PREFIXES = ("> 記載量を減らす設定（spo_detail: brief）のため代表例のみ記載", "> quick プロファイルのため代表例のみ記載")
 BRIEF_REPRESENTATIVES = 5
 # §5.0・§5.2 の表の直後にスクリプトが置く注記（再実行で置き換えるため、テンプレートの注記と重ならない書き出しにする）。
 NO_RIPPLE_NOTE = "> ※ 波紋調査は行っていない（人の判断。`work/no-ripple.json`）。"
@@ -7924,7 +7926,7 @@ def _assemble_summary(spo_text: str, summary, data: dict, args, ctx: dict) -> tu
         rows52, notes52 = [], [none_note]
     _ensure_script_comment(lines, r"^###\s+5\.2\b")
     _put("5.2", _replace_table(lines, r"^###\s+5\.2\b", _table_lines(head, rows52), note=notes52,
-                               drop_note_prefix=("> quick プロファイルのため代表例のみ記載", *SUMMARY_NOTE_PREFIXES)))
+                               drop_note_prefix=(*BRIEF_NOTE_PREFIXES, *SUMMARY_NOTE_PREFIXES)))
 
     # §5.5 テスト可能性（台帳のファイルと、資料のあるモジュールの確定ファイル。プロダクションコードの観察だけを書く）
     hdr5, old5 = _read_table(lines, r"^###\s+5\.5\b")

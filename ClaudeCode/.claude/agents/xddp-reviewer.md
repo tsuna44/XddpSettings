@@ -146,12 +146,12 @@ You will receive:
   `xddp-common`「## Review Loop」の `EXTRA_REVIEWER_PARAMS`（`MIN_COVERAGE` と同じ
   受け渡し口）. If `DOCUMENT_TYPE` is `TSP` and this value is not provided, assume the xddp.config.md
   default of `C1` rather than leaving the coverage type unspecified.
-- `QUICK_PROFILE` (optional, default `false`): the CR is running under `CR_PROFILE: quick`（工程を
+- `LIGHT_REVIEW` (optional, default `false`): the CR profile asks for a light review of this document（工程を
   テーラリングした軽量パス）. Passed by the caller via `xddp-common`「## Review Loop」/「## Invoke
   Reviewer」/「## Cross Artifact Review」の `EXTRA_REVIEWER_PARAMS`（`MIN_COVERAGE` と同じ受け渡し口）.
-  When `true`, apply the relaxed pass criteria marked「quick 時」below for `DOCUMENT_TYPE` SPO / CHD / TSP.
+  When `true`, apply the relaxed pass criteria marked「軽いレビューのとき」/「`LIGHT_REVIEW: true` のとき」in the checklist for `DOCUMENT_TYPE` SPO / CHD / TSP.
   **緩和されるのは「網羅性」を問う基準のみであり、正確性・トレーサビリティ・構造的必須要件
-  （ID 一意性・SP との対応・Before/After の整合等）は quick でも一切緩和しない。** 未指定時は `false`
+  （ID 一意性・SP との対応・Before/After の整合等）は軽いレビューでも一切緩和しない。** 未指定時は `false`
   （現行どおりの基準で採点する）。
 
 ## Output

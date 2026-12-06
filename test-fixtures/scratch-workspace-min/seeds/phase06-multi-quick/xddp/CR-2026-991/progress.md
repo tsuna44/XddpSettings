@@ -17,7 +17,7 @@
 | 3 | 変更要求仕様書作成 | AI | ⏭️ スキップ（工程2に統合） | - | [CRS-CR-2026-991.md](../CR-2026-991/03_change-requirements/CRS-CR-2026-991.md) | - |
 | 4a | スペックアウト | AI | ✅ 完了 | - | [04_specout/](../CR-2026-991/04_specout/) | 2026-08-09 |
 | 4b | 変更要求仕様書更新・TM作成 | AI | ✅ 完了 | - | [CRS-CR-2026-991.md](../CR-2026-991/03_change-requirements/CRS-CR-2026-991.md) | 2026-08-09 |
-| 5 | 実装方式検討 | AI | ⏭️ スキップ（quick: cross DSN のみ生成） | - | [cross/DSN-CR-2026-991-cross.md](../CR-2026-991/05_architecture/cross/DSN-CR-2026-991-cross.md) | - |
+| 5 | 実装方式検討 | AI | ⏭️ スキップ（cross DSN のみ生成） | - | [cross/DSN-CR-2026-991-cross.md](../CR-2026-991/05_architecture/cross/DSN-CR-2026-991-cross.md) | - |
 | 6a | 変更設計書作成 | AI | ⬜ 未着手 | - | - | - |
 | 6b | 変更要求仕様書フィードバック・TM生成 | AI | ⬜ 未着手 | - | - | - |
 | 7 | コーディング | AI | ⬜ 未着手 | - | - | - |

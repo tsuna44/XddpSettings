@@ -55,7 +55,7 @@ List all directories directly under `{WORKSPACE_ROOT}/{XDDP_DIR}/`, excluding hi
 
 > **命名上の注意:** CRフォルダ名は `{XDDP_DIR}/` 直下の実在ディレクトリとして解決されるため、
 > スキルが CR 番号の後に置く引数の語（`xddp-review`・`xddp-revise` の `analysis`/`req`/`specout`/`arch`/
-> `design`/`test`/`spec`、`xddp-feedback` の `code`、`xddp-set-profile` の `full`/`quick`、
+> `design`/`test`/`spec`、`xddp-feedback` の `code`、`xddp-set-profile` のプロファイル名（組み込みの `full`・`quick` と `{WORKSPACE_ROOT}/xddp-profiles/` の定義名）、
 > `xddp-06-design` の `regression`、`xddp-investigate` の `ripple`/`adopt`/`unadopt`/`remove`/`list`/
 > `finish`/`document`/`suggest`）、`xddp-04-specout` の `ENTRY_POINTS`（調査対象の関数・
 > クラス名等の自由記述シンボル）、および予約ディレクトリ名（`latest-specs`・`survey`）と同名のCRを作成しないこと。
@@ -101,14 +101,13 @@ Let `CR_PATH` = `{WORKSPACE_ROOT}/{XDDP_DIR}/{CR}`（この手続き内部限定
 スキルは `## CR Resolution` から戻った後、別途同じ式で `CR_PATH` を構築して使う — 両者は独立した
 構築だが同じ式のため値は一致する）。
 
-1. `CR_PROFILE` の初期値は上記 apply "## Load Config" で既に解決済みの値（`xddp.config.md` の
-   `CR_PROFILE`、未設定なら `full`）とする。
-2. `{CR_PATH}/progress.md` が存在する場合: Read し、`**CRプロファイル：**` 行があればその値で
-   `CR_PROFILE` を上書きする（progress.md が存在しない、または該当行がない場合は上書きせず、
-   手順1の初期値のまま次のステップに進む。`## CR Resolution` は `xddp-01-init` からは呼ばれず
-   `xddp-01-init` の Step 5 で progress.md 生成後に初めて他スキルから呼ばれる想定のため、通常の
-   フローではこの分岐に到達しない。到達するのは CR フォルダが手動作成された等の異常系のみ）。
-3. 上書き後の値が `full` / `quick` 以外の場合は `full` にフォールバックし、警告を出力する。
+1. Run via Bash:
+   `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_profile.py name --workspace-root {WORKSPACE_ROOT} --cr-path {CR_PATH}`
+   → 出力の `CR_PROFILE` で `CR_PROFILE`（`## Load Config` の値）を上書きする。
+   スクリプトは CR の写し `{CR_PATH}/profile.json`、無ければ progress.md の `**CRプロファイル：**` 行、
+   それも無ければ `xddp.config.md` の `CR_PROFILE`（既定 `full`）の順に定義名を解決する。
+2. 出力の `PROFILE_WARNINGS` が空でなければ、各行を ⚠️ で表示して続ける（定義に誤りがある・見つからない
+   場合、スクリプトは `full` を返している）。
 
 ### Step 1.Y: Abort Guard（追加。`CR` 確定後・戻り値返却前）
 
@@ -118,6 +117,35 @@ Else: CR 確定後、`{WORKSPACE_ROOT}/{XDDP_DIR}/{CR}/progress.md` が存在す
 > ⚠️ CR `{CR}` は {中止日} に中止済みです（理由: {中止理由}）。
 > このまま処理を続行しますか？ [続行 / 中止]
 Wait for user confirmation. If 中止 が選択された場合、呼び出し元スキルの処理を停止する。
+
+## Resolve Step Profile
+
+CR プロファイルの定義から、呼び出し元の工程の設定値を受け取る。`CR_PATH` を作った直後（最初の分岐の前）に apply する。
+
+**Input:** `CR_PATH`、`STEP`（`2`・`3`・`4a`・`5`・`6a`・`9`）
+**Process:**
+1. Run via Bash:
+   `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_profile.py step --workspace-root {WORKSPACE_ROOT} --cr-path {CR_PATH} --step {STEP}`
+   → 出力の JSON の各キーを同じ名前の変数にする。
+2. `PROFILE_WARNINGS` が空でなければ、各行を ⚠️ で表示して続ける（定義に誤りがある・見つからない場合、スクリプトは `full` の設定値を返している）。
+
+**Output:** 次の表のうち、`STEP` の列に ○ のある変数だけ。○ の無い変数は出力に含まれないので参照しない。
+空の値は `""`。
+
+| 変数 | 2 | 3 | 4a | 5 | 6a | 9 | 内容 |
+|---|---|---|---|---|---|---|---|
+| `STEP_MERGE_CRS` | ○ | | | | | | 工程2で ANA と CRS をまとめて作り、工程3を飛ばすか（true/false） |
+| `MERGED_INTO_2` | | ○ | | | | | 工程3が工程2にまとめられているか（true/false） |
+| `STEP_REVIEW_ROUNDS` | ○ | | ○ | | ○ | | AI レビューのラウンド数。空なら設定（`REVIEW_MAX_ROUNDS.*`）どおり。工程2では `STEP_MERGE_CRS` が true のときの CRS のレビュー |
+| `STEP_LIGHT_REVIEW` | | | ○ | | ○ | ○ | レビュアーの合格基準を網羅性だけにするか（true/false） |
+| `STEP_LIGHT_DOC` | | | | | ○ | | 単一の設計案にし、確認項目を絞るか（true/false） |
+| `STEP_SPO_DETAIL` | | | ○ | | | | SPO の記載量（`full`/`brief`） |
+| `STEP_CROSS_ONLY` | | | | ○ | | | repo ごとの方式比較を飛ばし、cross SPO があるときは cross DSN だけ作るか（true/false） |
+| `STEP_REGRESSION_MAX_DISTANCE` | | | | | ○ | | 回帰の候補の距離の上限。空なら限らない |
+| `CRS_NEXT_DOC` | ○ | ○ | | | | | CRS を次に受け取る文書（`SPO`/`DSN`/`CHD`） |
+| `STEP5_CROSS_ONLY` | | | ○ | | | | 工程5が `STEP_CROSS_ONLY` = true で動くか（true/false） |
+| `SPO_DETAIL` | | | | ○ | | | 工程4a の SPO の記載量（`full`/`brief`） |
+| `PROFILE_WARNINGS` | ○ | ○ | ○ | ○ | ○ | ○ | 定義の誤りの理由（無ければ空の配列） |
 
 ## Resolve Affected Repos
 

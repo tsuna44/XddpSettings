@@ -1,0 +1,6 @@
+{
+  "name": "full",
+  "description": "標準の工程をすべて行う",
+  "steps": {},
+  "fit_check": { "when": "under", "seed_direct_files": 5, "suggest": "quick" }
+}

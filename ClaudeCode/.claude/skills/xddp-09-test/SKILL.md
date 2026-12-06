@@ -18,6 +18,8 @@ Let `TODAY` = today's date.
 (xddp.config.md lookup done in xddp-common/SKILL.md「## CR Resolution」; reuse WORKSPACE_ROOT, XDDP_DIR,
 REPOS_MAP, REPOS_KEYS, IS_MULTI, DOCS_DIR, DOCS, MIN_COVERAGE, TEST_COVERAGE_TARGET, CR_PROFILE.)
 Let `CR_PATH` = `{WORKSPACE_ROOT}/{XDDP_DIR}/{CR}`.
+Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Resolve Step Profile" with `CR_PATH`, `STEP: 9`
+→ `STEP_LIGHT_REVIEW`.
 
 Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Resolve Affected Repos" with:
   REPOS_KEYS: {REPOS_KEYS}, IS_MULTI: {IS_MULTI}, CR_PATH: {CR_PATH}, FILTER_BY_SPO: false
@@ -211,7 +213,7 @@ Read `~/.claude/skills/xddp-common/procedures/review-loop.md`, apply "## Review 
   EXTRA_REVIEWER_PARAMS:
     MIN_COVERAGE: {MIN_COVERAGE}
     TEST_COVERAGE_TARGET: {TEST_COVERAGE_TARGET}
-    （`CR_PROFILE` = `quick` の場合のみ追加）QUICK_PROFILE: `true`
+    （`STEP_LIGHT_REVIEW` = `true` の場合のみ追加）LIGHT_REVIEW: `true`
 
 Update per-repo progress table: `| {repo} | ✅ 完了 | ✅ 完了 | {TODAY} |`
 
@@ -246,7 +248,7 @@ If `CHANGED`:
     EXTRA_REVIEWER_PARAMS:
       MIN_COVERAGE: {MIN_COVERAGE}
       TEST_COVERAGE_TARGET: {TEST_COVERAGE_TARGET}
-      （`CR_PROFILE` = `quick` の場合のみ追加）QUICK_PROFILE: `true`
+      （`STEP_LIGHT_REVIEW` = `true` の場合のみ追加）LIGHT_REVIEW: `true`
 
 ## Step C: Mark Test Spec Complete
 

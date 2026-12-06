@@ -1,0 +1,12 @@
+{
+  "name": "quick",
+  "description": "小規模な変更向け。工程2と3をまとめ、工程5を省き、レビューを1ラウンドにする",
+  "steps": {
+    "2":  { "merge_crs": true, "review_rounds": 1 },
+    "4a": { "spo_detail": "brief", "review_rounds": 1, "light_review": true },
+    "5":  { "run": "cross-only" },
+    "6a": { "light_doc": true, "review_rounds": 1, "light_review": true, "regression_max_distance": 1 },
+    "9":  { "light_review": true }
+  },
+  "fit_check": { "when": "over", "seed_direct_files": 5, "suggest": "full" }
+}

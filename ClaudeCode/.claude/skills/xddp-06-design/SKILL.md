@@ -19,6 +19,8 @@ Let `TODAY` = today's date.
 (xddp.config.md lookup done in xddp-common/SKILL.md「## CR Resolution」; reuse WORKSPACE_ROOT, XDDP_DIR,
 REPOS_MAP, REPOS_KEYS, IS_MULTI, DOCS_DIR, DOCS, CR_PROFILE.)
 Let `CR_PATH` = `{WORKSPACE_ROOT}/{XDDP_DIR}/{CR}`.
+Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Resolve Step Profile" with `CR_PATH`, `STEP: 6a`
+→ `STEP_REVIEW_ROUNDS`, `STEP_LIGHT_REVIEW`, `STEP_LIGHT_DOC`, `STEP_REGRESSION_MAX_DISTANCE`.
 
 Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Resolve Affected Repos" with:
   REPOS_KEYS: {REPOS_KEYS}, IS_MULTI: {IS_MULTI}, CR_PATH: {CR_PATH}, FILTER_BY_SPO: false
@@ -76,12 +78,12 @@ Read `~/.claude/skills/xddp-common/procedures/snapshot-phase-baseline.md`, apply
 Let `DESIGN_CALL_SHARED` =
   CR_NUMBER: {CR}
   TODAY: {TODAY}
-  （`CR_PROFILE` = `quick` の場合のみ追加）QUICK_PROFILE: `true`
+  （`STEP_LIGHT_DOC` = `true` の場合のみ追加）LIGHT_DOC: `true`
 （{repo} に依存しないため、Step A・Step A2 backfill・Step B のどの独立ループからもこの1箇所の
 定義をそのまま参照できる。REPO_NAME はループ変数のため各呼び出し箇所に個別記述のまま残す。
-`QUICK_PROFILE` も同じ理由で共通定義に含める — quick 時は3箇所すべての呼び出しで単一設計案・
-簡略化された確認項目を生成する必要があるため。`full` 時は行自体を追加しないため、エージェント側は
-デフォルト値 `false` を受け取り現行動作を維持する）
+`LIGHT_DOC` も同じ理由で共通定義に含める — `STEP_LIGHT_DOC` = true の時は3箇所すべての呼び出しで単一設計案・
+簡略化された確認項目を生成する必要があるため。false の時は行自体を追加しないため、エージェント側は
+デフォルト値 `false` を受け取る）
 
 ## Step A0: Reference Lessons Learned Log
 
@@ -374,7 +376,7 @@ For each `{repo}` in 対象の repo:
       Append そのバッチファイル to `A3_CHANGED_FILES` and `A3_FIXED_FILES`.
    b. 3. のコマンドをもう一度実行する。exit 0 なら 4. へ進む。
    c. なお exit 1 なら: Run via Bash: `"$PY" ~/.claude/skills/xddp-06-design/scripts/chd_regression.py invalidate --work-dir {CR_PATH}/06_design/{repo}/work/regression --human-out {CR_PATH}/06_design/{repo}/regression-candidates.md`。`{repo, kind: section4, stderr}` を `A3_FAILED_REPOS` に足し、`REGRESSION_NOTES[repo]` = `"⚠️ {repo}: CHD §4 の書式の誤りで回帰の範囲を算出できなかった（回帰の行は書いていない。誤りのあるファイル: {stderr のバッチファイルの一覧〔他の repo のファイルを含みうる〕}）: {stderr}。/xddp-revise {CR} design で §4 を直すと、Step B2 で回帰の範囲を算出し直す（工程6 の後なら /xddp-06-design {CR} regression --repo {repo}）"` とし、この repo の残り（4.〜9.）を行わない（`invalidate` が入力の記録を消すので、Step A3-refresh と /xddp-09-test の Step 0.3 が `RECORDED: false` として拾う）。
-4. Run via Bash: `"$PY" ~/.claude/skills/xddp-04-specout/scripts/specout_bfs.py regression-candidates --repo-dir {CR_PATH}/04_specout/{repo} --repo {repo} --repo-path {REPOS_MAP[repo]} --elements-file {CR_PATH}/06_design/{repo}/work/regression/regression-elements.json --design-dir {CR_PATH}/06_design （CR_PROFILE = quick の場合のみ）--max-distance 1 --backend {REGRESSION_BACKEND} --exclude '{EXCLUDE_PATTERNS}' --include-ext '{INCLUDE_EXTENSIONS}' --hit-filter {SPECOUT_HIT_FILTER} --slice-h-as {SPECOUT_SLICE_H_AS} {CODE_CHANGED_FLAG} --out-dir {CR_PATH}/06_design/{repo}/work/regression --human-out {CR_PATH}/06_design/{repo}/regression-candidates.md`
+4. Run via Bash: `"$PY" ~/.claude/skills/xddp-04-specout/scripts/specout_bfs.py regression-candidates --repo-dir {CR_PATH}/04_specout/{repo} --repo {repo} --repo-path {REPOS_MAP[repo]} --elements-file {CR_PATH}/06_design/{repo}/work/regression/regression-elements.json --design-dir {CR_PATH}/06_design （STEP_REGRESSION_MAX_DISTANCE が空でない場合のみ）--max-distance {STEP_REGRESSION_MAX_DISTANCE} --backend {REGRESSION_BACKEND} --exclude '{EXCLUDE_PATTERNS}' --include-ext '{INCLUDE_EXTENSIONS}' --hit-filter {SPECOUT_HIT_FILTER} --slice-h-as {SPECOUT_SLICE_H_AS} {CODE_CHANGED_FLAG} --out-dir {CR_PATH}/06_design/{repo}/work/regression --human-out {CR_PATH}/06_design/{repo}/regression-candidates.md`
    → let `RC_RESULT`。exit 1・2 なら: 3. の c と同じく `invalidate` を実行し、`{repo, kind: candidates, stderr}` を `A3_FAILED_REPOS` に足し、`REGRESSION_NOTES[repo]` = `"⚠️ {repo}: 回帰の候補を算出できなかった（回帰の行は書いていない）: {stderr}"` とし、この repo の残り（5.〜9.）を行わない。
 5. Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Discover CHD Files"（CR_PATH: {CR_PATH}, REPO_NAME: {repo}, CR: {CR}）→ `CHD_INDEX_FILE`。
    Read `~/.claude/skills/xddp-common/procedures/load-steering-context.md`, apply "## Load Steering Context" with:
@@ -472,12 +474,12 @@ Read `~/.claude/skills/xddp-common/procedures/review-loop.md`, apply "## Review 
   DOCUMENT_TYPE: CHD
   NEXT_DOCUMENT_TYPE: TSP
   CONFIG_KEY: REVIEW_MAX_ROUNDS.CHD
-  （`CR_PROFILE` = `quick` の場合のみ追加）MAX_ROUNDS_OVERRIDE: `1`
+  （`STEP_REVIEW_ROUNDS` が空でない場合のみ追加）MAX_ROUNDS_OVERRIDE: `{STEP_REVIEW_ROUNDS}`
   TARGET_FILE: {file}
   REFERENCE_FILES: [{CR_PATH}/06_design/{repo}/crs-scope-{entry.UR_ID}.md, （{CR_PATH}/04_specout/{repo}/SPO-{CR}.md が存在する場合のみ追加）{CR_PATH}/04_specout/{repo}/SPO-{CR}.md, （{CR_PATH}/06_design/{repo}/work/regression/regression-digest-{file のファイル名} が存在する場合のみ追加）その要約, （{CR_PATH}/06_design/{repo}/work/cochange/cochange-digest-{file のファイル名} が存在する場合のみ追加）その要約]
   REVIEW_OUTPUT_FILE: {CR_PATH}/06_design/{repo}/review/06_design-review-{UR_ID}[-{N}].md
   FIXER_AGENT: xddp-designer-agent
-  （`CR_PROFILE` = `quick` の場合のみ追加）EXTRA_REVIEWER_PARAMS: QUICK_PROFILE: `true`
+  （`STEP_LIGHT_REVIEW` = `true` の場合のみ追加）EXTRA_REVIEWER_PARAMS: LIGHT_REVIEW: `true`
   FIXER_PARAMS:
     {DESIGN_CALL_SHARED を展開}
     REPO_NAME: {repo}
@@ -523,7 +525,7 @@ If `HAS_CROSS`:
     ]
     OUTPUT_FILE: {CR_PATH}/06_design/cross/review/06_design-cross-review.md
     DOC_DESCRIPTION: `インタフェース変更のサマリに特化した成果物`
-    （`CR_PROFILE` = `quick` の場合のみ追加）EXTRA_REVIEWER_PARAMS: QUICK_PROFILE: `true`
+    （`STEP_LIGHT_REVIEW` = `true` の場合のみ追加）EXTRA_REVIEWER_PARAMS: LIGHT_REVIEW: `true`
 
   Update per-repo progress table: `| cross | — | ✅ 完了 | {TODAY} |`
 

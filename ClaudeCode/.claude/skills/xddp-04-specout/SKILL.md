@@ -37,6 +37,8 @@ DESIGN_COCHANGE_MAX_DEPTH, CR_PROFILE.
 `SPECOUT_MAX_AFFECTED_FILES` は未指定時 `20`（変更の中心として扱うファイル数の目安。Step A-Document の CR 分割の警告と、
 追加下調べの上限〔repo ごとの累計〕に使う）。)
 Let `CR_PATH` = `{WORKSPACE_ROOT}/{XDDP_DIR}/{CR}`.
+Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Resolve Step Profile" with `CR_PATH`, `STEP: 4a`
+→ `STEP_REVIEW_ROUNDS`, `STEP_LIGHT_REVIEW`, `STEP_SPO_DETAIL`, `STEP5_CROSS_ONLY`.
 
 ## Step -1: DEVELOPMENT_MODE Check
 
@@ -46,22 +48,22 @@ If `DEVELOPMENT_MODE` = `new`:
      CR_PATH: {CR_PATH}, STEP_NUM: 4a, STATE: ⏭️ スキップ（対象外）, DETAIL_STEP: `-`
    Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
      CR_PATH: {CR_PATH}, STEP_NUM: 4b, STATE: ⏭️ スキップ（対象外）, DETAIL_STEP: `-`
-   - If `CR_PROFILE` = `quick`:
+   - If `STEP5_CROSS_ONLY` = `true`:
        Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
          CR_PATH: {CR_PATH}, STEP_NUM: 5, STATE: ⏭️ スキップ（対象外）, DETAIL_STEP: `-`
        （`new` では cross SPO が生成されないため §3.8 の cross DSN 分岐に入らず、工程5は完全に
        スキップされる。この経路では `/xddp-05-arch` を起動しないため、ここで記録しないと工程5が
        `⬜ 未着手` のまま残る）
-   - 次に実行すべきコマンド → （`CR_PROFILE` = `quick` の場合）`/xddp-06-design {CR}` ／
+   - 次に実行すべきコマンド → （`STEP5_CROSS_ONLY` = `true` の場合）`/xddp-06-design {CR}` ／
      （それ以外）`/xddp-05-arch {CR}`
    - Run via Bash:
      `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_progress.py history-add --cr-path {CR_PATH} --step 4a --text "ℹ️ 工程4a・4b: DEVELOPMENT_MODE=new のためスキップ（母体コードが存在しないため波及調査を省略）"`
 2. Tell the user (Japanese):
    > ℹ️ `DEVELOPMENT_MODE: new`（新規開発モード）が設定されています。
    > 工程4a（スペックアウト）と工程4b（CRS更新）は母体コードの波及調査を行う工程であるため、新規開発時はスキップします。
-   {If CR_PROFILE ≠ quick: > 工程5（実装方式検討）では母体コードが存在しない前提で実装方式を検討します。}
+   {If STEP5_CROSS_ONLY = false: > 工程5（実装方式検討）では母体コードが存在しない前提で実装方式を検討します。}
    >
-   > **次のコマンド:** （`CR_PROFILE` = `quick` の場合）`/xddp-06-design {CR}` ／
+   > **次のコマンド:** （`STEP5_CROSS_ONLY` = `true` の場合）`/xddp-06-design {CR}` ／
    > （それ以外）`/xddp-05-arch {CR}`
 3. Stop (do not execute Step 0 or later).
 
@@ -110,20 +112,20 @@ Let `ENTRY_POINTS_BY_REPO` = 各 repo に渡すエントリポイント集合の
 ## Step 0.55: Resolve Effective Specout Parameters
 
 Read `~/.claude/skills/xddp-common/procedures/specout-doc-levels.md`, apply "## Specout Doc Levels" with:
-  CR_PROFILE: {CR_PROFILE}, SPECOUT_DIAGRAM_LEVEL: {SPECOUT_DIAGRAM_LEVEL}, SPECOUT_SEQUENCE_LEVELS: {SPECOUT_SEQUENCE_LEVELS}
+  SPO_DETAIL: {STEP_SPO_DETAIL}, SPECOUT_DIAGRAM_LEVEL: {SPECOUT_DIAGRAM_LEVEL}, SPECOUT_SEQUENCE_LEVELS: {SPECOUT_SEQUENCE_LEVELS}
 → let `EFFECTIVE_DIAGRAM_LEVEL`, `EFFECTIVE_SEQUENCE_LEVELS`, `EFFECTIVE_SPO_DETAIL_LEVEL`.
 
-Let `EFFECTIVE_MAX_WAVE_DEPTH` = `MAX_WAVE_DEPTH`（quick でも探索の深さは制限しない）
+Let `EFFECTIVE_MAX_WAVE_DEPTH` = `MAX_WAVE_DEPTH`（プロファイルに依らず、探索の深さは制限しない）
 Let `EFFECTIVE_HIT_FILTER` = `SPECOUT_HIT_FILTER`
   （運用者が `off` を明示している場合にその意図を踏み越えて `conservative` を強制しない。既定値は `conservative` のため、既定構成では
-  ノイズ削減が効く。quick が簡略化するのは SPO 文書の記述量のみで、探索の深さ・ヒットフィルタは区別しない）
-Read `{WORKSPACE_ROOT}/xddp.config.md` and extract `FIX_STRATEGY.SPO`（default: `balanced`。quick でも同じ）
+  ノイズ削減が効く。プロファイルが変えるのは SPO 文書の記述量のみで、探索の深さ・ヒットフィルタはプロファイルに依らない）
+Read `{WORKSPACE_ROOT}/xddp.config.md` and extract `FIX_STRATEGY.SPO`（default: `balanced`。プロファイルに依らない）
   → let `EFFECTIVE_FIX_STRATEGY_SPO` = that value
-If `CR_PROFILE` = `quick`:
+If `STEP_REVIEW_ROUNDS` is not empty:
   Read `{WORKSPACE_ROOT}/xddp.config.md` and extract `REVIEW_MAX_ROUNDS.SPO`（default: `3`）:
     If it is explicitly `0`: Let `EFFECTIVE_REVIEW_MAX_ROUNDS_SPO` = `0`
-      （運用者が SPO レビューを明示的に無効化している場合はその意図を優先し、quick でも復活させない）
-    Else: Let `EFFECTIVE_REVIEW_MAX_ROUNDS_SPO` = `1`
+      （運用者が SPO レビューを明示的に無効化している場合はその意図を優先し、プロファイルの値で復活させない）
+    Else: Let `EFFECTIVE_REVIEW_MAX_ROUNDS_SPO` = `STEP_REVIEW_ROUNDS`
 Else:
   Read `{WORKSPACE_ROOT}/xddp.config.md` and extract `REVIEW_MAX_ROUNDS.SPO`（default: `3`）
     → let `EFFECTIVE_REVIEW_MAX_ROUNDS_SPO` = that value
@@ -158,7 +160,7 @@ XDDP_HISTORY_EOF
 `specout_slice.py` が読み込むため、`search`・`classify` には渡さない（再開を含むその調査の判定の単一情報源は state）。
 波数上限だけは、設定で上げた値を Step A の「上限の更新」（`extend`）で state に反映する。
 
-下調べ（Step A-Prelim）の調査範囲は `CR_PROFILE` によらず同一である。下調べが書く資料の記載量は
+下調べ（Step A-Prelim）の調査範囲は CR プロファイルによらず同一である。下調べが書く資料の記載量は
 `EFFECTIVE_DIAGRAM_LEVEL` / `EFFECTIVE_SEQUENCE_LEVELS` / `EFFECTIVE_SPO_DETAIL_LEVEL` に従う。
 
 ## Step 0.6: Mark In-Progress
@@ -982,7 +984,7 @@ Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
 Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
   CR_PATH: {CR_PATH}, STEP_NUM: 4a, STATE: 🔄 進行中, DETAIL_STEP: `Step A2: SPOレビュー中`
 
-Set `max_rounds` = `EFFECTIVE_REVIEW_MAX_ROUNDS_SPO`（Step 0.55 で解決済み。quick 時は `1`（ただし `REVIEW_MAX_ROUNDS.SPO` が明示的に `0` の場合は `0`）、full 時は Step 0.55 が `xddp.config.md` から読んだ `REVIEW_MAX_ROUNDS.SPO`（既定 3））。
+Set `max_rounds` = `EFFECTIVE_REVIEW_MAX_ROUNDS_SPO`（Step 0.55 で解決済み。`STEP_REVIEW_ROUNDS` が空でなければその値（ただし `REVIEW_MAX_ROUNDS.SPO` が明示的に `0` の場合は `0`）、空なら `REVIEW_MAX_ROUNDS.SPO`（既定 3））。
 
 For each `{repo}` in `AFFECTED_REPOS` (run review loops sequentially per repo):
 
@@ -1008,7 +1010,7 @@ While `issues_remain` and `round ≤ max_rounds`:
      （存在する場合のみ追加）{CR_PATH}/04_specout/{repo}/SPO-{CR}-hypotheses.md
    ],
    REVIEW_ROUND: {round}, OUTPUT_FILE: {CR_PATH}/04_specout/{repo}/review/04_specout-review.md,
-   （`CR_PROFILE` = `quick` の場合のみ追加）EXTRA_REVIEWER_PARAMS: QUICK_PROFILE: `true`,
+   （`STEP_LIGHT_REVIEW` = `true` の場合のみ追加）EXTRA_REVIEWER_PARAMS: LIGHT_REVIEW: `true`,
    PROGRESS_CR_PATH: {CR_PATH}, PROGRESS_STEP_NUM: 4a, METRICS_TARGET: {repo}
 
 2. Read review file.
@@ -1037,7 +1039,7 @@ If `HAS_CROSS`:
     ]
     OUTPUT_FILE: {CR_PATH}/04_specout/cross/review/04_specout-cross-review.md
     DOC_DESCRIPTION: `インタフェース仕様に特化した成果物`
-    （`CR_PROFILE` = `quick` の場合のみ追加）EXTRA_REVIEWER_PARAMS: QUICK_PROFILE: `true`
+    （`STEP_LIGHT_REVIEW` = `true` の場合のみ追加）EXTRA_REVIEWER_PARAMS: LIGHT_REVIEW: `true`
 
 ## Step A3: Human Review Gate (SPO)
 
@@ -1148,8 +1150,8 @@ Read `~/.claude/skills/xddp-common/procedures/regenerate-crs-excel.md`, apply "#
 
 ## Step C5: Profile Fit Check
 
-0. Let `ESCALATION_SUGGESTED` = `false`（本 Step 内で quick → full の昇格を推奨したかを保持する。
-   Step D の分岐が参照する）。
+0. Let `ESCALATION_SUGGESTED` = `false`（本 Step 内で、工程5を飛ばすプロファイルから工程5を行うプロファイルへの
+   切替を勧めたかを保持する。Step D の分岐が参照する）。
 1. For each `{repo}` in `AFFECTED_REPOS`, run via Bash:
      `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-04-specout/scripts/specout_bfs.py run-list --repo-dir {CR_PATH}/04_specout/{repo}`
    → 出力 JSON の `adopted_runs` が空でない repo（採用した調査がある repo）について、採用した調査の合算の `seed_direct_file_count` を
@@ -1159,26 +1161,28 @@ Read `~/.claude/skills/xddp-common/procedures/regenerate-crs-excel.md`, apply "#
    採用した調査がある repo が1つもない場合は、「採用した波紋調査が無いため、規模の判定を省略しました」と1行伝えて本 Step C5 全体を
    スキップする。一部の repo だけ採用した調査が0件の場合は、手順2 の通知に
    「{repo…} は採用した波紋調査が無いため数えていません（実際の規模はこれより大きい可能性があります）」を1行添える。
-2. If `CR_PROFILE` = `quick`:
-     `TOTAL_SEED_DIRECT_FILES` > 5（quick 推奨基準「変更対象ファイル数 5 ファイル以下」）の場合:
+2. Run via Bash:
+     `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_profile.py fit-check --workspace-root {WORKSPACE_ROOT} --cr-path {CR_PATH} --seed-direct-files {TOTAL_SEED_DIRECT_FILES}`
+   → let `FIT`（stdout の JSON 1オブジェクト。`FIT.PROFILE_WARNINGS` が空でなければ ⚠️ で表示する）。
+   Let `ESCALATION_SUGGESTED` = `FIT.defer_step5`。`CHANGES_TEXT` = `FIT.changes` を `、` で連結したもの（空なら「違いはありません」）。
+   If `FIT.triggered` = true and `FIT.when` = `over`:
        ユーザーに通知:
        > ⚠️ シードの直接参照ファイル数（{TOTAL_SEED_DIRECT_FILES}。変更対象ファイル数の目安。波及ファイル数は {TOTAL_CONFIRMED_FILES}）が
-       > quick プロファイルの推奨基準（5ファイル以下）を超えています。
+       > CR プロファイル `{CR_PROFILE}` の目安（{FIT.threshold} ファイル以下）を超えています。
        > {`TOTAL_SEED_TRUNCATED` > 0 の場合: 予算で打ち切った投入シンボルが {TOTAL_SEED_TRUNCATED} 件あるため、実際より少ない可能性があります。}
-       > `full` プロファイルへの切替を推奨します。切り替える場合は `/xddp-set-profile {CR} full` を実行してください
-       > （工程5は quick では未実施のため、切替後に工程5から着手することを推奨します）。
+       > `{FIT.suggest}` への切替を勧めます: `/xddp-set-profile {CR} {FIT.suggest}`
+       > 切り替えると変わること: {CHANGES_TEXT}
+       > {`ESCALATION_SUGGESTED` = true の場合: 工程5は今のプロファイルでは repo ごとの方式比較を行わないため、切替後に工程5から着手することを勧めます。}
        Run via Bash:
-         `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_progress.py note-add --cr-path {CR_PATH} --step 4a --text "quick規模超過警告: シードの直接参照ファイル数{TOTAL_SEED_DIRECT_FILES}件（波及ファイル数{TOTAL_CONFIRMED_FILES}件）"`
-       Set `ESCALATION_SUGGESTED` = `true`（Step D が工程5のスキップ記録・`/xddp-06-design` 案内を
-       抑止するためのフラグ）。
-   Else（`CR_PROFILE` = `full`）:
-     `TOTAL_SEED_DIRECT_FILES` ≤ 5 の場合:
+         `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_progress.py note-add --cr-path {CR_PATH} --step 4a --text "規模の目安の超過: シードの直接参照ファイル数{TOTAL_SEED_DIRECT_FILES}件（目安{FIT.threshold}以下。{FIT.suggest} を推奨。波及ファイル数{TOTAL_CONFIRMED_FILES}件）"`
+   If `FIT.triggered` = true and `FIT.when` = `under`:
        ユーザーに通知:
        > ℹ️ シードの直接参照ファイル数（{TOTAL_SEED_DIRECT_FILES}。変更対象ファイル数の目安。波及ファイル数は {TOTAL_CONFIRMED_FILES}）は
-       > quick プロファイルの推奨基準（5ファイル以下）を満たしています。
+       > `{FIT.suggest}` の目安（{FIT.threshold} ファイル以下）を満たしています。
        > {`TOTAL_SEED_TRUNCATED` > 0 の場合: 予算で打ち切った投入シンボルが {TOTAL_SEED_TRUNCATED} 件あるため、実際より少ない可能性があります。}
-       > 以降の工程（5・6）を `quick` に切り替えることもできます。切り替える場合は `/xddp-set-profile {CR} quick` を実行してください
-       > （工程2・3・4は完了済みのためやり直しません。工程5のスキップ・工程6の簡略化・レビュー1ラウンド化が以降に適用されます）。
+       > 以降の工程を `{FIT.suggest}` で進めることもできます: `/xddp-set-profile {CR} {FIT.suggest}`
+       > （工程2・3・4は完了済みのためやり直しません。以降に変わること: {CHANGES_TEXT}）
+   `FIT.triggered` = false なら通知しない。
 3. いずれの通知も処理を停止しない（人が判断する）。
 
 ## Step D: Update progress.md
@@ -1191,24 +1195,24 @@ Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
   CR_PATH: {CR_PATH}, STEP_NUM: 4b, STATE: ✅ 完了, DETAIL_STEP: `-`,
   ARTIFACT_LINK: `[CRS-{CR}.md](03_change-requirements/CRS-{CR}.md)`
 
-If `ESCALATION_SUGGESTED` = true（Step C5 が quick → full の昇格を推奨した場合）:
+If `ESCALATION_SUGGESTED` = true（Step C5 が工程5を行うプロファイルへの切替を勧めた場合）:
   工程5のスキップ記録は行わない（`⬜ 未着手` のまま残す）。人がプロファイルを確定するまで
-  工程5の要否が決まらないため、ここでスキップを確定させるとツール自身の昇格推奨を打ち消す。
-  Set next command → `プロファイル確定待ち（/xddp-set-profile {CR} full で昇格、または quick のまま続行）`
+  工程5の要否が決まらないため、ここでスキップを確定させるとツール自身の切替の勧めを打ち消す。
+  Set next command → `プロファイル確定待ち（/xddp-set-profile {CR} {FIT.suggest} で切替、または {CR_PROFILE} のまま続行）`
   （progress.md の「## 次に実行すべきコマンド」欄に上記の文字列を記録する）
   ユーザーに通知:
   > 工程5の扱いはプロファイル確定後に決まります。
-  > **昇格する場合:** `/xddp-set-profile {CR} full` → `/xddp-05-arch {CR}`
-  > **quick のまま続行する場合:** （`HAS_CROSS` = false）`/xddp-06-design {CR}` ／
+  > **切り替える場合:** `/xddp-set-profile {CR} {FIT.suggest}` → `/xddp-05-arch {CR}`
+  > **`{CR_PROFILE}` のまま続ける場合:** （`HAS_CROSS` = false）`/xddp-06-design {CR}` ／
   > （`HAS_CROSS` = true）`/xddp-05-arch {CR}`
-Else if `CR_PROFILE` = `quick` and `HAS_CROSS` = false:
+Else if `STEP5_CROSS_ONLY` = `true` and `HAS_CROSS` = false:
   Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
     CR_PATH: {CR_PATH}, STEP_NUM: 5, STATE: ⏭️ スキップ（対象外）, DETAIL_STEP: `-`
   （この経路では `/xddp-05-arch` を起動しないため、工程5のスキップを記録する箇所が他に存在しない）
   Next command → `/xddp-06-design {CR}`
 Else:
   Next command → `/xddp-05-arch {CR}`
-（`quick` でも `HAS_CROSS` = true の場合は工程5で cross DSN のみ生成するため `/xddp-05-arch` を案内する）
+（`STEP5_CROSS_ONLY` = `true` でも `HAS_CROSS` = true の場合は工程5で cross DSN のみ生成するため `/xddp-05-arch` を案内する）
 
 ## Step E: Report in Japanese
 Report: repos investigated, waves executed per repo, affected file count per repo, cross/ synthesis result, review rounds.

@@ -162,7 +162,7 @@ D 再設計（軽量 advisory）により、全工程 **Sonnet 単一**で運用
 だけで、実運用の制約ではない。
 
 `HAS_CROSS = IS_MULTI`（工程04時点。以降は直前工程の cross 成果物の存在で再解決）のため、quick
-でも cross まわりの分岐（04: cross SPO レビュー・`QUICK_PROFILE: true`・1ラウンド／05: per-repo
+でも cross まわりの分岐（04: cross SPO レビュー・`LIGHT_REVIEW: true`・1ラウンド／05: per-repo
 比較スキップ・cross DSN のみ生成／06: cross CHD 生成）は multi 版シードでしか経由しない
 （single 版は `HAS_CROSS=false` のため通らない。05 は工程自体が丸ごとスキップされる）。
 `phase05-multi/`・`phase06-multi/`（および各 `-quick`）は `phase04-multi/` の CR-2026-991

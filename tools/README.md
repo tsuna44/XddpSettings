@@ -159,7 +159,7 @@ quick・multi は「quick・single の代替」ではなく「別の経路」を
 （工程04時点）／cross 成果物の存在（工程05以降）のため、quick・multi の組み合わせでのみ以下を
 検証できます。
 
-- 04: cross SPO レビュー（`xddp-04-specout/SKILL.md`「Step A2-cross」・`QUICK_PROFILE: true`・1ラウンド）
+- 04: cross SPO レビュー（`xddp-04-specout/SKILL.md`「Step A2-cross」・`LIGHT_REVIEW: true`・1ラウンド）
 - 05: per-repo 方式比較スキップ・cross DSN のみ生成（`xddp-05-arch/SKILL.md`「## Step -1」1）
 - 06: cross CHD 生成分岐（`HAS_CROSS` は直前工程の cross 成果物の存在で再解決される）
 

@@ -13,7 +13,7 @@ Usage:
   python3 xddp_progress.py history-add --cr-path CR_PATH --step STEP (--text TEXT | --text-stdin)
   python3 xddp_progress.py show --cr-path CR_PATH --step STEP
   python3 xddp_progress.py close-state --cr-path CR_PATH --state STATE [--detail DETAIL]
-  python3 xddp_progress.py set-profile --cr-path CR_PATH --profile {full|quick}
+  python3 xddp_progress.py set-profile --cr-path CR_PATH --profile NAME
   python3 xddp_progress.py check-in-progress --cr-path CR_PATH
 
 history-add:
@@ -314,12 +314,14 @@ def cmd_show(args) -> None:
 
 
 CR_PROFILE_PREFIX = "**CRプロファイル：**"
+PROFILE_NAME_RE = re.compile(r"^[a-z0-9-]+$")
 TITLE_PREFIX = "**タイトル：**"
 
 
 def cmd_set_profile(args) -> None:
-    if args.profile not in ("full", "quick"):
-        _err(f"--profile は full/quick のいずれかを指定してください: {args.profile}")
+    # 定義があるかの検査は呼び出し元が xddp_profile.py validate で行う。ここでは名前の書式だけを見る
+    if not PROFILE_NAME_RE.match(args.profile):
+        _err(f"--profile は小文字・数字・ハイフンだけの名前を指定してください: {args.profile}")
     path = _progress_path(args.cr_path)
     lines = _read(path)
     old_profile = None

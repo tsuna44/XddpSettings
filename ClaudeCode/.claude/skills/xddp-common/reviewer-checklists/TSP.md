@@ -15,7 +15,7 @@ QA Engineer (test design specialist): Expert in test coverage, reproducibility, 
 1. Every 確認項目 in CHD Section 7（確認項目（テスト観点）） maps to at least one TC, and every TC's 対応確認項目 is written as `{CHD のバッチファイル名} #{番号}`（バッチファイル名を含む）
 2. TCs for all error inputs, invalid states, and null/empty values exist
 3. Boundary value TCs exist for all numeric/string parameters
-   （quick 時（`QUICK_PROFILE: true`）: 上流 CHD の確認項目に境界値観点が存在しないことは仕様のため、
+   （軽いレビューのとき（`LIGHT_REVIEW: true`）: 上流 CHD の確認項目に境界値観点が存在しないことは仕様のため、
    境界値 TC の欠落自体は指摘しない。CHD 確認項目に境界値観点が**記載されている**にもかかわらず
    対応する TC がない場合のみ指摘する）
 4. REFERENCE_FILES に SPO-{CR}.md が含まれる場合: CHD Section 7 の確認種別「回帰」の行すべてについて、TSP §3.4 の「対応確認項目」（`{バッチファイル名} #{番号}`）がその行を指す回帰 TC があること（欠落は 🔴）。

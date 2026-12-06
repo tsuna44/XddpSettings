@@ -12,15 +12,15 @@ AIレビュー → Fixer の反復ループ共通制御フロー。各スキル�
 - `MAX_ROUNDS_OVERRIDE`（任意）: 指定時は、`{CONFIG_KEY}` が明示的に `0`（レビュー完全スキップ）で
   ない限り `CONFIG_KEY` の値より優先して `max_rounds` に採用する。`{CONFIG_KEY}` が明示的に `0` の
   場合は運用者がレビューを意図的にスキップした設定であるため、`MAX_ROUNDS_OVERRIDE` より優先して
-  常にスキップする（quick プロファイルが「1ラウンドに強制」しても、運用者が明示的に無効化した
-  レビューを復活させない）。`CR_PROFILE: quick` 等、呼び出し元スキルがプロファイルに応じてラウンド数を
-  強制上書きしたい場合に使用する。
+  常にスキップする（CR プロファイルがラウンド数を決めていても、運用者が明示的に無効化した
+  レビューを復活させない）。呼び出し元スキルが CR プロファイルの設定値（`STEP_REVIEW_ROUNDS`）に応じてラウンド数を
+  上書きしたい場合に使用する。
 - `TARGET_FILE`: レビュー対象ファイルのパス
 - `REFERENCE_FILES`: レビュー時に参照するファイル一覧
 - `REVIEW_OUTPUT_FILE`: レビュー結果の出力先パス
 - `FIXER_AGENT`: 修正担当エージェントの subagent_type 名
 - `FIXER_PARAMS`: 修正エージェントへの入力パラメータ（key-value 形式）
-- `NEXT_DOCUMENT_TYPE`（任意）: 次工程の文書種別（例: ANA→CRS, CRS→SPO（change モード）/ CRS→DSN（新規開発モード）/ CRS→CHD（新規開発モード × `CR_PROFILE: quick`。工程4・5がともにスキップされる経路）, SPO→DSN, DSN→CHD, CHD→TSP）。指定時に xddp-reviewer へ渡し、次工程受け取り可否レビューを実施させる。ダウンストリーム ❌ 項目は xddp-reviewer が `## 2.` に 🔴 として転記するため、ループ判定ロジックの変更は不要。
+- `NEXT_DOCUMENT_TYPE`（任意）: 次工程の文書種別（例: ANA→CRS, CRS→SPO（change モード）/ CRS→DSN（新規開発モード）/ CRS→CHD（新規開発モードで工程5を飛ばす CR プロファイル。工程4・5がともにスキップされる経路）, SPO→DSN, DSN→CHD, CHD→TSP）。指定時に xddp-reviewer へ渡し、次工程受け取り可否レビューを実施させる。ダウンストリーム ❌ 項目は xddp-reviewer が `## 2.` に 🔴 として転記するため、ループ判定ロジックの変更は不要。
 - `PROGRESS_CR_PATH`（任意）: progress.md のある CR フォルダパス
 - `PROGRESS_STEP_NUM`（任意）: 警告フラグ・`reviewer_call`／`review_loop` イベントを記録するステップ番号
 - `EXTRA_REVIEWER_PARAMS`（任意, key-value 形式, default: 空）: `xddp-reviewer` への Agent tool 呼び出し

@@ -22,8 +22,9 @@ XDDP の成果物（CR フォルダ・latest-specs・project-rulebook.md 等）�
 CR番号（CRフォルダ名）は任意の文字列を使用できる（例: `CR-2026-001`、`REQ-42`、`login-fix` 等）。
 ただし以下と同名のCRは作成しないこと（同名の場合、CR番号と誤認識される可能性がある）:
 - スキルが CR 番号の後に置く引数の語（`analysis`・`req`・`specout`・`arch`・`design`・`test`・
-  `spec`・`code`・`full`・`quick`・`regression`・`ripple`・`adopt`・`unadopt`・`remove`・`list`・
+  `spec`・`code`・`regression`・`ripple`・`adopt`・`unadopt`・`remove`・`list`・
   `finish`・`document`・`suggest`）
+- プロファイル名（組み込みの `full`・`quick` と `xddp-profiles/` の定義名。`/xddp-set-profile` の CR 番号の後に置く語のため）
 - `xddp-04-specout` の第2引数以降（`ENTRY_POINTS`＝調査対象の関数名・クラス名等）に指定する予定の文字列
 - 予約ディレクトリ名（`latest-specs`・`survey`）
 
@@ -71,19 +72,57 @@ DEVELOPMENT_MODE: change
 CR_PROFILE: full
 ```
 
-`CR_PROFILE` は CR 規模に応じた工程テーラリングを指定する（デフォルト: `full`）。
+`CR_PROFILE` は新しい CR に使う CR プロファイル（工程テーラリング）の名前を指定する（デフォルト: `full`）。
 `DEVELOPMENT_MODE`（開発モード）とは直交する別軸であり、両者は独立に設定する。
-- `full`（デフォルト）: 標準の12工程を実行する。
+個別の CR では `/xddp-01-init` の `--profile` 引数で上書きできる。工程途中での切替は `/xddp-set-profile` を使用する。
+
+組み込みのプロファイル:
+- `full`（デフォルト）: 標準の工程をすべて実行する。
 - `quick`: 工程2+3を統合・工程4の文書記載量を簡略化・工程5の per-repo 方式比較を省略する軽量パス
   （マルチリポジトリで cross SPO がある場合、工程5では cross DSN のみ生成する）。
-  AI レビューは各工程1ラウンドで、レビュアーの合格基準は quick 用（網羅性のみ緩和）になる。
-  工程11（latest-specs の更新）と `/xddp-close`（昇格・project-rulebook の抽出）は quick でも省略しない。
-  個別の CR では `/xddp-01-init` の `--profile` 引数で上書き可能。工程途中での切替は `/xddp-set-profile` を使用する。
+  AI レビューは工程2・4a・6a で1ラウンドとし、工程4a・6a・9 のレビュアーの合格基準は網羅性のみ緩和する。
+  工程11（latest-specs の更新）と `/xddp-close`（昇格・project-rulebook の抽出）は省略しない。
   適用基準例：変更ファイル数5以下・単一機能・外部I/F変更なし・既存テスト修正のみ。
 
 ```
 # 例: 小規模な修正・タイポ修正 → CR_PROFILE: quick（または /xddp-01-init --profile quick）
 ```
+
+**独自のプロファイル:** `{ワークスペースルート}/xddp-profiles/{名前}.json` に置く（名前は小文字・数字・ハイフンだけ。
+`full`・`quick` は名乗れない。ファイル名と `name` を一致させる）。`base` で他の定義を引き継ぎ、違う値だけを書く:
+
+```
+{
+  "name": "quick-strict-review",
+  "base": "quick",
+  "description": "quick だがレビューは設定どおりのラウンド数・通常の基準で行う",
+  "steps": {
+    "4a": { "review_rounds": null, "light_review": false },
+    "6a": { "review_rounds": null, "light_review": false }
+  }
+}
+```
+
+選べる値（これ以外のキー・値は誤り。書かないキーは `base` の値、`base` が無ければ既定〔full と同じ〕になる）:
+
+| キー | 値 | 既定 | 意味 |
+|---|---|---|---|
+| `steps.2.merge_crs` | `true`/`false` | `false` | 工程2で ANA と CRS をまとめて作り、工程3を飛ばす |
+| `steps.2.review_rounds` | 1以上の整数／`null` | `null` | `merge_crs: true` のときの CRS の AI レビューのラウンド数（`null` は `REVIEW_MAX_ROUNDS.CRS` どおり） |
+| `steps.4a.spo_detail` | `full`/`brief` | `full` | SPO の記載量。`brief` は図を `standard` まで・シーケンス図を `module` だけ・§5.2 を代表例にする |
+| `steps.4a.review_rounds`・`steps.6a.review_rounds` | 1以上の整数／`null` | `null` | AI レビューのラウンド数（`null` は `REVIEW_MAX_ROUNDS.*` どおり。設定が明示的に `0` なら `0`） |
+| `steps.4a.light_review`・`steps.6a.light_review`・`steps.9.light_review` | `true`/`false` | `false` | レビュアーの合格基準を網羅性だけ緩める |
+| `steps.5.run` | `run`/`cross-only` | `run` | `cross-only` は repo ごとの方式比較を飛ばし、cross SPO があるときは cross DSN だけ作る |
+| `steps.6a.light_doc` | `true`/`false` | `false` | 単一の設計案にし、確認項目を絞る |
+| `steps.6a.regression_max_distance` | 1以上の整数／`null` | `null` | 回帰の候補の距離の上限（`null` は限らない） |
+| `fit_check` | `{"when": "over"/"under", "seed_direct_files": 整数, "suggest": 定義名}`／`null` | `{"when": "under", "seed_direct_files": 5, "suggest": "quick"}` | 工程4の終わりの規模の判定。シードの直接参照ファイル数が目安を超えたら（`over`）／以下なら（`under`）`suggest` への切替を勧める。`null` は判定しない |
+
+- `base` の展開: `steps` は工程ごとにキー単位で重ね、`null` を書けば `null` で上書きする。`fit_check` は丸ごと置き換える。`name`・`description` は引き継がない。`base` は5段まで
+- 検査: `python3 ~/.claude/skills/xddp-common/scripts/xddp_profile.py validate --workspace-root .`（`--name {名前}` で1つだけ）。
+  `describe --workspace-root . --name {名前} [--compare {名前}]` で要約・違いを、`list --workspace-root .` で一覧を見られる
+- CR の写し: CR を始めたとき（`/xddp-01-init`）と切り替えたとき（`/xddp-set-profile`）に、定義を `{CR}/profile.json` に写す。
+  以降の工程は写しを読むので、**定義ファイルを書き換えても `/xddp-set-profile {CR} {名前}` で写し直すまでその CR には効かない**
+- CR の途中で読んだ定義に誤りがあれば、`full` で続けて ⚠️ を出す。`--profile`・`/xddp-set-profile` で名前を指定したときは、誤りを伝えて止める
 
 ---
 

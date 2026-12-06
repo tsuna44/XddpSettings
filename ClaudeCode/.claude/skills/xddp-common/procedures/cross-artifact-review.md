@@ -23,7 +23,7 @@ cross/ 成果物にはインタフェース仕様等に特化した性質上、�
   `インタフェース変更のサマリに特化した成果物`）
 - `EXTRA_REVIEWER_PARAMS`（任意, key-value 形式, default: 空）: `xddp-reviewer` への Agent tool 呼び出し
   （Process 手順2）に追加でそのまま渡すパラメータ。`## Review Loop`・`## Invoke Reviewer` と同一契約
-  （例: cross SPO/CHD/TSP レビュー時の `QUICK_PROFILE`）。呼び出し元が指定しない場合は Process 手順2の
+  （例: cross SPO/CHD/TSP レビュー時の `LIGHT_REVIEW`）。呼び出し元が指定しない場合は Process 手順2の
   呼び出しに何も追加しない（既存の呼び出しと完全に同一）。
 
 **Process:**

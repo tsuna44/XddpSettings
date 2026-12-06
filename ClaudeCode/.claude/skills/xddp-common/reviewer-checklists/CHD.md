@@ -23,8 +23,8 @@ Senior Software Developer: Verifies logical correctness of Before/After code in 
    （CHD の確認項目に記載される「Inter-SP dependency integration」観点）。
    §7.1 が「なし」なのは、要約が REFERENCE_FILES に無い場合（確認対象の無いバッチ・Step A3 を行わない CHD）は正しい。
    （要約は最新の Step A3 の確認対象のあるバッチにだけ置かれる。古い要約は Step A3 が消す）
-   （quick 時（`QUICK_PROFILE: true`）: 検査対象を normal paths（全 SP の After 条件）・SP が明示的に言及するエラー条件・
-   要約の確認対象の候補（距離1）に対する regression・インタフェース契約遵守・（新規開発モード時）Inter-SP dependency integration に限定する。
+   （軽いレビューのとき（`LIGHT_REVIEW: true`）: 検査対象を normal paths（全 SP の After 条件）・SP が明示的に言及するエラー条件・
+   要約の確認対象の候補に対する regression・インタフェース契約遵守・（新規開発モード時）Inter-SP dependency integration に限定する。
    boundary values の網羅の欠落は仕様であり、指摘してはならない）
 5. Changed interfaces are fully documented in Section 6（インタフェース設計）
 6. Every design entry traces to an SP/SR/UR

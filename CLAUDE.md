@@ -69,6 +69,7 @@ XDDP を使うときは以下のディレクトリ構成を想定する。
 | `skills/xddp-common/scripts/` | 全スキルの基盤になるスクリプト（進捗・設定・lint 等） | |
 | `skills/<skill>/*.md`（SKILL.md 以外） | そのスキルの SKILL.md と、そのスキルが起動するエージェントが読む低頻度手順 | フロントマターなし。`# 見出し` + blockquote でスコープを書く。他のスキルの SKILL.md から参照しない（そのファイルを読むエージェントを他のスキルが起動するのはよい。例: `xddp-04-specout/module-documentation.md` を読む `xddp-specout-prelim-agent` は `xddp-investigate` からも起動される） |
 | `skills/xddp-common/procedures/` | 複数スキルから参照する共通プロシージャ（1ファイル1プロシージャ） | フロントマターなし。`xddp-common/SKILL.md`「## Procedures Index」に索引を書く。refcheck 検査G が整合を見る（ADR-0016） |
+| `skills/xddp-common/profiles/{name}.json` | 組み込みの CR プロファイルの定義（`full`・`quick`） | `xddp_profile.py` だけが読む。選べるキー・値はスクリプトの `STEP_KEYS` と `xddp.config.md` テンプレートの「CR プロファイル設定」に合わせる。独自の定義はワークスペースの `xddp-profiles/` に置く（ADR-0041） |
 | `skills/xddp-common/reviewer-checklists/{DOCUMENT_TYPE}.md` | `xddp-reviewer` が実行時に1つだけ読むチェックリスト | SKILL.md・フロントマターなし。refcheck 検査E が整合を見る（ADR-0014） |
 | `skills/xddp-rules/` | XDDP 規約・ルール文書 | SKILL.md なし。スキルから直接参照する。refcheck 検査H が、`code-knowledge-boundary.md` の宛先ルーティング表のパスを他のファイルが書いていないかを見る |
 | `skills/xddp-templates/` | スキル開発用のひな形（`xddp.skill-template.md` 等） | SKILL.md なし |
@@ -86,6 +87,7 @@ XDDP を使うときは以下のディレクトリ構成を想定する。
 - `{XDDP_DIR}/` 直下の `latest-specs`・`survey` は CR フォルダ名に使えない（CR 番号の自動解決が `{XDDP_DIR}/` 直下のディレクトリを列挙するため）
 - CR 名に使えない名前（予約ディレクトリ名・スキルの第2引数の予約語）の正は、`xddp-common/SKILL.md`「## CR Resolution」（Step 1・Step 2 の除外と「命名上の注意」）とする。予約名を足す・変えるときは、そこと、テンプレートの「## 成果物ディレクトリ設定」の禁止リストを両方直す
 - `REPOS:` のキー名と `project-rulebook-{repo}.md` のファイル名を一致させる
+- CR プロファイル名（組み込みの `full`・`quick` と `xddp-profiles/` の定義名）は CR 名に使えない（`/xddp-set-profile` の CR 番号の後に置く語のため）。独自の定義は `full`・`quick` を名乗れない。スキル・エージェントはプロファイル名で分岐せず、`xddp-common/SKILL.md`「## Resolve Step Profile」で受け取る工程ごとの設定値（`STEP_*` 等）で分岐する（`tools/harness/tests/test_profile_leftovers.py` が見る）
 - 設定キーの説明はテンプレート `xddp-01-init/templates/xddp.config.md` に一本化する。キーを足すときは、テンプレートに説明を書く。標準設定バンドル（`xddp-common/SKILL.md`「## Load Config」）で配るキーなら、`xddp_config.py` の既定値と `KEY_DOCS` にも足す（`load --list-keys` で確かめる）。`REVIEW_MAX_ROUNDS`・`FIX_STRATEGY` のように、各スキルが設定ファイルから直接読むキーもある
 
 ## 開発ルール

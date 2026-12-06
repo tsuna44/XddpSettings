@@ -12,9 +12,11 @@
 
 **Process:**
 1. Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Load Config" → `REPOS_KEYS`・`SPECOUT_BACKEND`・`SPECOUT_BACKEND_OVERRIDES`・`EXCLUDE_PATTERNS`・`INCLUDE_EXTENSIONS`・`SPECOUT_HIT_FILTER`・`SPECOUT_SLICE_H_AS`・`SPECOUT_SLICE`・`DESIGN_COCHANGE_MIN_FIELDS`・`DESIGN_COCHANGE_MAX_DEPTH`。
-   `CR_PROFILE` は CR 単位の値（`xddp-common/SKILL.md` の「### Step 1.X: Resolve CR Profile」と同じ解決。`{CR_PATH}/progress.md` の `**CRプロファイル：**` 行があればその値）を使う。呼び出し元の渡し方に依存しない（記録と比較で値が食い違わないように）。
+   Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_profile.py step --workspace-root {WORKSPACE_ROOT} --cr-path {CR_PATH} --step 6a`
+   → 出力の `STEP_REGRESSION_MAX_DISTANCE` を `REGRESSION_MAX_DISTANCE` とする（空なら空。ほかの出力は使わず、呼び出し元の `STEP_*` を上書きしない）。
+   CR の値を手続きが自分で解決し、呼び出し元の渡し方に依存しない（記録と比較で値が食い違わないように。工程6 Step A3 の `--max-distance` も同じ値）。
 2. `REGRESSION_BACKEND` = `SPECOUT_BACKEND_OVERRIDES[REPO]` があればその値、無ければ `SPECOUT_BACKEND`。
-   `REGRESSION_PARAMS_KEY` = `{CR_PROFILE}|{REGRESSION_BACKEND}|{EXCLUDE_PATTERNS}|{INCLUDE_EXTENSIONS}|{SPECOUT_HIT_FILTER}|{SPECOUT_SLICE_H_AS}`。
+   `REGRESSION_PARAMS_KEY` = `{REGRESSION_MAX_DISTANCE}|{REGRESSION_BACKEND}|{EXCLUDE_PATTERNS}|{INCLUDE_EXTENSIONS}|{SPECOUT_HIT_FILTER}|{SPECOUT_SLICE_H_AS}`。
    `COCHANGE_PARAMS_KEY` = `{DESIGN_COCHANGE_MIN_FIELDS}|{DESIGN_COCHANGE_MAX_DEPTH}|{SPECOUT_SLICE}|{EXCLUDE_PATTERNS}|{INCLUDE_EXTENSIONS}|{SPECOUT_SLICE_H_AS}`。MODE = params なら返す。
 3. Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-06-design/scripts/chd_regression.py status --design-dir {CR_PATH}/06_design --specout-dir {CR_PATH}/04_specout --repos {REPOS_KEYS をカンマ区切り} --repo {REPO} --cr {CR} --params-key '{REGRESSION_PARAMS_KEY}' --recorded {CR_PATH}/06_design/{REPO}/work/regression/regression-inputs.json`
    → `STALE` = `stale`, `RECORDED` = `recorded`（入力の記録が無ければ `stale: false`・`recorded: false`）, `FORMAT_ERROR` = 空文字列。

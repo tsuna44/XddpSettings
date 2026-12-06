@@ -18,10 +18,12 @@ Let `TODAY` = today's date (YYYY-MM-DD).
 (xddp.config.md lookup done in xddp-common/SKILL.md; reuse WORKSPACE_ROOT, XDDP_DIR, DEVELOPMENT_MODE,
 DOCS, REPOS_KEYS, IS_MULTI, CR_PROFILE.)
 Let `CR_PATH` = `{WORKSPACE_ROOT}/{XDDP_DIR}/{CR}`.
+Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Resolve Step Profile" with `CR_PATH`, `STEP: 3`
+→ `MERGED_INTO_2`, `CRS_NEXT_DOC`.
 
 ## Step -1: CR_PROFILE Check
 
-If `CR_PROFILE` = `quick`:
+If `MERGED_INTO_2` = `true`:
   1. If `{CR_PATH}/03_change-requirements/CRS-{CR}.md` exists:
        Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
          CR_PATH: {CR_PATH}, STEP_NUM: 3, STATE: ⏭️ スキップ（工程2に統合）, DETAIL_STEP: `-`,
@@ -33,12 +35,12 @@ If `CR_PROFILE` = `quick`:
   2. 次に実行すべきコマンド → `/xddp-04-specout {CR}`
      （progress.md の当該欄を実際の次工程に揃える）
   3. ユーザーに通知:
-     > `CR_PROFILE: quick` のため、工程3（変更要求仕様書作成）は工程2で統合済みです。
+     > CR プロファイル `{CR_PROFILE}` の設定により、工程3（変更要求仕様書作成）は工程2で統合済みです。
      > **次のコマンド:** `/xddp-04-specout {CR}`
   4. Stop.
 
 ## Step 0: Mark In-Progress
-（`CR_PROFILE` = `full` の場合のみ到達）
+（`MERGED_INTO_2` = `false` の場合のみ到達）
 Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
   CR_PATH: {CR_PATH}, STEP_NUM: 3, STATE: 🔄 進行中, DETAIL_STEP: `Step A: CRS生成中`
 
@@ -81,8 +83,7 @@ AUTHOR_NOTE: 初版作成
 Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
   CR_PATH: {CR_PATH}, STEP_NUM: 3, STATE: 🔄 進行中, DETAIL_STEP: `Step B: AIレビュー中`
 
-If `DEVELOPMENT_MODE` = `new`: Let `CRS_NEXT_DOCUMENT_TYPE` = `DSN`.
-Else: Let `CRS_NEXT_DOCUMENT_TYPE` = `SPO`.
+Let `CRS_NEXT_DOCUMENT_TYPE` = `CRS_NEXT_DOC`（CRS を次に受け取る文書。`DEVELOPMENT_MODE` と工程5の扱いからスクリプトが決めている）。
 
 Read `~/.claude/skills/xddp-common/procedures/review-loop.md`, apply "## Review Loop" with:
   DOCUMENT_TYPE: CRS

@@ -34,6 +34,8 @@ SPECOUT_SLICE_PYTHON_BIN, SPECOUT_CALLSLOT_MAX_WAVE_DEPTH, DESIGN_COCHANGE_MIN_F
 `SPECOUT_SLICE_PYTHON_BIN` は未指定時 空、`SPECOUT_MAX_AFFECTED_FILES` は未指定時 `20`、`SPECOUT_CALLSLOT_MAX_WAVE_DEPTH` は未指定時 `2`、
 `DESIGN_COCHANGE_MIN_FIELDS` は未指定時 `3`、`DESIGN_COCHANGE_MAX_DEPTH` は未指定時 `4`（SPO の仕上げの影響仮説の再検査で使う）。)
 Let `CR_PATH` = `{WORKSPACE_ROOT}/{XDDP_DIR}/{CR}`.
+Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Resolve Step Profile" with `CR_PATH`, `STEP: 4a`
+→ `STEP_SPO_DETAIL`, `STEP5_CROSS_ONLY`（ほかの出力は使わない）。
 Let `PY` = `command -v python3 || command -v python` の結果、`BFS` = `~/.claude/skills/xddp-04-specout/scripts/specout_bfs.py`。
 以降の Bash 呼び出しで、スクリプトが見つからない場合は setup.sh の実行を案内して停止し、exit 非0 の場合は stderr を表示して停止する
 （下記で別の扱いを定めた場合を除く）。
@@ -56,7 +58,7 @@ Let `PY` = `command -v python3 || command -v python` の結果、`BFS` = `~/.cla
 4. 人レビューゲートの待機中（progress.md の詳細ステップが人レビューの待機を示している）に実行すると、ゲートの変更判定に SPO の変更が
    混ざる。待機中なら、その旨を1行伝える（止めない）。
 5. Read `~/.claude/skills/xddp-common/procedures/specout-doc-levels.md`, apply "## Specout Doc Levels" with:
-     CR_PROFILE: {CR_PROFILE}, SPECOUT_DIAGRAM_LEVEL: {SPECOUT_DIAGRAM_LEVEL}, SPECOUT_SEQUENCE_LEVELS: {SPECOUT_SEQUENCE_LEVELS}
+     SPO_DETAIL: {STEP_SPO_DETAIL}, SPECOUT_DIAGRAM_LEVEL: {SPECOUT_DIAGRAM_LEVEL}, SPECOUT_SEQUENCE_LEVELS: {SPECOUT_SEQUENCE_LEVELS}
    → let `EFFECTIVE_DIAGRAM_LEVEL`, `EFFECTIVE_SEQUENCE_LEVELS`, `EFFECTIVE_SPO_DETAIL_LEVEL`.
 
 以下 `{O}` = `{CR_PATH}/04_specout/{repo}`。
@@ -239,12 +241,12 @@ Read `~/.claude/skills/xddp-common/procedures/regression-status.md`, apply "## R
      SPECOUT_SLICE_H_AS: {SPECOUT_SLICE_H_AS}, DESIGN_COCHANGE_MIN_FIELDS: {DESIGN_COCHANGE_MIN_FIELDS}, DESIGN_COCHANGE_MAX_DEPTH: {DESIGN_COCHANGE_MAX_DEPTH}
    → let `FINISH_STATUS`, `REWRITTEN_SECTIONS`, `SPO_BACKUP`, `ADOPTED_RUNS`。`stopped` なら終わる（再開は `/xddp-investigate {CR} finish --repo {repo}`）。
 4. CRS の扱い: Run via Bash: `"$PY" ~/.claude/skills/xddp-common/scripts/xddp_progress.py show --cr-path {CR_PATH} --step 5` → 工程5の `state`。
-   - `CR_PROFILE` = `full` かつ工程5が `⬜ 未着手` → 「工程5で方式検討エージェントが更新した SPO を読み、DSN を通じて Step C で CRS に
+   - `STEP5_CROSS_ONLY` = `false` かつ工程5が `⬜ 未着手` → 「工程5で方式検討エージェントが更新した SPO を読み、DSN を通じて Step C で CRS に
      反映されます」と伝える。
-   - `CR_PROFILE` = `full` かつ工程5が `🔄 進行中` → 「DSN を作成済みなら、`/xddp-05-arch {CR}` の再実行か `/xddp-revise {CR} arch` で
+   - `STEP5_CROSS_ONLY` = `false` かつ工程5が `🔄 進行中` → 「DSN を作成済みなら、`/xddp-05-arch {CR}` の再実行か `/xddp-revise {CR} arch` で
      SPO の変更を DSN に反映してください。DSN に反映された内容が Step C で CRS に入ります（SPO の変更が自動で CRS に入るわけではありません）」
      と伝える。
-   - それ以外（工程5が完了・スキップ、または quick）→ 「CRS を今更新しますか」と尋ねる。
+   - それ以外（工程5が完了・スキップ、または `STEP5_CROSS_ONLY` = `true`）→ 「CRS を今更新しますか」と尋ねる。
      - 更新する: **Agent tool** で `subagent_type=xddp-spec-writer-agent` を起動する:
        ```
        CR_NUMBER: {CR}

@@ -221,6 +221,13 @@ class ChdRegressionTest(unittest.TestCase):
         (self.spec / "svc" / "work" / "ripple-unavailable.json").unlink()
         self.assertTrue(self._status(rec)[1]["stale"])
 
+    def test_params_key_with_empty_leading_value(self):
+        # 回帰の距離を限らないとき、キーの先頭の値は空になる
+        key = "|index|||conservative|auto"
+        rec = self._record(key=key)
+        self.assertFalse(self._status(rec, key=key)[1]["stale"])
+        self.assertTrue(self._status(rec, key="1|index|||conservative|auto")[1]["stale"])
+
     def test_status_other_repo_only_when_cross_run(self):
         rec = self._record()
         self._s4(self.lib_batch, [("lib.c", "h", "関数", "振る舞い")])

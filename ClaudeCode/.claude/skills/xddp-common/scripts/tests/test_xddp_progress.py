@@ -350,8 +350,14 @@ class ProgressUpdateTestCase(unittest.TestCase):
         self.assertNotIn("**CRプロファイル：** full", text)
 
     def test_set_profile_invalid_value_errors(self):
-        with self.assertRaises(SystemExit):
-            self._run(["set-profile", "--cr-path", str(self.cr_path), "--profile", "bogus"])
+        for bad in ("Quick", "my profile", "a_b"):
+            with self.assertRaises(SystemExit):
+                self._run(["set-profile", "--cr-path", str(self.cr_path), "--profile", bad])
+
+    def test_set_profile_accepts_custom_name(self):
+        self._run(["set-profile", "--cr-path", str(self.cr_path), "--profile", "my-profile-2"])
+        text = (self.cr_path / "progress.md").read_text(encoding="utf-8")
+        self.assertIn("**CRプロファイル：** my-profile-2", text)
 
     def test_check_in_progress_detects_active_table_row(self):
         # SAMPLE の工程2行 (🔄 進行中) がそのまま該当する

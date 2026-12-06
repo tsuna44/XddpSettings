@@ -4,7 +4,7 @@
 
 ## Ripple Engine Setup
 
-波紋調査の判定エンジン（スライス判定／規則判定）を決める。`CR_PROFILE` によらない。
+波紋調査の判定エンジン（スライス判定／規則判定）を決める。CR プロファイルによらない。
 
 **Input:** `SPECOUT_SLICE`, `SPECOUT_SLICE_PYTHON_BIN`
 

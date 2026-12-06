@@ -18,6 +18,8 @@ Let `TODAY` = today's date (YYYY-MM-DD).
 (xddp.config.md lookup done in xddp-common/SKILL.md「## CR Resolution」; reuse WORKSPACE_ROOT, XDDP_DIR,
 DOCS_DIR, DOCS, REPOS_KEYS, IS_MULTI, CR_PROFILE.)
 Let `CR_PATH` = `{WORKSPACE_ROOT}/{XDDP_DIR}/{CR}`.
+Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Resolve Step Profile" with `CR_PATH`, `STEP: 2`
+→ `STEP_MERGE_CRS`, `STEP_REVIEW_ROUNDS`, `CRS_NEXT_DOC`.
 
 ## Step 0: Import Knowledge from DOCS_DIR
 
@@ -90,12 +92,12 @@ Let `CLASSIFICATION_TASK` =
   3. Describe the classification rationale.
   4. Generate a CRS-ready expression (in the format matching the classification).
   5. Generate a rationale sentence for the CRS "理由" field (〜なので / 〜のため).
-（`CR_PROFILE` にも `{repo}` にも依存しないため、下記 Step A-profile（quick）と Step A（full）の
+（CR プロファイルにも `{repo}` にも依存しないため、下記 Step A-profile（`STEP_MERGE_CRS` = true）と Step A（false）の
 両方からこの1箇所の定義をそのまま参照する）
 
 ## Step A-profile: CR_PROFILE Branch
 
-If `CR_PROFILE` = `quick`:
+If `STEP_MERGE_CRS` = `true`:
   1. Read `~/.claude/skills/xddp-02-analysis/templates/02_req-analysis-memo-template.md`
      （テンプレート存在確認のフェイルファストプリチェック。読み取り内容は変数に捕捉せず、ファイル不在時は
      Read 自体のエラーで停止する）。
@@ -113,10 +115,10 @@ If `CR_PROFILE` = `quick`:
          {DOMAIN_CONSTRAINTS}
        CLASSIFICATION_TASK: |
          {pass CLASSIFICATION_TASK content as-is}
-       QUICK_PROFILE: `true`
+       LIGHT_DOC: `true`
        ```
      → generates `{CR_PATH}/02_analysis/ANA-{CR}.md`（軽量 ANA。出力範囲は `xddp-analyst-agent.md` の
-     `QUICK_PROFILE` 定義に従う）。
+     `LIGHT_DOC` 定義に従う）。
   3. Wait for the agent to complete and confirm the file was created.
   3b. 「## Step B1.5: Confirm Ambiguities」の手順をそのまま実行する
       （答えを CRS の生成に使うため、仕様エージェントを呼ぶ前に行う）。
@@ -138,8 +140,8 @@ If `CR_PROFILE` = `quick`:
        DEVELOPMENT_MODE: {DEVELOPMENT_MODE}
        （GLOSSARY_PATHS が空でない場合のみ追加）GLOSSARY_PATHS: {GLOSSARY_PATHS}
        TODAY: {TODAY}
-       AUTHOR_NOTE: quick profile 統合生成
-       QUICK_PROFILE: `true`
+       AUTHOR_NOTE: {CR_PROFILE} profile 統合生成
+       LIGHT_DOC: `true`
        ```
      → generates `{CR_PATH}/03_change-requirements/CRS-{CR}.md`（軽量 CRS）。
   6. Run `artifact_lint.py --doc-type CRS` on the generated CRS file
@@ -153,18 +155,13 @@ If `CR_PROFILE` = `quick`:
      使わない。実際の構造検査結果は `LINT_RESULTS.crs.issues` 配列の `"level": "error"` 要素の有無で
      判定する）。
   7. Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
-       CR_PATH: {CR_PATH}, STEP_NUM: 2, STATE: 🔄 進行中, DETAIL_STEP: `Step A-profile: AIレビュー中（quick、最大1ラウンド）`
-  7b. Resolve the next document type:
-       If `DEVELOPMENT_MODE` = `new`: Let `CRS_NEXT_DOCUMENT_TYPE` = `CHD`
-         （`new` では工程4が `xddp-04-specout/SKILL.md` の「## Step -1: DEVELOPMENT_MODE Check」で
-         即座にスキップされ、quick では同じ Step -1 が工程5のスキップも記録して `/xddp-06-design` を
-         案内する。この経路では CRS を実際に受け取るのは CHD である）。
-       Else: Let `CRS_NEXT_DOCUMENT_TYPE` = `SPO`（工程4が実行されるため）。
+       CR_PATH: {CR_PATH}, STEP_NUM: 2, STATE: 🔄 進行中, DETAIL_STEP: `Step A-profile: AIレビュー中（{CR_PROFILE}）`
+  7b. Let `CRS_NEXT_DOCUMENT_TYPE` = `CRS_NEXT_DOC`（CRS を次に受け取る文書。`DEVELOPMENT_MODE` と工程5の扱いからスクリプトが決めている）。
   8. Read `~/.claude/skills/xddp-common/procedures/review-loop.md`, apply "## Review Loop" with:
        DOCUMENT_TYPE: CRS
        NEXT_DOCUMENT_TYPE: {CRS_NEXT_DOCUMENT_TYPE}
        CONFIG_KEY: REVIEW_MAX_ROUNDS.CRS
-       MAX_ROUNDS_OVERRIDE: `1`
+       （STEP_REVIEW_ROUNDS が空でない場合のみ追加）MAX_ROUNDS_OVERRIDE: `{STEP_REVIEW_ROUNDS}`
        TARGET_FILE: {CR_PATH}/03_change-requirements/CRS-{CR}.md
        REFERENCE_FILES: [{CR_PATH}/01_requirements/ (all .md), {CR_PATH}/02_analysis/ANA-{CR}.md]
        REVIEW_OUTPUT_FILE: {CR_PATH}/03_change-requirements/review/03_change-requirements-review.md
@@ -176,18 +173,18 @@ If `CR_PROFILE` = `quick`:
          REVIEW_FILE: {CR_PATH}/03_change-requirements/review/03_change-requirements-review.md
          ANA_FILE: {CR_PATH}/02_analysis/ANA-{CR}.md
          TODAY: {TODAY}
-         AUTHOR_NOTE: レビュー指摘修正（quick, round {round}）
-         QUICK_PROFILE: `true`
+         AUTHOR_NOTE: レビュー指摘修正（{CR_PROFILE}, round {round}）
+         LIGHT_DOC: `true`
        PROGRESS_CR_PATH: {CR_PATH}
        PROGRESS_STEP_NUM: 2
        EXTRA_REVIEWER_PARAMS:
-         QUICK_PROFILE: `true`
+         LIGHT_REVIEW: `true`
   9. Read `~/.claude/skills/xddp-common/procedures/regenerate-crs-excel.md`, apply "## Regenerate CRS Excel" with:
        CR_PATH: {CR_PATH}
        CR: {CR}
   10. 実ファイルの「## Step B3: Extract project-rulebook Candidates」の手順をそのまま実行する
      （Step B3 は要求書から命名規約・ADR・禁止事項・ドメイン制約を抽出して project-rulebook.md へ
-     蓄積する知識ベース更新処理であり、quick でも省略しない。CRS レビュー完了後・progress.md 更新前の
+     蓄積する知識ベース更新処理であり、この経路でも省略しない。CRS レビュー完了後・progress.md 更新前の
      本手順の位置で実行する）。
   11. Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
        CR_PATH: {CR_PATH}, STEP_NUM: 2, STATE: ✅ 完了, DETAIL_STEP: `-`,
@@ -196,17 +193,17 @@ If `CR_PROFILE` = `quick`:
        CR_PATH: {CR_PATH}, STEP_NUM: 3, STATE: ⏭️ スキップ（工程2に統合）, DETAIL_STEP: `-`,
        ARTIFACT_LINK: `[CRS-{CR}.md](03_change-requirements/CRS-{CR}.md)`
   12b. Set next command → `/xddp-04-specout {CR}`
-       （`DEVELOPMENT_MODE` によらず `/xddp-04-specout` を案内する。`new` の場合はそこで工程4a・4b・5の
-       スキップが記録され `/xddp-06-design` へ案内が連鎖する）
+       （`DEVELOPMENT_MODE` によらず `/xddp-04-specout` を案内する。`new` の場合はそこで工程4a・4b（工程5を飛ばす
+       プロファイルなら工程5も）のスキップが記録され、次の工程へ案内が連鎖する）
   13. Tell the user:
-     > `CR_PROFILE: quick` のため、工程2で軽量 ANA と CRS を統合生成し、CRS へ1ラウンドのAIレビューを実施しました。
+     > CR プロファイル `{CR_PROFILE}` の設定により、工程2で軽量 ANA と CRS を統合生成し、CRS へAIレビューを実施しました。
      > **次のコマンド:** `/xddp-04-specout {CR}`
      `UNANSWERED_COUNT` が 1 以上なら、「確認が必要な点のうち未回答: {UNANSWERED_COUNT} 件（CRS で ❓ 未決になっています）」を1行添える。
      `UNRESOLVED_RELATED_MODULES` が空でなければ、Step D と同じ ⚠️ の警告を添える。
   14. Stop（実ファイルの Step A・Step B・Step B2・Step C・Step D には到達しない。Step B3 のみ上記
-     手順10として quick パスからも実行する）。
+     手順10としてこの経路からも実行する）。
 
-Else（`CR_PROFILE` = `full`）:
+Else（`STEP_MERGE_CRS` = `false`）:
   下記の Step A 以降にそのまま進む。
 
 ## Step A: Generate Analysis Memo

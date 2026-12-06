@@ -59,7 +59,7 @@ Senior Requirements Engineer: Expert in UR/SR/SP hierarchical consistency and sp
 
 ## Downstream Readiness: CRS → CHD（工程5をスキップする経路。シニア開発者視点）
 
-`CR_PROFILE: quick` かつ `DEVELOPMENT_MODE: new` の場合、工程4（スペックアウト）と工程5（実装方式
+`NEXT_DOCUMENT_TYPE` が CHD のとき（新規開発モードで工程5を飛ばす CR プロファイルの場合）、工程4（スペックアウト）と工程5（実装方式
 検討）がともにスキップされ、CRS が CHD の直接の入力になる。この経路でのみ使用する。
 
 1. 各SPの「仕様」記述から、実装すべきインタフェース（関数シグネチャ・プロトコル・データ構造等）を

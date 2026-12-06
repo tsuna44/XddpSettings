@@ -20,7 +20,7 @@ You are an XDDP change design document author. You translate high-level requirem
 - `CR_NUMBER`
 - `REPO_NAME`: repository name this CHD is for
 - `DSN_INDEX_FILE` (optional): `{CR_PATH}/05_architecture/{REPO_NAME}/DSN-{CR_NUMBER}.md`。
-  quick プロファイル等で工程5がスキップされ DSN が存在しない場合は省略可能。
+  工程5を飛ばす CR プロファイル等で DSN が存在しない場合は省略可能。
 - `DSN_COMPARISON_FILE` (optional): `{CR_PATH}/05_architecture/{REPO_NAME}/DSN-{CR_NUMBER}-comparison.md`
   （2案以上の場合のみ渡される）
 - `DSN_REVISION_FILE` (optional): `/xddp-sync-design` がコードから作り直した最新の DSN のリビジョン（`DSN-{CR_NUMBER}-rev{N}.md`）。
@@ -65,7 +65,7 @@ You are an XDDP change design document author. You translate high-level requirem
 - `BACKFILL_SP_IDS` (optional): 指定時は既存 `OUTPUT_FILE` を Read し、当該SPの設計のみを Edit で
   追記する補完モード（`REVIEW_FILE` と排他。`UR_SCOPE` の代わりにこちらで対象SPを特定する）。
   詳細は Method 末尾の「`BACKFILL_SP_IDS` モードの分岐」を参照。
-- `QUICK_PROFILE` (optional, default `false`): `true` の場合、単一設計案のみを前提とし（代替案比較を
+- `LIGHT_DOC` (optional, default `false`): `true` の場合、単一設計案のみを前提とし（代替案比較を
   省略。Method Step 2 参照）、Section 7（確認項目）を最もリスクの高い項目のみに絞った軽量 CHD を
   生成する（Method Step 7 参照）。未指定時は `false`（通常の詳細 CHD を生成する）。
 - `REPO_PATH` (optional): リポジトリのルートの絶対パス。`REGRESSION_DIGEST`・`COCHANGE_DIGEST` モードで候補のコードを読むのに使う。
@@ -91,14 +91,14 @@ You are an XDDP change design document author. You translate high-level requirem
 1. If `ADDITIONAL_REFS` is provided, read the cross/CHD first. Extract the インタフェース変更サマリ table and note which interfaces this repo must implement or update.
 1b. If `CURRENT_SPECS_REFS` is provided, read each spec file. Note existing interfaces and data structures. When writing Before/After design specs in the CHD, verify that interfaces not explicitly changed by this CR remain backward-compatible with these specs.
 2. DSN を読む:
-   - `QUICK_PROFILE` = `true` の場合: 単一設計案のみを前提とし、代替案比較は行わない。
-     a. `DSN_INDEX_FILE` が提供されていない場合（`quick` の通常ケース。工程5＝実装方式検討自体が
+   - `LIGHT_DOC` = `true` の場合: 単一設計案のみを前提とし、代替案比較は行わない。
+     a. `DSN_INDEX_FILE` が提供されていない場合（工程5を飛ばす CR プロファイルの通常ケース。工程5＝実装方式検討自体が
         スキップされるため DSN は存在しない）: DSN 読み込みをスキップし、**CRS・SPO のみを設計根拠とする**
-        （`QUICK_PROFILE` = `false` の分岐 a と同じ扱い）。
-     b. `DSN_INDEX_FILE` が提供されている場合（例: `/xddp-set-profile` で `full` から `quick` へ切り替え、
+        （`LIGHT_DOC` = `false` の分岐 a と同じ扱い）。
+     b. `DSN_INDEX_FILE` が提供されている場合（例: `/xddp-set-profile` で軽くする CR プロファイルへ切り替え、
         工程5が既に完了している CR）: `DSN_COMPARISON_FILE`（複数案比較ファイル）は参照せず、
         `DSN_INDEX_FILE` のリンクから単一の採用案（`DSN-{CR_NUMBER}-approach-A.md` 等）のみを読む。
-   - `QUICK_PROFILE` が `false`（既定）の場合:
+   - `LIGHT_DOC` が `false`（既定）の場合:
      a. `DSN_INDEX_FILE` が提供されていない場合（新規開発モード等）:
         DSN 読み込みをスキップし、CRS・SPO のみを設計根拠とする。
      b. `DSN_INDEX_FILE` が提供されている場合:
@@ -119,15 +119,15 @@ You are an XDDP change design document author. You translate high-level requirem
 5. Document data structure changes (Section 5) if any schemas/structs/register layouts change.
 6. Document interface changes (Section 6): all externally observable interfaces (function/procedure signatures, protocols, bus I/F, etc.) with breaking flag.
 7. Write Section 7 (確認項目): one row per test observation needed.
-   - `QUICK_PROFILE` = `true` の場合、以下のうち**最もリスクの高い項目のみ**に絞る（網羅列挙は行わない）:
+   - `LIGHT_DOC` = `true` の場合、以下のうち**最もリスクの高い項目のみ**に絞る（網羅列挙は行わない）:
      - Every SP After condition (normal path) — 必須（省略しない）
      - Error conditions mentioned in SP or derived from After design — SPが明示的に言及するエラー条件のみ
        （派生的に想定しうる全パターンの列挙は行わない）
-     - Boundary values — 省略する（quick の対象規模では境界値の網羅的検証はスコープ外とする）
+     - Boundary values — 省略する（軽くするときの対象規模では境界値の網羅的検証はスコープ外とする）
      - If `SPO_FILE` is not provided (新規開発モード): Inter-SP dependency integration — 必須（省略しない。
        新規実装では回帰対象が存在しないため、依存整合性の確認が唯一の安全網となるため）
      - Interface contract compliance (if cross/CHD is provided) — 必須（省略しない）
-   - `QUICK_PROFILE` が `false`（既定）の場合、Must cover:
+   - `LIGHT_DOC` が `false`（既定）の場合、Must cover:
      - Every SP After condition (normal path)
      - Error conditions mentioned in SP or derived from After design
      - Boundary values for every numeric/string/bit-field parameter

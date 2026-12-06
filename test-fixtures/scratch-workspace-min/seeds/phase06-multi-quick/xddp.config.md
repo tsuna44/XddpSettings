@@ -12,7 +12,7 @@
 > `phase05-multi-quick/` で `CR_PROFILE: quick` かつ `HAS_CROSS=true` のため、工程5は
 > `xddp-05-arch/SKILL.md`「## Step -1」1（per-repo 方式比較スキップ・cross DSN のみ生成）を通り、
 > `05_architecture/cross/DSN-CR-2026-991-cross.md` のみが存在し per-repo DSN は存在しない
-> （progress.md 工程5行も `⏭️ スキップ（quick: cross DSN のみ生成）` — 同ステップ e の指示どおり）。
+> （progress.md 工程5行も `⏭️ スキップ（cross DSN のみ生成）` — 同ステップ e の指示どおり）。
 > 工程6の `HAS_CROSS` 解決はこの cross DSN の存在で true になるため、quick でも工程6の cross CHD
 > 生成分岐を検証できる（前工程までの成果物md自体は full 生成物を流用しており、quick 経路で実際に
 > 生成される簡略化ドキュメントの厳密な再現ではない点は他の quick 版シードと同様）。
