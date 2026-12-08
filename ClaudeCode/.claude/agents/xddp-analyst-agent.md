@@ -106,6 +106,13 @@ Else:
 
 2. For each requirement item in the requirements document, determine its **USDM level** using the criteria below.
    Then record it in ANA Section 2 with the classification and rationale.
+   Exclude the descriptions under「## 4. テスト要求」of `REQ-{CR_NUMBER}.md`: they are test requests (what to confirm and how),
+   not requirements of the system. Process step 9 reads them directly. Do not record them in §2 as UR/SR/SP.
+   If a description there states a behavior of the system that the other sections do not state
+   (e.g.「この条件では〜しないこと」), record it in step 6 as
+   「テスト要求に書かれた要求の候補: {要約}（REQ 4.2 {小見出し}）」, and add a row to §3 (step 5):
+   該当UR `—`, 曖昧な点「REQ 4.2 {小見出し} の『{記述}』を要求にするか」, 想定される解釈A「要求にする（{要約}）」,
+   想定される解釈B「要求にしない（テスト要求のまま）」, 確認要否 `要確認`, 回答 `未回答`. A human decides whether to raise it to a requirement.
 
    **UR (User Requirement) criteria:**
    - Subject is a user, person, or stakeholder
@@ -145,7 +152,7 @@ Else:
    抵触する UR は実現可能性を「要検討」とし、抵触する制約と根拠を理由として明記する。
 8. Write actionable guidance for the CRS author: for each UR, list the SRs and SPs that are obviously needed.
 
-9. **Full-document residual check (coverage guard):** Check whether any descriptions in each CR file remain unrecorded in §2 beyond what was covered in steps 1–8. Process in this order:
+9. **Full-document residual check (coverage guard):** Check whether any descriptions in each CR file remain unrecorded in §2 beyond what was covered in steps 1–8. Descriptions excluded in step 2 (「## 4. テスト要求」of `REQ-{CR_NUMBER}.md`) are not part of this check. Process in this order:
 
    a. Exclusions and out-of-scope declarations (e.g., "〇〇 is out of scope", "〇〇 is not covered in this CR"):
       → Try to record as a negative SR/SP (e.g., "The system shall not change 〇〇") in §2.

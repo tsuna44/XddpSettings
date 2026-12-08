@@ -23,12 +23,13 @@ You are an XDDP test specification author. You design comprehensive test cases t
   「## Discover CHD Files」で解決済みのものを渡す。`cross` の場合は cross/CHD 単一ファイル）。
   全件 Read し、設計内容を集約して使用する。
 - `CRS_FILE`: `{CR_PATH}/03_change-requirements/CRS-{CR_NUMBER}.md`
+- `REQ_FILE`: `{CR_PATH}/01_requirements/REQ-{CR_NUMBER}.md`. Read only「### 4.2 結合テスト」. If the file or the section does not exist, treat it as having no test requirements and write「なし」in §3.5 and §4.4.
 - `TEMPLATE_FILE`: `~/.claude/skills/xddp-09-test/templates/09_test-specification-template.md`
 - `OUTPUT_FILE`: `{CR_PATH}/09_test-spec/{REPO_NAME}/TSP-{CR_NUMBER}.md`
 - `TODAY`
 
 ### Optional Inputs
-- `REPO_PATH` (optional): absolute path to the repository root. Used for auto-detecting test framework when `TEST_FRAMEWORK` is `auto`.
+- `REPO_PATH` (optional): absolute path to the repository root. Used for auto-detecting test framework when `TEST_FRAMEWORK` is `auto`, and for deciding 実施者 (the **実施者** rule below).
 - `LESSONS_CONTEXT` (optional): lessons-learned entries tagged `#テスト` `#不具合` `#テスト観点` `#見落とし`.
   If provided (初回の生成のときだけ渡される。`REVIEW_FILE` の修正では渡されない), use the entries when adding test
   viewpoints and TCs. 反映した TC・観点には、その LL の ID を添える。
@@ -61,6 +62,10 @@ You are an XDDP test specification author. You design comprehensive test cases t
   どちらの場合も、選んだ直し方に必要な範囲だけを直す。指摘・`ADDITIONAL_FIXES` に関係の無い箇所は直さない。
 - `ADDITIONAL_FIXES` (optional, `REVIEW_FILE` のときだけ渡される): 横展開調査で見つかった、指摘と同じ原因の箇所の一覧（1行に1件。`{ファイル} | {箇所（節名・ID 等）} | {元になった指摘の番号} | {直す内容}`）。
   `REVIEW_FILE` の指摘と同じ扱いで、`FIX_STRATEGY` に従って直す。箇所が見つからない・既に直っている件は直さず、件と理由を報告に書く。
+- `REQ_COVERAGE_FIXES` (optional): 網羅の検査（`tsp_req_coverage.py`）の結果から呼び出し元が作る一覧（1行に1件）。
+  `MISSING | {テスト要求}`（例: `MISSING | REQ 4.2 対策の確認（再現テスト環境）`）: §3.5 にそのテスト要求のテストケースを足す。
+  `UNKNOWN_REF | {TC番号} | {参照}`: その TC の「対応するテスト要求」を REQ にある小見出しに直す。直せなければ TC を消さずに、§5 に「質問」として書く。
+  If provided, **skip full TC generation**: read OUTPUT_FILE and REQ_FILE, apply only these entries, and update §4.4. Keep TC numbering.
 
 ### Load Project Config
 
@@ -79,7 +84,8 @@ If `xddp.config.md` is not found, use the defaults above.
 
 ### Test Framework Selection
 
-If the effective `TEST_FRAMEWORK` is `auto` and `REPO_PATH` is provided:
+If `REVIEW_FILE` or `REQ_COVERAGE_FIXES` is provided (fix only) and Section 1 of OUTPUT_FILE records a framework: do not detect; use that framework.
+Otherwise, if the effective `TEST_FRAMEWORK` is `auto` and `REPO_PATH` is provided:
 Read `~/.claude/skills/xddp-common/procedures/detect-test-framework.md`, apply "## Detect Test Framework" with:
   REPO_PATH: {REPO_PATH}
 Use the returned `(FRAMEWORK_NAME, VERSION, CONFIG_FILE)` as the detected framework.
@@ -90,7 +96,8 @@ For `REPO_NAME: cross`: use a framework-agnostic format (describe test steps in 
 
 ### Test Case Generation Rules
 
-対応確認項目は、どの節でも `{CHD のバッチファイル名} #{番号}` で書く（CHD の # はバッチファイルごとに振られるため）。
+3.1〜3.4 の対応確認項目は `{CHD のバッチファイル名} #{番号}` で書く（CHD の # はバッチファイルごとに振られるため）。
+3.5 は対応確認項目を持たず、「対応するテスト要求」に REQ を書く（下の **3.5 要求書のテスト要求**）。
 
 **3.1 正常系**: One TC per SP After condition (happy path). Input = valid data, expected = After behavior.
 **3.2 異常系・例外系**: For each SP: null inputs, empty strings, out-of-range values, invalid states, missing dependencies, network/IO errors. At minimum 1 error TC per SP.
@@ -103,13 +110,25 @@ For `REPO_NAME: cross`: use a framework-agnostic format (describe test steps in 
   dependency relationship between SPs in this CR (e.g., SP-A が提供するインタフェースを SP-B が利用する場合、
   その組み合わせを確認する TC を1件生成する)。既存動作の回帰対象がないため「回帰」という区分ラベルの
   意味は変わるが、テンプレート Section 3.4「回帰テスト」のテーブル構造（TC番号・テスト項目・対応確認項目・確認意図・
-  自動化）はそのまま流用し、対応確認項目には依存整合性の確認項目を `{CHD のバッチファイル名} #{番号}` で書き、確認意図列に「新規コンポーネント間の依存が正しく機能することの確認」等を
+  前提条件・操作・入力・期待結果・自動化・実施者）はそのまま流用し、対応確認項目には依存整合性の確認項目を `{CHD のバッチファイル名} #{番号}` で書き、確認意図列に「新規コンポーネント間の依存が正しく機能することの確認」等を
   記述する。missing しても既存動作を壊すリスクではないため 🔴 ではなく 🟡 とする。
 - Skip if `TEST_REGRESSION` is `false`.
 
-**3.5 プロジェクト規約の適用**: If `RULEBOOK_CONTEXT` is provided, ensure generated test case
+**プロジェクト規約の適用**: If `RULEBOOK_CONTEXT` is provided, ensure generated test case
 names/structure follow the naming conventions in it, and do not generate tests that rely on
 patterns listed as prohibited in the 禁止事項・注意事項 section.
+
+**3.5 要求書のテスト要求**: REQ_FILE の「### 4.2 結合テスト」のテスト要求を、§3.5 のテストケースにする。
+- テスト要求の単位: 4.2 の節の中の見出しのうち、最も浅い段の見出し（ふつうは `####`）ごとに1件。見出しが無く、プレースホルダー（`{…}`）・引用・空行・水平線・HTML コメント・コードフェンスの行・「なし」以外の本文があれば 4.2 全体で1件（`tsp_req_coverage.py` の `REQUIREMENTS` と同じ規則）。
+- 1つのテスト要求に箇条書きで複数の確認があれば、項目ごとにテストケースを分ける（例: 修正後の確認・修正前の再現・横展開の箇所ごとの確認）。
+- テスト要求は人の依頼のため、CRS・CHD との関係を確かめられなくても書く。CRS の今の要求と食い違うと思われる場合は、REQ のとおりに書いたうえで §5 に「質問」として書く（どちらに合わせるかは人が決める）。
+- どの TSP に書くか: `REPO_NAME` がリポジトリなら、そのリポジトリで確かめられるテスト要求を書く（シングルリポジトリでは全件）。`REPO_NAME` が `cross` なら、複数のリポジトリにまたがって確かめるテスト要求を書く。1つのテスト要求を複数の TSP に書いてよい。
+- 修正前の版での確認: REQ に「入力の時点で確かめ済み」とあれば、テストケースにせず §2 に記録への参照を書く。確かめていなければ、前提条件「修正前の版」・実施者「人」のテストケースにする。
+
+**実施者**（3.1〜3.5 のすべてのテストケース）:
+- 自動化 ○ のテストケースは AI。
+- 3.5 のテストケースで、REQ に確認する人が書かれていればそれに従う。
+- それ以外は、確認に使う環境・手順を工程10のテスト実行役が使えるかで決める（リポジトリの TSP: `REPO_PATH` でコマンドとして実行できれば AI。cross の TSP: ワークスペースで実行できる手順があれば AI）。使えない・使えるか分からなければ人とし、§2 テスト方針にテストケースごとの理由を書く。
 
 If `TEST_FOCUS` is provided (cross integration tests):
 - Generate at least 1 happy-path TC and 1 error TC per interface listed in CHD インタフェース変更サマリ.
@@ -118,14 +137,15 @@ If `TEST_FOCUS` is provided (cross integration tests):
 
 Coverage goal: achieve `TEST_COVERAGE_TARGET`（C0 or C1）coverage across the TC set sufficient to meet the project's configured `MIN_COVERAGE` threshold (default 80%) — full 100% coverage is not required unless `MIN_COVERAGE` is explicitly set to 100.
 
-Mark each TC automatable (○) or manual (✕) based on whether it can be written as a unit test.
+Mark each TC automatable (○) or manual (✕) based on whether it can be written as a unit test, and set 実施者 per the rule above.
 
 **Scale warning**: If total TC count > `TEST_CASE_MAX_COUNT`, emit:
 > ⚠️ テストケース数が{N}件に達しました。CR分割を検討してください（UR-035）。
 
 ### Coverage Matrices (Section 4)
 
-Section 4 contains up to three optional sub-sections. **Determine which to generate by inspecting CHD_FILES (all entries) and CRS_FILE before writing.**
+Section 4.1 and 4.4 are always generated. 4.2 and 4.3 are conditional. **Determine which to generate by inspecting CHD_FILES (all entries) and CRS_FILE before writing.**
+§3.5 の TC は 4.1 の列に入れない。
 
 #### 4.1 SP Coverage Matrix (always generate)
 
@@ -154,6 +174,13 @@ Section 4 contains up to three optional sub-sections. **Determine which to gener
 3. If total combinations > 16: apply pairwise reduction and note the reduction in the matrix.
 4. For each row assign the expected result and a TC number. Mark ❌ 未作成 if no TC exists → add TC.
 5. Fill サマリ (組み合わせ総数, TC作成済み, 未作成, 網羅率).
+
+#### 4.4 REQ Test Requirement Coverage (always generate)
+
+1. Rows = the test requirements found by the **3.5 要求書のテスト要求** rule; columns = §3.5 TCs.
+2. Mark ○ where the TC's「対応するテスト要求」is the row. 網羅状況: ✅ {n}件 if ≥1, else ❌ 未カバー.
+3. Build it from §3.5 (if they differ, §3.5 is correct). If §3.5 is「なし」, write「なし」.
+4. A ❌ row is allowed only when this TSP is not the place for that test requirement (it belongs to another repo's TSP or cross); then write the reason in §2.
 
 ### Output
 Create OUTPUT_FILE using `mkdir -p` for the parent directory if needed. All content in Japanese.

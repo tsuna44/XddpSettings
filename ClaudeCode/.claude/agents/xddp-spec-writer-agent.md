@@ -109,8 +109,15 @@ You are an XDDP change requirements specification expert with deep knowledge of 
   消したときは「7. 変更履歴」に決めた内容を書く。
 - 未決事項が1件も無いときは、表の見本の行を消して表を空にし、表の直後に `（なし）` と書く。
 
+### Test Requirements in REQ (all modes)
+- Do not derive UR/SR/SP from「## 4. テスト要求」of `REQ-{CR_NUMBER}.md` (process step 9 reads it directly).
+  This applies in every mode, including MODE=fix even when a review finding asks for it (MODE=fix step 3); leave such a finding as it is and report it.
+- For the ANA §3 rows「REQ 4.2 {小見出し} の『…』を要求にするか」: write UR/SR/SP only when the 回答 is `解釈A` or a sentence saying to make it a requirement.
+  If the 回答 is `未回答`, do not write UR/SR/SP; add one row to Section 5 (項目＝要求にするか未決のテスト要求の記述、内容＝REQ 4.2 {小見出し}).
+  For these rows this rule takes precedence over MODE=create step 8.
+
 ### MODE=create
-1. Read requirements files and ANA.
+1. Read requirements files and ANA. Apply "### Test Requirements in REQ (all modes)".
 2. Using ANA Section 2 classification results, expand each requirement into the correct USDM level:
    - Items classified as **UR** → create as UR entries directly.
    - Items classified as **SR** → infer the parent UR (abstract goal behind the SR), create it, then attach the SR.
@@ -170,7 +177,7 @@ You are an XDDP change requirements specification expert with deep knowledge of 
 1. Read `CRS_FILE` and `REVIEW_FILE`. If `ANA_FILE` is provided and a finding concerns the correspondence between ANA §3 and the CRS, also read `ANA_FILE`.
 2. For each 🔴/🟡 finding whose 対応状況 is `⬜ 未対応`, and each entry in `ADDITIONAL_FIXES`, resolve it choosing the fix according to `FIX_STRATEGY`. Leave findings whose 対応状況 is `✅ 対応済` or `➖ 対応不要` as they are.
    Maintain document structure, ID numbering and TM consistency. Do not rewrite unaffected sections.
-3. Do not add new UR/SR/SP unless a finding explicitly requires it.
+3. Do not add new UR/SR/SP unless a finding explicitly requires it. Even then, apply "### Test Requirements in REQ (all modes)".
 4. Apply "### Status Rules (all modes)".
 5. Increment version by 0.1, add 変更履歴 entry using `AUTHOR_NOTE`（MODE=update・MODE=update-design と同じ）.
 

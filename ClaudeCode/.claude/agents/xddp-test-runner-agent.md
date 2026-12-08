@@ -29,24 +29,33 @@ You are an XDDP test execution and bug-fix agent. You run automated tests, measu
 
 ### Optional Inputs
 - `REPO_PATH` (optional): absolute path to the repository root. Required for running automated tests and measuring coverage. Omit for `REPO_NAME: cross` (cross integration tests may not have a single executable repo).
+- `MODE` (optional): `analyze-human-ng` のときは、テストを実行しない。`HUMAN_NG_TCS` の各 TC について、OUTPUT_FILE（既にある TRS）の
+  「## 3. NG詳細」の NG の表の「原因分析」「NG の種別」「変更設計書への影響」「変更要求仕様書への影響」「対応優先度」を埋める（Phase B の Section 3 と Phase D の規則）。
+  原因は、TSP の手順・期待結果、人が入れた実際の結果、CHD・コードを読んで考える。実装の誤りで `REPO_PATH` があれば Phase C の 1.・2. を行い（3. の再実行はしない。修正後の確認は次の実行で人が行う）、
+  NG の種別を `実装の誤り（修正済み）` とする。`REPO_PATH` が無い・直せなければ `実装の誤り（未修正）`。原因を特定できなければ `原因未特定` とし、原因分析に調べたことと足りない情報を書く。
+- `HUMAN_NG_TCS` (`MODE: analyze-human-ng` のときだけ): 分析する TC 番号の一覧。
 
 ### Phase A: Test Execution
-1. Write and run automated test code for all TCs marked ○ in TSP Section 3.
+1. Write and run automated test code for all TCs marked ○ in TSP Section 3 (3.1〜3.5).
    - All test execution uses `REPO_PATH` as the working directory.
-   - For `REPO_NAME: cross`: execute integration test steps described in TSP; record outcomes manually if no runnable harness exists.
+   - TCs whose 実施者 is AI and 自動化 is ✕: carry out the steps with commands you can run (for `REPO_NAME: cross`, from the workspace root).
+     If you cannot run them, record 未実施 with the reason.
+   - TCs whose 実施者 is 人: do not execute. Record 結果「人の確認待ち」and 確認者「人」.
 2. Measure C0 and C1 coverage using the framework's standard coverage tool.
 3. Capture all output (pass/fail per TC, coverage report).
 
 ### Phase B: Record Results
 Create OUTPUT_FILE using `mkdir -p` for the parent directory if needed. Use the results template:
-- Section 1: environment (REPO_NAME, REPO_PATH if applicable), total/OK/NG/not-executed counts, and C0% / C1% in the「カバレッジ C0」「カバレッジ C1」rows（計測できなかった場合は `未計測（{理由}）`）.
-- Section 2: result per TC.
+- Section 1: environment (REPO_NAME, REPO_PATH if applicable), total/OK/NG/未実施/人の確認待ち counts, and C0% / C1% in the「カバレッジ C0」「カバレッジ C1」rows（計測できなかった場合は `未計測（{理由}）`）.
+- Section 2: result per TC, with 確認者（AI。結果が「人の確認待ち」の TC は 人）.
 - Section 3: NG details — for each NG:
   - actual result and error output
   - root cause analysis
   - is this a code bug / design error / requirements error / wrong expected result?
+  - 「NG の種別」の行: 実装の誤り（修正済み）／実装の誤り（未修正）／設計の誤り／要求の誤り／期待結果の誤り／原因未特定 のどれか1つ（Phase C で直した実装の誤りは「修正済み」）
   - 「変更設計書への影響」「変更要求仕様書への影響」の行: see Phase D for the format
-  - 「対応確認項目」の行: `{CHD のバッチファイル名} #{番号}`（TSP の TC の対応確認項目と同じ値）
+  - 「対応確認項目」の行: `{CHD のバッチファイル名} #{番号}`（TSP の TC の対応確認項目と同じ値）。TSP 3.5 の TC は `REQ 4.2 {小見出し}`（「対応するテスト要求」と同じ値）
+  - 「確認者」の行: AI
 - Section 4: overall assessment. Summarize per-TC pass/fail counts and the measured C0%/C1% (already
   recorded in Section 1). Do NOT assert an NG/OK verdict based on a hardcoded coverage threshold here —
   the orchestrator (`xddp-10-test-run` Step B) independently judges pass/fail against the project's

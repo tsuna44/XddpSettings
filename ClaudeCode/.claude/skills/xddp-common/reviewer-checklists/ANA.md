@@ -12,7 +12,7 @@ Requirements Analyst: Expert in business requirements and user needs, skilled at
 
 ## Primary Checklist
 
-1. All URs from source requirements doc are listed in the UR table
+1. All URs from source requirements doc are listed in the UR table（REQ の「## 4. テスト要求」は UR/SR/SP にしないため対象外。そこに書かれた振る舞いの要求は §4 に「テスト要求に書かれた要求の候補」として挙がっているかを見る）
 2. Ambiguities are identified with concrete alternatives
 3. Missing requirements (error handling, non-functional, edge cases) are flagged
 4. Feasibility assessment has clear reasoning

@@ -60,17 +60,13 @@ For each `{repo}` in AFFECTED_REPOS（cross を除く）:
 
 Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
   CR_PATH: {CR_PATH}, STEP_NUM: 9, STATE: 🔄 進行中, DETAIL_STEP: `Step A: TSP生成中`
-（cross行の「レビュー」列を `—` に固定するのは、cross TSP に対する自動AIレビューループが
-存在しないため。6aのcross行は逆に「設計」列を `—` に固定しており、これは6aが「即時生成・
-レビューに時間がかかる」のに対し、9は「生成に時間がかかる・自動レビューが存在しない」という
-非対称な構造のためである）
 If `IS_MULTI`, append a per-repo progress table for step 9:
 ```markdown
 ## 工程9 テスト仕様書進捗（リポジトリ別）
 | リポジトリ | 生成 | レビュー | 完了日 |
 |---|---|---|---|
 {for each repo in AFFECTED_REPOS: | {repo} | ⏳ 未着手 | ⏳ 未着手 | - |}
-{if HAS_CROSS: | cross | ⏳ 未着手 | — | - |}
+{if HAS_CROSS: | cross | ⏳ 未着手 | ⏳ 未着手 | - |}
 ```
 Write back.
 
@@ -100,9 +96,11 @@ Let `WRITER_CALL_SHARED` =
   TODAY: {TODAY}
   MIN_COVERAGE: {MIN_COVERAGE}
   TEST_COVERAGE_TARGET: {TEST_COVERAGE_TARGET}
-（{repo} に依存しないため、Step A per-repo・Step A cross・Step B FIXER_PARAMS の3箇所から
-この1箇所の定義をそのまま参照できる。REPO_NAME は呼び出し箇所ごとに値が異なるため
-各呼び出し箇所に個別記述のまま残す）
+  CRS_FILE: {CR_PATH}/03_change-requirements/CRS-{CR}.md
+  REQ_FILE: {CR_PATH}/01_requirements/REQ-{CR}.md
+（{repo} に依存しないため、テスト設計役のすべての呼び出し〔Step A の per-repo・cross、Step A2 の補充、
+Step B の per-repo・cross の `FIXER_PARAMS`〕がこの1箇所の定義を展開する。REPO_NAME・REPO_PATH は
+呼び出し箇所ごとに値が異なるため各呼び出し箇所に書く）
 
 Update per-repo progress table for all repos in `AFFECTED_REPOS` at once: `| {repo} | 🔄 進行中 | ⏳ 未着手 | - |`
 
@@ -128,7 +126,6 @@ Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Discover CHD Files" with
 REPO_NAME: {repo}
 REPO_PATH: {REPOS_MAP[repo]}
 CHD_FILES: {CHD_CONTENT_FILES}
-CRS_FILE: {CR_PATH}/03_change-requirements/CRS-{CR}.md
 （{CR_PATH}/04_specout/{repo}/SPO-{CR}.md が存在する場合のみ追加）SPO_FILE: {CR_PATH}/04_specout/{repo}/SPO-{CR}.md
 VERIFY_FILE: {CR_PATH}/08_code-review/VERIFY-{CR}-{repo}.md (if exists)
 {TEST_TEMPLATE_FILE を展開}
@@ -144,7 +141,7 @@ RULEBOOK_CONTEXT: {RULEBOOK_CONTEXT}
 
 If `HAS_CROSS`, after all per-repo TSPs are done, generate cross integration test spec:
 
-Update per-repo progress table: `| cross | 🔄 進行中 | — | - |`
+Update per-repo progress table: `| cross | 🔄 進行中 | ⏳ 未着手 | - |`
 
 Read `{CR_PATH}/06_design/cross/CHD-{CR}-cross.md`.
 
@@ -158,7 +155,6 @@ Read `~/.claude/skills/xddp-common/procedures/load-steering-context.md`, apply "
 REPO_NAME: cross
 RULEBOOK_CONTEXT: {CROSS_RULEBOOK_CONTEXT}
 CHD_FILES: [{CR_PATH}/06_design/cross/CHD-{CR}-cross.md]
-CRS_FILE: {CR_PATH}/03_change-requirements/CRS-{CR}.md
 {TEST_TEMPLATE_FILE を展開}
 OUTPUT_FILE: {CR_PATH}/09_test-spec/cross/TSP-{CR}-cross.md
 TEST_FRAMEWORK: {TEST_FRAMEWORK}
@@ -168,7 +164,32 @@ TEST_FOCUS: |
   - Verify consumer repos can receive and handle responses from provider repos correctly.
 ```
 
-Update per-repo progress table: `| cross | ✅ 完了 | — | {TODAY} |`
+Update per-repo progress table: `| cross | ✅ 完了 | ⏳ 未着手 | - |`
+
+## Step A2: Check Test Requirement Coverage
+
+Let `REQ_COVERAGE_REMAINS` = 空.
+Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-09-test/scripts/tsp_req_coverage.py check --cr-path {CR_PATH} --cr {CR}` → `COVERAGE`.
+終了コードが 0・1 以外（スクリプトが無い・実行時エラー）なら、⚠️ で人に伝えてこの Step を飛ばす（`REQ_COVERAGE_REMAINS` = 「網羅の検査を実行できませんでした: {エラー}」）。
+`COVERAGE.WARNINGS` は ⚠️ で人に伝える。
+
+終了コードが 1 なら、TSP ごとに `REQ_COVERAGE_FIXES` を作る（1回だけ）:
+- `UNKNOWN_REFS` の各件: その `tsp_file` に `UNKNOWN_REF | {tc} | {ref}`。
+- `MISSING` の各件の行き先:
+  - `IS_MULTI` が偽: 唯一のリポジトリの TSP。
+  - `IS_MULTI` が真: 人に1回だけ尋ねる（> 次のテスト要求がどの TSP にもありません: {MISSING}。それぞれをどの TSP に足しますか（`AFFECTED_REPOS` のリポジトリ名／`HAS_CROSS` なら cross／足さない）？）。「足さない」は足さない。
+  行き先の TSP に `MISSING | {テスト要求}`。
+行がある TSP ごとに **Agent tool** `subagent_type=xddp-test-writer-agent`（REPO_NAME・RULEBOOK_CONTEXT・TEST_FRAMEWORK・OUTPUT_FILE は Step A のその TSP の呼び出しと同じ値）:
+```
+{WRITER_CALL_SHARED を展開}
+REPO_NAME: {repo または cross}
+（リポジトリのときだけ追加）REPO_PATH: {REPOS_MAP[repo]}
+RULEBOOK_CONTEXT: {Step A と同じ}
+TEST_FRAMEWORK: {Step A と同じ}
+OUTPUT_FILE: {その TSP}
+REQ_COVERAGE_FIXES: {その TSP の行}
+```
+その後、もう一度スクリプトを実行する。まだ `MISSING`・`UNKNOWN_REFS` があれば、⚠️ で一覧を示し `REQ_COVERAGE_REMAINS` とする（止めない）。
 
 ## Step B: Test Spec Review Loop (up to `REVIEW_MAX_ROUNDS.TSP` rounds)
 
@@ -197,12 +218,13 @@ Read `~/.claude/skills/xddp-common/procedures/review-loop.md`, apply "## Review 
   DOCUMENT_TYPE: TSP
   CONFIG_KEY: REVIEW_MAX_ROUNDS.TSP
   TARGET_FILE: {CR_PATH}/09_test-spec/{repo}/TSP-{CR}.md
-  REFERENCE_FILES: [{CHD_CONTENT_FILES を展開}, {CR_PATH}/03_change-requirements/CRS-{CR}.md, （{CR_PATH}/04_specout/{repo}/SPO-{CR}.md が存在する場合のみ追加）{CR_PATH}/04_specout/{repo}/SPO-{CR}.md]
+  REFERENCE_FILES: [{CHD_CONTENT_FILES を展開}, {CR_PATH}/03_change-requirements/CRS-{CR}.md, （{CR_PATH}/04_specout/{repo}/SPO-{CR}.md が存在する場合のみ追加）{CR_PATH}/04_specout/{repo}/SPO-{CR}.md, （{CR_PATH}/01_requirements/REQ-{CR}.md が存在する場合のみ追加）{CR_PATH}/01_requirements/REQ-{CR}.md]
   REVIEW_OUTPUT_FILE: {CR_PATH}/09_test-spec/{repo}/review/09_test-spec-review.md
   FIXER_AGENT: xddp-test-writer-agent
   FIXER_PARAMS:
     {WRITER_CALL_SHARED を展開}
     REPO_NAME: {repo}
+    REPO_PATH: {REPOS_MAP[repo]}
     TEST_FRAMEWORK: {REPO_TEST_FRAMEWORK}
     RULEBOOK_CONTEXT: {RULEBOOK_CONTEXT}
     OUTPUT_FILE: {TSP_OUTPUT_FILE を展開}
@@ -217,6 +239,33 @@ Read `~/.claude/skills/xddp-common/procedures/review-loop.md`, apply "## Review 
 
 Update per-repo progress table: `| {repo} | ✅ 完了 | ✅ 完了 | {TODAY} |`
 
+If `HAS_CROSS`:
+Update per-repo progress table: `| cross | ✅ 完了 | 🔄 進行中 | - |`
+Read `~/.claude/skills/xddp-common/procedures/load-steering-context.md`, apply "## Load Steering Context" with:
+  XDDP_DIR: {XDDP_DIR}, INCLUDE_CROSS: true（`REPO_NAME` は渡さない）
+→ let `CROSS_RULEBOOK_CONTEXT`.
+Read `~/.claude/skills/xddp-common/procedures/review-loop.md`, apply "## Review Loop" with:
+  DOCUMENT_TYPE: TSP
+  CONFIG_KEY: REVIEW_MAX_ROUNDS.TSP
+  TARGET_FILE: {CR_PATH}/09_test-spec/cross/TSP-{CR}-cross.md
+  REFERENCE_FILES: [{CR_PATH}/06_design/cross/CHD-{CR}-cross.md, {CR_PATH}/03_change-requirements/CRS-{CR}.md, （存在する場合のみ追加）{CR_PATH}/04_specout/cross/SPO-{CR}-cross.md, （存在する場合のみ追加）{CR_PATH}/01_requirements/REQ-{CR}.md]
+  REVIEW_OUTPUT_FILE: {CR_PATH}/09_test-spec/cross/review/09_test-spec-cross-review.md
+  FIXER_AGENT: xddp-test-writer-agent
+  FIXER_PARAMS:
+    {WRITER_CALL_SHARED を展開}
+    REPO_NAME: cross
+    TEST_FRAMEWORK: {TEST_FRAMEWORK}
+    RULEBOOK_CONTEXT: {CROSS_RULEBOOK_CONTEXT}
+    OUTPUT_FILE: {CR_PATH}/09_test-spec/cross/TSP-{CR}-cross.md
+    REVIEW_FILE: {CR_PATH}/09_test-spec/cross/review/09_test-spec-cross-review.md
+  PROGRESS_CR_PATH: {CR_PATH}
+  PROGRESS_STEP_NUM: 9
+  METRICS_TARGET: cross
+  EXTRA_REVIEWER_PARAMS: {per-repo と同じ}
+Update per-repo progress table: `| cross | ✅ 完了 | ✅ 完了 | {TODAY} |`
+
+After all review loops: run `tsp_req_coverage.py check` again（Step A2 と同じコマンド。補充はしない）。`MISSING`・`UNKNOWN_REFS` があれば `REQ_COVERAGE_REMAINS` をその一覧に置き換える（無ければ空にする）。
+
 ## Step B2: Human Review Gate
 
 Build `ARTIFACTS_TEXT` by expanding the following (AFFECTED_REPOS/HAS_CROSS are already resolved
@@ -227,6 +276,9 @@ in this skill's scope):
   - AIレビュー: `{CR_PATH}/09_test-spec/{repo}/review/09_test-spec-review.md`
 {if HAS_CROSS:}
 - cross: `{CR_PATH}/09_test-spec/cross/TSP-{CR}-cross.md`
+  - AIレビュー: `{CR_PATH}/09_test-spec/cross/review/09_test-spec-cross-review.md`
+{if REQ_COVERAGE_REMAINS is not empty:}
+- ⚠️ 要求書のテスト要求の漏れ: {REQ_COVERAGE_REMAINS}
 ```
 
 Read `~/.claude/skills/xddp-common/procedures/human-review-gate.md`, apply "## Human Review Gate" with:
@@ -249,6 +301,9 @@ If `CHANGED`:
       MIN_COVERAGE: {MIN_COVERAGE}
       TEST_COVERAGE_TARGET: {TEST_COVERAGE_TARGET}
       （`STEP_LIGHT_REVIEW` = `true` の場合のみ追加）LIGHT_REVIEW: `true`
+- If `HAS_CROSS`: apply "## Final Review Pass" in the same way for the cross TSP
+  （TARGET_FILE: {CR_PATH}/09_test-spec/cross/TSP-{CR}-cross.md、REFERENCE_FILES・OUTPUT_FILE は Step B の cross のレビューと同じ）。
+- After the Final Review Pass: run `tsp_req_coverage.py check` again（Step A2 と同じコマンド）。`MISSING`・`UNKNOWN_REFS` があれば ⚠️ で人に示す（止めない。人の修正で §3.5 が変わり得るため）。
 
 ## Step C: Mark Test Spec Complete
 

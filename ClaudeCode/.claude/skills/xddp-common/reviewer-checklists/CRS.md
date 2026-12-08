@@ -20,7 +20,7 @@ Senior Requirements Engineer: Expert in UR/SR/SP hierarchical consistency and sp
 4. TM correctly maps UR → SR → SP with no gaps
 5. No contradictions between requirements
 6. USDM structure: requirement + reason + specification
-7. New edge cases and error specifications are present
+7. New edge cases and error specifications are present（REQ の「## 4. テスト要求」はテスト要求で、CRS の要求・仕様にしないため、そこにだけ書かれた振る舞いが CRS に無いことを指摘しない。要求にするかは ANA §3 の行で人が決める〔9. を見る〕）
 8. **USDM semantic review points（言語判断が必要な観点。機械検査 `LINT_RESULTS.crs` とは別に確認する）:**
    - 各 SR が振る舞い（動詞連鎖）で書かれ、動詞が 5〜7 個程度に収まっているか（8 個以上なら分割を提案）（出典: AFFORDD USDM小冊子 基礎編 4.2.2）
    - SR の各動詞＋目的語に仕様グループが 1 対 1 対応しているか（対応する仕様グループの欠落を検出）（出典: 補足編 2.3）
@@ -32,6 +32,8 @@ Senior Requirements Engineer: Expert in UR/SR/SP hierarchical consistency and sp
 9. REFERENCE_FILES に ANA が含まれる場合: ANA §3 の各行と CRS の対応を確かめる。
    - 「回答」に人の答えがある行: 該当の項目がその答えのとおりに書かれているか
    - 「回答」が `未回答` の行: 該当の項目が `❓ 未決` で、「5. 未決事項」に行があるか。
+     ただし曖昧な点が「REQ 4.2 {小見出し} の『…』を要求にするか」の行は、未回答なら UR/SR/SP を作らず
+     「5. 未決事項」にだけ行があればよい（該当の項目が無いことを指摘しない。解釈B を断りなく採用したとみなさない）。
      該当の項目が `確定` の場合は、「7. 変更履歴」に人が決めた記録があれば指摘しない。
      記録が無く、解釈の一方が断りなく採用されていれば重大
 

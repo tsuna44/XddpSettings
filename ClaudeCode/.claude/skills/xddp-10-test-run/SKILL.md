@@ -53,6 +53,27 @@ Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Resolve HAS_CROSS" with:
    Wait for user response. If the user does not choose to continue, stop.
    （工程9 の ✅ は `/xddp-09-test` の Step B2 人レビューゲート通過後にのみ付与される。）
 
+3. **人の確認の再開:** progress.md の工程10a が `⏸ 中断` で、詳細ステップが `人の確認待ち` で始まる場合:
+   詳細ステップが `未実施を含む` を含めば `INCLUDE_NOT_RUN` = true（Step A2 にそのまま渡す）、含まなければ false。
+   Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-10-test-run/scripts/trs_human.py pending --cr-path {CR_PATH} --cr {CR}`（`INCLUDE_NOT_RUN` なら `--include-not-run` を付ける）→ `PENDING`.
+   - `PENDING.TSP_NEWER` が空: `RUN_NO` = `PENDING.RUN_NO` とし（Step A の採番は行わない）、Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
+     CR_PATH: {CR_PATH}, STEP_NUM: 10a, STATE: 🔄 進行中, DETAIL_STEP: `Step A2: 人の確認`
+     Step A を飛ばして「## Step A2: Human Confirmation」へ進む。
+   - `PENDING.TSP_NEWER` が空でない: 「TSP が前回のテスト結果より新しいため、テストを最初から実行します」と伝え、Step A へ進む（新しい実施回数で実行する）。
+
+## Shared Definitions
+
+Let `RUNNER_CALL_SHARED` =
+  CR_NUMBER: {CR}
+  CRS_FILE: {CR_PATH}/03_change-requirements/CRS-{CR}.md
+  RESULTS_TEMPLATE: ~/.claude/skills/xddp-10-test-run/templates/10_test-results-template.md
+  TODAY: {TODAY}
+  RUN_NUMBER: {RUN_NO}
+（{repo} に依存しないため、Step A の per-repo・cross と Step A2 の呼び出しがこの1箇所の定義を展開する。
+`RUN_NO` は Step A の採番か Step -1 の 3. で決まり、展開は呼び出しの時点で行う。
+TSP_FILE・CHD_FILES・OUTPUT_FILE・REPO_NAME・REPO_PATH は呼び出し箇所ごとに値が異なるため
+ここには含めない）
+
 ## Step A: Execute Tests (per repo)
 
 Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
@@ -75,16 +96,6 @@ If `IS_MULTI`, append per-repo progress table for step 10a:
 {for each repo in AFFECTED_REPOS: | {repo} | ⏳ 未着手 | - |}
 {if HAS_CROSS: | cross | ⏳ 未着手 | - |}
 ```
-
-Let `RUNNER_CALL_SHARED` =
-  CR_NUMBER: {CR}
-  CRS_FILE: {CR_PATH}/03_change-requirements/CRS-{CR}.md
-  RESULTS_TEMPLATE: ~/.claude/skills/xddp-10-test-run/templates/10_test-results-template.md
-  TODAY: {TODAY}
-  RUN_NUMBER: {RUN_NO}
-（{repo} に依存しないため、Step A per-repo・cross の両方からこの1箇所の定義をそのまま参照できる。
-TSP_FILE・CHD_FILES・OUTPUT_FILE・REPO_NAME・REPO_PATH は呼び出し箇所ごとに値が異なるため
-ここには含めない）
 
 For each `{repo}` in `AFFECTED_REPOS`:
 
@@ -120,7 +131,38 @@ OUTPUT_FILE: {CR_PATH}/10_test-results/cross/TRS-{CR}-{RUN_NO}.md
 
 Update per-repo progress table: `| cross | ✅ 完了 | {TODAY} |`
 
-Read all TRS files.
+Read all TRS files. Then go to Step A2.
+
+## Step A2: Human Confirmation
+
+Step A2 は `INCLUDE_NOT_RUN`（既定 false。Step -1 の 3. で決めた値、または Step B の未実施の分岐 A からは true）で動く。
+
+1. Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-10-test-run/scripts/trs_human.py pending --cr-path {CR_PATH} --cr {CR}`（`INCLUDE_NOT_RUN` なら `--include-not-run` を付ける）→ `PENDING`.
+   `PENDING.WARNINGS` は ⚠️ で人に伝える。`PENDING.ITEMS` が空なら 3. へ。
+2. 一覧を示し、1回だけ尋ねる:
+   > 次のテストケースは人の確認が必要です（{n}件）。
+   > | TC | リポジトリ | テスト項目 | 確認環境 | 前提条件 | 手順 | 期待結果 | 前回の人の結果 |
+   > 1. 今入れる（テストケースごとに OK／NG と観測値。前回の人の結果がある TC は「前回のまま」も選べる）
+   > 2. 後で入れる
+   - 1: 答えを `{CR_PATH}/10_test-results/{repo}/work/human-results-{RUN_NO}.json` に書き、
+     Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-10-test-run/scripts/trs_human.py record --cr-path {CR_PATH} --cr {CR} --input {JSON ファイル}`（リポジトリごとのファイルを `--input` で並べる）。「前回のまま」は `carried_from` を付ける。
+     終了コード 1 なら `errors` を示して答え直してもらう。答えなかった TC が残れば、3. の後に 2 と同じに扱う。
+   - 2: 3. の後に止める（4. の「止める」）。
+3. **人の NG の分析:** `trs_human.py pending` をもう一度実行し（1. と同じ引数）、`UNANALYZED_NGS`（確認者が人で、NG の種別が未記入の NG。前回の中断の前に入れた NG も含む）がある TRS ごとに **Agent tool** `subagent_type=xddp-test-runner-agent`:
+   ```
+   {RUNNER_CALL_SHARED を展開}
+   REPO_NAME: {その TRS のリポジトリ（または cross）}
+   REPO_PATH: {REPOS_MAP[repo]}（cross では渡さない）
+   TSP_FILE: {Step A と同じパス}
+   CHD_FILES: {リポジトリなら「## Discover CHD Files」を apply して得る。cross なら [{CR_PATH}/06_design/cross/CHD-{CR}-cross.md]}
+   OUTPUT_FILE: {その TRS}
+   MODE: analyze-human-ng
+   HUMAN_NG_TCS: {その TRS の UNANALYZED_NGS の TC}
+   ```
+4. 人の確認待ち（`INCLUDE_NOT_RUN` なら未実施も）が残っていれば: Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
+   CR_PATH: {CR_PATH}, STEP_NUM: 10a, STATE: ⏸ 中断, DETAIL_STEP: `人の確認待ち（{残りの件数}件）`（`INCLUDE_NOT_RUN` なら `人の確認待ち（未実施を含む・{残りの件数}件）`）
+   「確認が終わったら `/xddp-10-test-run {CR}` を再実行してください。AI のテストは実行し直さず、人の結果の入力から続けます」と伝えて止める。
+   残っていなければ Step B へ。
 
 ## Step B: Handle Test Results
 
@@ -130,6 +172,18 @@ Let `COV_THRESHOLD` = `MIN_COVERAGE`（CR Resolution で取得済み）。
 Let `MEASURED_COVERAGE`（repo毎）= 各 TRS の Section 1 の表のうち、`TEST_COVERAGE_TARGET` が `C0` なら
 「カバレッジ C0」の行、`C1`（デフォルト）なら「カバレッジ C1」の行の値。値が `未計測（{理由}）` の repo（`cross` は計測しない）は比較から外し、
 人への報告に `⚠️ {repo}: カバレッジ未計測（{理由}）のため目標との比較から外しました` と1行添える。
+
+「全 TC 合格」は、この実施回数のすべての TRS の §1 で NG・未実施・人の確認待ちがどれも 0 件であることとする（下の未実施の分岐で B を選んだ場合は、未実施を除いて判定する）。
+
+**If NG が 0 件で、未実施が 1 件以上:**（人の確認待ちは Step A2 で 0 件になっている）
+- `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-10-test-run/scripts/trs_human.py pending --cr-path {CR_PATH} --cr {CR} --include-not-run` の未実施の一覧（理由つき）を示し、尋ねる:
+  > A（人が実施して結果を入れる）: Step A2 を `INCLUDE_NOT_RUN: true` で行う（人の NG の分析を含む）。その後 Step B をやり直す
+  > B（未実施のまま進む）: 理由を入力してください。TRS の「## 4. テスト実施の所見」に理由を書き、全 TC 合格と同じ扱いで進む（DETAIL_STEP: `未実施 {n}件（人承認済み）`）
+  > C（環境を直して再実行する）: 工程10a を ⏸ 中断（DETAIL_STEP: `Step B: 未実施あり`）にして止める。直した後に `/xddp-10-test-run {CR}` を再実行する
+- B を選んだ後は、下のカバレッジの判定（全 TC 合格の2つの分岐）に進む。カバレッジを満たす分岐では 10a の DETAIL_STEP を `-` の代わりに `未実施 {n}件（人承認済み）` とする。カバレッジ未達で人が A を選んだときの DETAIL_STEP は `未実施 {n}件・カバレッジ目標未達（人承認済み）` とし、両方の承認を残す
+- C: Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
+    CR_PATH: {CR_PATH}, STEP_NUM: 10a, STATE: ⏸ 中断, DETAIL_STEP: `Step B: 未実施あり`
+  を行って止める。
 
 **If all TCs pass and MEASURED_COVERAGE ≥ COV_THRESHOLD% (all repos + cross/ if applicable):**
 - Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
@@ -186,7 +240,7 @@ Let `MEASURED_COVERAGE`（repo毎）= 各 TRS の Section 1 の表のうち、`T
 
 Read TRS Section 3 for each `{repo}` in `AFFECTED_REPOS` whose
 `{CR_PATH}/10_test-results/{repo}/TRS-{CR}-{RUN_NO}.md`「## 1. テスト実施概要」の `NG` 件数が
-1件以上であったもの（b-1 の判定基準と同一の基準を用いる）。If `HAS_CROSS`, also read
+1件以上であったもの（b-1 の静的検証の対象とは別。設計の誤り・要求の誤りだけの repo も読む）。If `HAS_CROSS`, also read
 `{CR_PATH}/10_test-results/cross/TRS-{CR}-{RUN_NO}.md` Section 3 と同様に確認する（この場合の
 `{repo}` は `cross` として扱い、以下 `DESIGN_IMPACT_REPOS` は `cross` を含みうる集合とする）。
 Let `DESIGN_IMPACT_REPOS` = the subset of those repos（`cross` を含む）whose TRS Section 3 records
@@ -200,8 +254,8 @@ at least one NG entry whose「変更設計書への影響」or「変更要求仕
 - Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
     CR_PATH: {CR_PATH}, STEP_NUM: 10b, STATE: 🔄 進行中
 - Re-run static verification for each `{repo}` in `AFFECTED_REPOS` whose
-  `{CR_PATH}/10_test-results/{repo}/TRS-{CR}-{RUN_NO}.md`「## 1. テスト実施概要」の `NG` 件数が
-  1件以上であったもの（`DESIGN_IMPACT_REPOS` に含まれる repo も、Phase C が実装バグ部分を
+  `{CR_PATH}/10_test-results/{repo}/TRS-{CR}-{RUN_NO}.md`「## 3. NG詳細」に、「NG の種別」が `実装の誤り（修正済み）` の NG、
+  または「NG の種別」がテンプレートのまま（`／` を含む）・行が無い NG があるもの（`DESIGN_IMPACT_REPOS` に含まれる repo も、Phase C が実装バグ部分を
   修正している可能性があるため対象から除外しない。`cross` はこのループの対象に含めない —
   `xddp-test-runner-agent.md`「REPO_PATH (optional)」の契約上 `cross` は単一の実行可能な
   リポジトリパスを持たず、Phase C のコード修正対象になり得ないため、cross TRS 上のNGは常に
@@ -289,13 +343,23 @@ If `DESIGN_IMPACT_REPOS` is not empty:
   revert 案内には自然に登場しない。この括弧書きは実装者・実行 AI 向けの生成指示であり、ユーザーへは
   表示しない）
 
-**b-3: 実装バグのみだった場合の案内（`DESIGN_IMPACT_REPOS` が空の場合のみ）**
-If `DESIGN_IMPACT_REPOS` is empty:
+Let `HOLD_NGS` = この実施回数の全 TRS（cross を含む）の NG のうち、「NG の種別」が `期待結果の誤り`・`原因未特定`・`実装の誤り（未修正）` のもの。
+
+**b-4: コードを直していない NG の案内（`HOLD_NGS` が空でない場合のみ）**
+If `HOLD_NGS` is not empty:
+- Tell the user, listing each NG（TRS・NG 番号・TC・確認者・NG の種別・原因分析の要旨）:
+  > ❌ 次の NG はコードが直っていないため、このまま再実行しても同じ結果になります。
+  > - 期待結果の誤り: `/xddp-revise {CR} test` で TSP を直してから `/xddp-10-test-run {CR}` を再実行してください。
+  > - 原因未特定: TRS の原因分析を見て、原因を調べてください。コードを直したら `/xddp-feedback {CR} code`、設計を直すなら `/xddp-revise {CR} design` を実行してから再実行してください。人の確認結果の誤りなら、再実行して入れ直してください。
+  > - 実装の誤り（未修正）: 原因分析の箇所を直してから再実行してください。
+
+**b-3: 実装バグのみだった場合の案内（`DESIGN_IMPACT_REPOS`・`HOLD_NGS` がともに空の場合のみ）**
+If `DESIGN_IMPACT_REPOS` and `HOLD_NGS` are both empty:
 - Instruct user to run `/xddp-10-test-run {CR}`.
 
 Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
   CR_PATH: {CR_PATH}, STEP_NUM: 10a, STATE: 🔁 差し戻し
-（b-2・b-3 いずれの場合も再実行が必要な状態であることに変わりはないため、進捗更新は分岐後に1回だけ
+（b-2〜b-4 いずれの場合も再実行が必要な状態であることに変わりはないため、進捗更新は分岐後に1回だけ
 共通で行う。）
 
 ## Step C: Update TM with Test Cases

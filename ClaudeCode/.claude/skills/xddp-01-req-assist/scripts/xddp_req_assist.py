@@ -58,6 +58,7 @@ CHECKLISTS_DIR = SKILLS_ROOT / "xddp-common" / "reviewer-checklists"
 
 sys.path.insert(0, str(SKILLS_ROOT / "xddp-common" / "scripts"))
 from xddp_config import VALID_DEVELOPMENT_MODES, resolve_dev_mode  # noqa: E402
+from md_sections import headings, norm, placeholders, section_range  # noqa: E402
 
 ASSIST_SUBDIR = "req-assist"
 DRAFT_AGENT = "xddp-req-draft-agent"
@@ -86,9 +87,6 @@ NAME_RE = re.compile(r"^[a-z0-9-]+$")
 DOCTYPE_RE = re.compile(r"^[A-Z]+$")
 FILE_RE = re.compile(r"^[A-Za-z0-9_.{}-]+\.md$")
 DIR_RE = re.compile(r"^[a-z0-9_-]+$")
-HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*$")
-PLACEHOLDER_RE = re.compile(r"\{[^{}\n]+\}")
-CODE_SPAN_RE = re.compile(r"`[^`\n]*`")
 INPUT_KEY_RE = re.compile(r"`([A-Z][A-Z0-9_]*)`")
 
 
@@ -205,55 +203,6 @@ def expand(doc: dict, cr: str | None) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# Markdown の節
-# ---------------------------------------------------------------------------
-
-def _headings(lines):
-    """[(idx, level, text)]。コードフェンスの中は除く。"""
-    out, fence = [], False
-    for i, line in enumerate(lines):
-        if line.strip().startswith("```"):
-            fence = not fence
-            continue
-        if fence:
-            continue
-        m = HEADING_RE.match(line)
-        if m:
-            out.append((i, len(m.group(1)), m.group(2)))
-    return out
-
-
-def _section_range(lines, heads, pos):
-    """heads[pos] の節の本文の (start, end)。"""
-    idx, level, _ = heads[pos]
-    end = len(lines)
-    for j in range(pos + 1, len(heads)):
-        if heads[j][1] <= level:
-            end = heads[j][0]
-            break
-    return idx + 1, end
-
-
-def _placeholders(lines, start, end):
-    found, fence = [], False
-    for i in range(start, end):
-        line = lines[i]
-        if line.strip().startswith("```"):
-            fence = not fence
-            continue
-        if fence or line.lstrip().startswith(">"):
-            continue
-        body = CODE_SPAN_RE.sub("", line)
-        for m in PLACEHOLDER_RE.finditer(body):
-            found.append({"line": i + 1, "text": m.group(0)})
-    return found
-
-
-def _norm(text: str) -> str:
-    return re.sub(r"\s+", " ", text.strip())
-
-
-# ---------------------------------------------------------------------------
 # サブコマンド
 # ---------------------------------------------------------------------------
 
@@ -343,12 +292,12 @@ def cmd_check_input(args) -> None:
         res["warnings"].append(f"入力ファイルを読めません: {e}")
         _print(res)
         return
-    heads = _headings(lines)
+    heads = headings(lines)
     for pos, (_, level, text) in enumerate(heads):
         if level != 2 or "（任意）" in text or text.endswith("変更履歴"):
             continue
-        start, end = _section_range(lines, heads, pos)
-        if _placeholders(lines, start, end):
+        start, end = section_range(lines, heads, pos)
+        if placeholders(lines, start, end):
             res["unfilled_sections"].append(text)
     _print(res)
 
@@ -376,23 +325,23 @@ def cmd_check_draft(args) -> None:
         res["errors"] = [f"REQ を読めません: {e}"]
         _print(res)
         sys.exit(1)
-    heads = _headings(lines)
+    heads = headings(lines)
     for item in ctx["REQ_REQUIRED"]:
-        sec, sub = _norm(item["section"]), _norm(item["heading"])
-        spos = next((k for k, h in enumerate(heads) if _norm(h[2]) == sec), None)
+        sec, sub = norm(item["section"]), norm(item["heading"])
+        spos = next((k for k, h in enumerate(heads) if norm(h[2]) == sec), None)
         if spos is None:
             res["missing"].append({"section": item["section"], "heading": item["heading"],
                                    "reason": "節がありません"})
             continue
-        s_start, s_end = _section_range(lines, heads, spos)
+        s_start, s_end = section_range(lines, heads, spos)
         hpos = next((k for k, h in enumerate(heads)
-                     if s_start <= h[0] < s_end and h[1] > heads[spos][1] and _norm(h[2]) == sub), None)
+                     if s_start <= h[0] < s_end and h[1] > heads[spos][1] and norm(h[2]) == sub), None)
         if hpos is None:
             res["missing"].append({"section": item["section"], "heading": item["heading"],
                                    "reason": "小見出しが節の中にありません"})
             continue
-        h_start, h_end = _section_range(lines, heads, hpos)
-        for ph in _placeholders(lines, h_start, h_end):
+        h_start, h_end = section_range(lines, heads, hpos)
+        for ph in placeholders(lines, h_start, h_end):
             res["placeholders"].append({"section": item["section"], "heading": item["heading"], **ph})
     res["ok"] = not res["missing"] and not res["placeholders"]
     _print(res)

@@ -198,7 +198,7 @@ If `STEP_MERGE_CRS` = `true`:
   13. Tell the user:
      > CR プロファイル `{CR_PROFILE}` の設定により、工程2で軽量 ANA と CRS を統合生成し、CRS へAIレビューを実施しました。
      > **次のコマンド:** `/xddp-04-specout {CR}`
-     `UNANSWERED_COUNT` が 1 以上なら、「確認が必要な点のうち未回答: {UNANSWERED_COUNT} 件（CRS で ❓ 未決になっています）」を1行添える。
+     `UNANSWERED_COUNT` が 1 以上なら、「確認が必要な点のうち未回答: {UNANSWERED_COUNT} 件（CRS で ❓ 未決になっています。テスト要求を要求にするかの行は「5. 未決事項」にだけ載ります）」を1行添える。
      `UNRESOLVED_RELATED_MODULES` が空でなければ、Step D と同じ ⚠️ の警告を添える。
   14. Stop（実ファイルの Step A・Step B・Step B2・Step C・Step D には到達しない。Step B3 のみ上記
      手順10としてこの経路からも実行する）。
@@ -276,7 +276,8 @@ ANA §3 の「要確認」の行を人に尋ね、答えを ANA に書く。
    `{回答}` は、`A` なら `解釈A`、`B` なら `解釈B`、自由な文章ならその文章をそのまま渡す（言い換えない）。
    文章に `XDDP_ANSWER_EOF` だけの行が含まれる場合は、その行を除いて渡し、除いたことを人に伝える。
 5. 残った未回答の件数を Let `UNANSWERED_COUNT` とする。1 以上なら人に伝える:
-   > 未回答の {UNANSWERED_COUNT} 件は、変更要求仕様書で「❓ 未決」になり、「5. 未決事項」に1行ずつ載ります。
+   > 未回答の {UNANSWERED_COUNT} 件は、変更要求仕様書で「❓ 未決」になり、「5. 未決事項」に1行ずつ載ります
+   > （テスト要求を要求にするかの行は、要求を書かずに「5. 未決事項」にだけ載ります）。
    > 後で答えるときは、次の3つを行ってください（`/xddp-revise {CR} req` で AI に頼むこともできます）:
    > 1. 要求分析メモ（ANA）の「3. 曖昧性・不明点の抽出」の該当の行の「回答」に答えを書く
    > 2. 変更要求仕様書の該当の項目を答えのとおりに直し、ステータスを「確定」にする
@@ -405,7 +406,7 @@ Set next command → `/xddp-03-req {CR}`.
 
 ## Step D: Report in Japanese
 Summary: review rounds completed, final issue count, next command.
-If `UNANSWERED_COUNT` ≥ 1, add one line: 「確認が必要な点のうち未回答: {UNANSWERED_COUNT} 件（変更要求仕様書で ❓ 未決になります）」.
+If `UNANSWERED_COUNT` ≥ 1, add one line: 「確認が必要な点のうち未回答: {UNANSWERED_COUNT} 件（変更要求仕様書で ❓ 未決になります。テスト要求を要求にするかの行は「5. 未決事項」にだけ載ります）」.
 
 If `UNRESOLVED_RELATED_MODULES` is not empty, add:
 > ⚠️ ユースケースの関連モジュール（`related-modules`）のうち、仕様のディレクトリに対応しない値があります。参照先に入っていません。
