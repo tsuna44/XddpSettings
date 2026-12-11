@@ -1,12 +1,12 @@
 ---
 name: xddp-01-req-assist
-description: XDDP 工程1 要求書作成支援: 開発モードに種別のある CR（例: defect＝不具合の修正）で、入力（不具合報告等）から AI が母体を調べて報告を書き、AI レビューの後に人が判断を記録し、その判断から要求書（REQ）を下書きする。人が REQ を仕上げて工程1を完了にする。「不具合の原因を調べて」「要求書の下書きを作って」「req-assist して」などで起動する。
+description: XDDP 工程1 要求書作成支援: 開発モードに種別のある CR（例: defect＝不具合の修正）で、入力（不具合報告等）から AI が見立てを書き、人と会話しながら母体を調べ（観測のための一時的な変更・ビルドは人が了解したものだけ AI が行う）、原因を人が確定したらまとめ、人と対策の方向性を決め、AI レビューと人の確定の後に要求書（REQ）を下書きする。途中で止めても再実行で続きから始められる。人が REQ を仕上げて工程1を完了にする。「不具合の原因を調べて」「調査の続きをして」「要求書の下書きを作って」「req-assist して」などで起動する。
 argument-hint: "[CR番号]"
 ---
 
 You are orchestrating **XDDP Step 01 — Requirements Assist（要求書作成支援）**.
 
-**Arguments:** $ARGUMENTS = [CR_NUMBER]（省略可）。CR 番号の後に置く語は無い。やり直しの選択は対話で尋ねる。
+**Arguments:** $ARGUMENTS = [CR_NUMBER]（省略可）。CR 番号の後に置く語は無い。どこから始めるかは対話で尋ねる。
 
 ---
 
@@ -15,19 +15,26 @@ Let `TODAY` = today's date (YYYY-MM-DD).
 
 (xddp.config.md lookup done in xddp-common/SKILL.md; reuse WORKSPACE_ROOT, XDDP_DIR, REPOS_MAP, DEVELOPMENT_MODE.)
 Let `CR_PATH` = `{WORKSPACE_ROOT}/{XDDP_DIR}/{CR}`.
+Let `RA` = `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-01-req-assist/scripts/xddp_req_assist.py`
+（以下 `{RA} {サブコマンド}` は Bash で `{RA} {サブコマンド} --workspace-root {WORKSPACE_ROOT} --cr-path {CR_PATH} …` を実行する意味。出力は JSON）。
 
 本スキルは種別名で分岐しない。種別ごとに違う値（入力・報告のパス、調査エージェント、報告の種別、REQ に必ず置く小見出し、
-中止に進む判断）はすべて Step 0 の `info` から受け取る。
+直すかどうかの決まった値と引き継ぎの値）はすべて `info` から受け取る。
+
+会話（2b・2d）はこのスキル自身が人と行う。母体の変更とコマンドの実行は、中身を示して人が会話で了解したものだけ行う。
+原因の確定とすべての判断は人が行う。
 
 ## Step 0: Resolve the kind
 
-Run via Bash:
-`PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-01-req-assist/scripts/xddp_req_assist.py info --workspace-root {WORKSPACE_ROOT} --cr-path {CR_PATH}`
-→ 出力の各キーを同じ名前の変数にする（`KIND`・`ASSIST_AGENT`・`DOCUMENT_TYPE`・`INPUT_FILE`・`REPORT_FILE`・
-`REPORT_TEMPLATE_FILE`・`DETAIL_DIR`・`REVIEW_OUTPUT_FILE`・`REQ_FILE`・`REQ_REQUIRED`・`STOP_DECISION`・`REFERENCE_DOCS`・`WARNINGS`）。
+### Refresh Info
+
+Run `{RA} info` → 出力の各キーを同じ名前の変数にする（`KIND`・`ASSIST_AGENT`・`DOCUMENT_TYPE`・`INPUT_FILE`・`REPORT_FILE`・
+`REPORT_TEMPLATE_FILE`・`FLOW_FILE`・`FLOW_TEMPLATE_FILE`・`HISTORY_FILE`・`DETAIL_FILES`・`TRIALS_DIR`・`TRIAL_FILES`・`WORK_DIR`・
+`REFS_DIR`・`REFERENCE_DOCS_READABLE`・`REFERENCE_DOCS_LARGE`・`KNOWLEDGE`・`TIDY_SUGGEST_LINES`・`REVIEW_OUTPUT_FILE`・`REQ_FILE`・
+`REQ_REQUIRED`・`STOP_DECISION`・`CASE_FILE`・`CASE_TEMPLATE_FILE`・`WARNINGS`）。
 - If the script is not found: tell the user to run `setup.sh` and stop.
 - 終了コード 1（この CR の開発モードに対応する種別の定義の誤り）: 出力の `errors` を表示して停止する。
-- `WARNINGS` が空でなければ、各行を ⚠️ で表示して続ける。
+- `WARNINGS` が空でなければ、各行を ⚠️ で表示して続ける（同じ警告は1回の実行で1度だけ示す）。
 - `KIND` が null なら「この開発モード（{DEVELOPMENT_MODE}）には要求書作成支援がありません。`REQ-{CR}.md` を直接編集してください」と伝えて停止する。
 
 Let `REPO_PATHS` = `REPOS_MAP` の全 repo を `{repo}: {WORKSPACE_ROOT からの絶対パス}` の一覧にしたもの
@@ -37,56 +44,180 @@ Let `ASSIST_PARAMS` =
   CR_NUMBER: {CR}
   CR_PATH: {CR_PATH}
   INPUT_FILE: {INPUT_FILE}
-  REFERENCE_DOCS: {REFERENCE_DOCS}
+  REFERENCE_DOCS_READABLE: {REFERENCE_DOCS_READABLE}
+  REFERENCE_DOCS_LARGE: {REFERENCE_DOCS_LARGE}
   REPORT_FILE: {REPORT_FILE}
-  DETAIL_DIR: {DETAIL_DIR}
   TEMPLATE_FILE: {REPORT_TEMPLATE_FILE}
+  FLOW_FILE: {FLOW_FILE}
+  FLOW_TEMPLATE_FILE: {FLOW_TEMPLATE_FILE}
+  HISTORY_FILE: {HISTORY_FILE}
+  DETAIL_FILES: {DETAIL_FILES}
+  TRIAL_FILES: {TRIAL_FILES}
+  KNOWLEDGE: {KNOWLEDGE}
   REPO_PATHS: {REPO_PATHS}
   TODAY: {TODAY}
-Let `REVIEW_REFERENCE_FILES` = [{INPUT_FILE}, {REFERENCE_DOCS の各パス}, {DETAIL_DIR}/ (all .md, if exists)].
+Let `REVIEW_REFERENCE_FILES` = [{INPUT_FILE}, {REFERENCE_DOCS_READABLE の各パス}, {FLOW_FILE}（あれば）, {HISTORY_FILE}（あれば）,
+{DETAIL_FILES の各パス}, {TRIAL_FILES の各パス}]（`REFERENCE_DOCS_LARGE` は渡さない。報告の §10 の記述で見る）。
+
+以下で「`info` を取り直す」は、この「### Refresh Info」をもう一度行うこと（2b で作った詳細ファイル・試行・参照資料を後の Step に渡すため）。
 
 ## Step 0.5: Choose where to start
 
-- `REPORT_FILE` も `REQ_FILE` も無い: `START` = Step 1。
-- どちらかがある: どこからやり直すかを尋ねる。選択肢はある成果物で絞る:
-  - 報告が無い: 「調査から（Step 1）／中止」
-  - 報告があり、報告の判断節のすべての項目に人の答えが記録され、かつ `STOP_DECISION.item` の項目の答えが `STOP_DECISION.stop_answer` でない:
-    「調査から（Step 1）／判断から（Step 4）／下書きだけ（Step 5）／中止」
-  - それ以外で報告がある: 「調査から（Step 1）／判断から（Step 4）／中止」
-  「中止」なら何も変えずに停止する。それ以外は `START` = 選んだ Step。
-- 「調査から」を選んだときは、既存の報告・詳細ファイルを上書きしてよいかを併せて確かめる（上書きしないと答えたら停止する）。
+Run `{RA} state` → let `STATE`（出力の JSON）。
+- `STATE.warnings` があれば ⚠️ で示す。
+- `STATE.changes_counts` の `ledger`・`unrecorded`・`not_cleaned` のどれかが1以上なら、件数を示す
+  （「試行で入れた一時的な変更が片付いていません: {ledger} 件／台帳に無い変更: {unrecorded} 件／台帳で片付け済みなのに残る変更: {not_cleaned} 件。片付けは人が行います」）。
+- `STATE.ask` が false（S0）: `START` = Step 1。
+- それ以外: 今の状態（`STATE.state`。下の表）を一言で示し、`STATE.options` の `label` を選択肢にして、どこから始めるかを尋ねる。
+  `STATE.stop_decided` が true のときは、選択肢は「検討に戻る（直すかを決め直す）」と中止だけになる。
 
+| `STATE.state` | 示す言葉 |
+|---|---|
+| S1 | 報告がありません（REQ か試行だけがある） |
+| S2 | 見立て済み |
+| S3 | 調査中 |
+| SH | 保留（再発の監視） |
+| S4 | まとめ済み（方向性は未決定） |
+| S5 | 方向性の検討済み（未確定） |
+| S6 | 判断を確定済み |
+| RQ | REQ を下書き済み |
+
+選んだ `id` で次のとおり始める（`START`）。
+| `id` | 始める所 |
+|---|---|
+| `outline` | Step 1（その後 Step 2a。見立てのやり直し） |
+| `investigate`・`investigate_continue`・`investigate_back` | Step 2b |
+| `conclude` | Step 2c |
+| `direction`・`direction_continue`・`direction_back` | Step 2d |
+| `review` | Step 3 |
+| `reconfirm` | Step 4 |
+| `draft` | Step 5 |
+| `abort` | 何も変えずに停止する |
+| `stop` | `/xddp-abort {CR}` を案内して停止する |
+| `handoff` | `~/.claude/skills/xddp-01-req-assist/dialogue.md` を読み、「## 引き継ぎ」を 1. から行う |
+
+フェーズのベースライン: `START` が Step 1 か、`{CR_PATH}/.phase-baseline-1.json` が無いときだけ、
 Read `~/.claude/skills/xddp-common/procedures/snapshot-phase-baseline.md`, apply "## Snapshot Phase Baseline" with:
   CR_PATH: {CR_PATH}, STEP_NUM: 1
-（Step 4 のゲートのレビューブリーフが今回の実行の差分を出すため。`START` によらず、選んだ Step を始める前に1回だけ行う。）
+（調査が複数のセッションにまたがっても、Step 4 のレビューブリーフに調査の全体の差分が出るようにするため、途中から始めるときは取り直さない。）
 
 `START` より前の Step は飛ばす。
 
+## Entry Checks
+
+2b・2c・2d・Step 3 に入る前に行う共通の手順。呼び出し元が `CLEAR`（確定の印を外すか）・`TIDY`（整理するか）・`DELIM`（history に足す区切り。無ければ省く）を渡す。
+1. `CLEAR` のとき: Run `{RA} clear-confirm`。終了コードが 0 でなければ stderr を示して停止する。
+2. Run `{RA} state` → `STATE` を取り直す。`TIDY` のときで `STATE.untidied` が true なら、`dialogue.md`「## 整理」に従って整理する
+   （`~/.claude/skills/xddp-01-req-assist/dialogue.md` をまだ読んでいなければ読む）。
+3. `DELIM` があれば: `HISTORY_FILE` が無ければ `{RA} baseline` で作る。`HISTORY_FILE` の末尾に `## {DELIM}（{YYYY-MM-DD HH:MM}）` を Edit で足す。
+
 ## Step 1: Check the input
 
-Run via Bash:
-`PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-01-req-assist/scripts/xddp_req_assist.py check-input --workspace-root {WORKSPACE_ROOT} --cr-path {CR_PATH}`
-→ `exists`・`unfilled_sections`（終了コード 1 なら `errors` を表示して停止）。
+Run `{RA} check-input` → `exists`・`unfilled_sections`（終了コード 1 なら `errors` を表示して停止）。
 - `exists` が false: 「入力ファイル {INPUT_FILE} がありません」と伝え、入力なしで続けるか尋ねる。続けないなら停止する。
-- `unfilled_sections` が空でない: 未記入の節を示し、続けるか尋ねる（未記入でも人が続けると言えば続ける。未記入の点は Step 4 の判断で尋ねられる）。続けないなら停止する。
+- `unfilled_sections` が空でない: 未記入の節を示し、続けるか尋ねる（未記入でも人が続けると言えば続ける。未記入の点は見立ての質問になる）。続けないなら停止する。
 
-## Step 2: Investigate
+`REPORT_FILE` があるとき（見立てのやり直し）:
+1. 報告・流れの詳細・仮説の詳細（`REPORT_FILE`・`FLOW_FILE`・`DETAIL_FILES`）を上書きしてよいかを確かめる（上書きしないと答えたら停止する）。
+   経緯（`HISTORY_FILE`）と試行ファイルは消さない（試行の番号は続く）。
+2. `STATE.carryable_instructions` が空でなければ、一覧（原文と経緯の位置）で示し、引き継ぐ指示を人に選んでもらう（すべて／選んだものだけ／引き継がない）。
+   Let `CARRIED_INSTRUCTIONS` = 選んだ指示（原文と元の `E-{n}`）。引き継がないなら空。
+3. Let `REDO` = true。
+
+## Step 2a: Outline
 
 Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
-  CR_PATH: {CR_PATH}, STEP_NUM: 1, STATE: 🔄 進行中, DETAIL_STEP: `Step 2: 調査中`
+  CR_PATH: {CR_PATH}, STEP_NUM: 1, STATE: 🔄 進行中, DETAIL_STEP: `Step 2a: 見立て中`
 
-Use the **Agent tool** with `subagent_type={ASSIST_AGENT}` and pass:
-```
-MODE: create
-{ASSIST_PARAMS を展開}
-```
-After the agent: confirm `REPORT_FILE` exists. If not, report the error and stop.
-Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_progress.py history-add --cr-path {CR_PATH} --step 1 --text "要求書作成支援: 調査報告を作成（{KIND}）"`
+1. Run `{RA} baseline`（調査の開始時の作業ツリーの変更と経緯のファイルのうち、無いものだけ作る）。`warnings` は ⚠️ で示して続ける。終了コードが 0 でなければ stderr を示して停止する。
+2. `REDO` のとき: `HISTORY_FILE` の末尾に `## 見立てのやり直し（{YYYY-MM-DD HH:MM}）` を足す。`CARRIED_INSTRUCTIONS` が空でなければ、
+   続けて `{RA} state` の `history_next_entry` の番号で区分 `AI` の記録を1件書く（「引き継ぐ指示を人が選んだ:」と、選んだ指示の原文と元の `E-{n}` を引用する）。
+3. `CASE_FILE` が null でなければ Run `{RA} case-search`（過去の不具合事例の候補）→ Let `CASE_CANDIDATES` = 出力の `file`。`warnings` は ⚠️ で示して続ける。
+   `CASE_FILE` が null・スクリプトが 0 以外で終わったときは `CASE_CANDIDATES` を空にする（失敗なら ⚠️ を示して続ける）。
+   Use the **Agent tool** with `subagent_type={ASSIST_AGENT}` and pass:
+   ```
+   MODE: outline
+   {ASSIST_PARAMS を展開}
+   CARRIED_INSTRUCTIONS: {CARRIED_INSTRUCTIONS}（空なら行ごと省く）
+   CASE_CANDIDATES: {CASE_CANDIDATES}（空なら行ごと省く）
+   ```
+4. After the agent: confirm `REPORT_FILE` exists. If not, report the error and stop.
+5. Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/artifact_lint.py --files {REPORT_FILE}[,{FLOW_FILE}] --doc-type {DOCUMENT_TYPE}`
+   （`FLOW_FILE` は在るときだけ渡す）。Mermaid の指摘があれば示し、指摘を添えて調査エージェントを `MODE: outline` でもう1回だけ起動して直させる。
+   lint が見つからない・0 以外で終わった（指摘ではなく実行の失敗）ときは ⚠️ を示して続ける。
+6. Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_progress.py history-add --cr-path {CR_PATH} --step 1 --text "要求書作成支援: 見立てを作成（{KIND}）"`
+7. 見立ての要点（期待する動作と出どころ、流れの「推測」の段、仮説、質問）を短く示し、Step 2b に進む。
+
+## Step 2b: Investigate in dialogue
+
+1. Apply "## Entry Checks" with CLEAR: true, TIDY: true,
+   DELIM: `調査の再開`（Step 0.5 で S4・S5・S6・RQ・SH から入るとき、Step 4 で「調査に戻る」を選んだとき）／無し（それ以外）。
+2. SH（保留）から入るとき: 報告の §6 を決まった文「（2c・2d で書く）」の1行に戻し、保留の文にあった「再発したときに取りたい情報」を §5 の「次の一手」に移す。
+   入力（`INPUT_FILE`）と `REFS_DIR` に足された情報を先に読む。
+3. Read `~/.claude/skills/xddp-01-req-assist/dialogue.md`. 「## 2b」に従って人と会話する。
+   Progress Update の詳細ステップは `Step 2b: 調査中（会話）`（観測待ちで止めるときは `Step 2b: 観測待ち（T-{n}）`）。
+4. 会話の終わり方で分ける:
+   - 人が「まとめて」: Step 2c へ。
+   - 人が「保留」: 下の「### Hold」へ。
+   - 人が止める: 「## 2b」の終え方に従って止める。
+
+### Hold
+
+1. `dialogue.md`「## 整理」に従って整理する。
+2. 報告の §6 を「未特定（保留）」で始まる文にし、再発したときに取りたい情報（ログ・条件・観測する箇所）を書く。
+3. Read `~/.claude/skills/xddp-common/procedures/record-defect-case.md`, apply "## Record Defect Case" with:
+   WORKSPACE_ROOT: {WORKSPACE_ROOT}, CR_PATH: {CR_PATH}, TODAY: {TODAY}, STATUS: `未完・保留`, PART: all, COMMIT_HINT: true
+   （保留の CR はクローズされないまま長く残りうるため、次に似た不具合が起きたときに見つけられるよう、ここで昇格を尋ねる。再発して調査を続け、
+   もう一度保留・まとめに来たら書き直す）。
+4. Run `{RA} changes` → 下の「## Show Temporary Changes」に従って一覧を示す。監視は長くなりうるので、片付けるよう案内する。
+5. Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
+   CR_PATH: {CR_PATH}, STEP_NUM: 1, STATE: 🔄 進行中, DETAIL_STEP: `Step 2b: 保留（再発の監視）`
+6. Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_progress.py history-add --cr-path {CR_PATH} --step 1 --text "要求書作成支援: 原因を特定できず保留（再発の監視）"`
+7. 再発したら、新しい情報（ログ・条件）を入力か `REFS_DIR` に足して `/xddp-01-req-assist {CR}` を再実行すること、監視をやめて取りやめるときは `/xddp-abort {CR}` を使うことを伝えて停止する。
+
+## Step 2c: Conclude
+
+Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
+  CR_PATH: {CR_PATH}, STEP_NUM: 1, STATE: 🔄 進行中, DETAIL_STEP: `Step 2c: まとめ中`
+
+1. Apply "## Entry Checks" with CLEAR: true, TIDY: true,
+   DELIM: `まとめのやり直し`（Step 0.5 で S4・S5 から「まとめから」で入るとき）／無し（それ以外）。
+   2b から来たときは、整理していなくても `dialogue.md`「## 整理」に従ってここで整理する。
+2. Run `{RA} state` → `STATE.confirmed_hypotheses` が空なら、2c に進まず「確定した仮説がありません」と伝え、「調査を続ける（2b）／保留にする」を尋ねる。
+3. Run `{RA} changes` → 「## Show Temporary Changes」に従って一覧を示す（止めない）。
+4. `info` を取り直す。Use the **Agent tool** with `subagent_type={ASSIST_AGENT}` and pass:
+   ```
+   MODE: conclude
+   {ASSIST_PARAMS を展開}
+   ```
+5. Run `{RA} state`:
+   - `conclusion_ready` が true: `HISTORY_FILE` の末尾に `## まとめ（{YYYY-MM-DD HH:MM}）` を足し、
+     Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_progress.py history-add --cr-path {CR_PATH} --step 1 --text "要求書作成支援: 調査をまとめた"`。
+     まとめの要点（原因と根拠・期待する動作・横展開候補）を示して Step 2d へ。
+   - false: 区切りを足さず、⚠️ で欠け（§6・§7 の決まった文の残り、§6 の保留の文、§9 の欠けた行）を示し、「まとめをやり直す（2c）／調査に戻る（2b）」を尋ねる。
+
+## Step 2d: Decide the direction in dialogue
+
+Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
+  CR_PATH: {CR_PATH}, STEP_NUM: 1, STATE: 🔄 進行中, DETAIL_STEP: `Step 2d: 対策の方向性の検討中`
+
+1. Apply "## Entry Checks" with CLEAR: true, TIDY: true,
+   DELIM: `方向性の検討の再開`（Step 0.5 で S5・S6・RQ から入るとき、Step 4 で「検討に戻る」を選んだとき）／無し（2c から来たとき・S4 から入るとき）。
+2. Read `~/.claude/skills/xddp-01-req-assist/dialogue.md`. 「## 2d」に従って人と会話する。
+3. 会話の終わり方で分ける（「## 2d」の 6.・7.）:
+   - 直すかどうかが `STOP_DECISION.stop_answer`: 記録して整理し、`/xddp-abort {CR}` を案内して停止する（AI レビューは行わない）。
+   - 直すかどうかが `STOP_DECISION.handoff_answer`: 記録して整理し、`dialogue.md`「## 引き継ぎ」に進む（AI レビューは行わない）。
+   - 5項目の答えがそろい、人がこの答えで検討を終えると言った: `HISTORY_FILE` の末尾に `## 方向性の検討の終わり（{YYYY-MM-DD HH:MM}）` を足し、
+     Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_progress.py history-add --cr-path {CR_PATH} --step 1 --text "要求書作成支援: 対策の方向性の検討を終えた"`。
+     続けて Step 3 に進むか、ここで止めるか（次の再実行で「レビューから」を選べる）を尋ねる。
+   - 答えがそろわないまま止める: 区切りを足さずに整理して止める。
 
 ## Step 3: AI review
 
 Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
   CR_PATH: {CR_PATH}, STEP_NUM: 1, STATE: 🔄 進行中, DETAIL_STEP: `Step 3: AIレビュー中`
+
+Apply "## Entry Checks" with CLEAR: false, TIDY: true. `info` を取り直す。
 
 Read `~/.claude/skills/xddp-common/procedures/review-loop.md`, apply "## Review Loop" with:
   DOCUMENT_TYPE: {DOCUMENT_TYPE}
@@ -103,29 +234,27 @@ Read `~/.claude/skills/xddp-common/procedures/review-loop.md`, apply "## Review 
   PROGRESS_CR_PATH: {CR_PATH}
   PROGRESS_STEP_NUM: 1
 
-## Step 4: Human decision
+修正役が最後のメッセージで「人の判断が要る指摘」を返したら、Step 4 で示すために控えておく。
+
+## Step 4: Human confirmation
 
 1. Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
-   CR_PATH: {CR_PATH}, STEP_NUM: 1, STATE: 🔄 進行中, DETAIL_STEP: `Step 4: 判断待ち`
-2. `REPORT_FILE` の判断節の項目を1つずつ人に尋ねる（項目・案・関係する節〔原因・対策案・横展開候補〕の要点を示す）。
-   答えはそのまま報告の判断節の「人の答え」に記録する（SKILL が Edit で書く。答えを要約・言い換えしない）。
-   入力の未記入の節があった場合は、その点も併せて尋ねて記録する。
-3. `STOP_DECISION.item` の項目は、2. で自由記述で尋ねず、`{STOP_DECISION.stop_answer}` と「進める」の2つの選択肢で尋ねる
-   （理由・条件は選択の後に自由記述で聞き、判断節に併せて記録する）。選ばれた値が `STOP_DECISION.stop_answer` と完全に一致するときだけ中止に進む
-   （答えの意味を判定しない）。`stop_answer` が選ばれたら、答えを記録し、`/xddp-abort {CR}` を案内して停止する
-   （工程1は 🔄 進行中・`Step 4: 判断待ち` のまま）。
-4. Read `~/.claude/skills/xddp-common/procedures/human-review-gate.md`, apply "## Human Review Gate" with:
+   CR_PATH: {CR_PATH}, STEP_NUM: 1, STATE: 🔄 進行中, DETAIL_STEP: `Step 4: 確定待ち`
+2. `info` を取り直す。Read `~/.claude/skills/xddp-common/procedures/human-review-gate.md`, apply "## Human Review Gate" with:
    CR_PATH: {CR_PATH}
    STEP_NUM: 1
    STEP_LABEL: Step 4
-   ARTIFACTS_TEXT:（展開済みの箇条書き）
-     - `{REPORT_FILE}`（判断の記録を含む報告の要約）
-     - `{DETAIL_DIR}/`（詳細ファイル。あれば）
+   ARTIFACTS_TEXT:（展開済みの箇条書き。あるものだけ）
+     - `{REPORT_FILE}`（判断の答えを含む報告）
+     - `{FLOW_FILE}`（流れの詳細）
+     - `{HISTORY_FILE}`（経緯）
+     - `{DETAIL_FILES の各パス}`（仮説の詳細）
+     - `{TRIAL_FILES の各パス}`（試行）
      - `{REVIEW_OUTPUT_FILE}`（AI レビュー結果）
-   INTRO_NOTE: 判断の記録を含む報告を確認してください。答えを直す場合は報告を直接編集してください。
+   INTRO_NOTE: 報告を確認してください。直す場合は直接編集してください。この後、判断を確定するかを尋ねます。
    → let `CHANGED`.
-   （`REVISE_COMMAND` は渡さない。報告の修正は報告の直接編集か、本スキルの再実行〔Step 0.5〕で行う。）
-5. If `CHANGED` = true:
+   （`REVISE_COMMAND` は渡さない。報告の修正は報告の直接編集か、本スキルの再実行で行う。）
+3. If `CHANGED` = true:
    Let `last_round` = `REVIEW_OUTPUT_FILE` の「レビュー回数」の値（ファイルが無ければ 0）。
    Read `~/.claude/skills/xddp-common/procedures/final-review-pass.md`, apply "## Final Review Pass" with:
      DOCUMENT_TYPE: {DOCUMENT_TYPE}
@@ -135,23 +264,30 @@ Read `~/.claude/skills/xddp-common/procedures/review-loop.md`, apply "## Review 
      REVIEW_ROUND: {last_round + 1}
      OUTPUT_FILE: {REVIEW_OUTPUT_FILE}
    指摘は示すだけで、修正役は呼ばない。
-6. Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
-   CR_PATH: {CR_PATH}, STEP_NUM: 1, STATE: 🔄 進行中, DETAIL_STEP: `Step 5: 要求書下書き中`
-Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_progress.py history-add --cr-path {CR_PATH} --step 1 --text "要求書作成支援: 判断を記録"`
+4. 報告の §9 の全項目（項目・選択・人の答え）と、Step 3 と最終レビューの指摘の要点を一覧で示す
+   （`➖ 対応不要` のうち理由が「人の判断が要る」もの、次工程受け取り可否の ⚠️ のうち「Step 4 で人に示す」もの、修正役が返した「人の判断が要る指摘」を含む）。
+   「すべて確定／検討に戻る（2d）／調査に戻る（2b）」を尋ねる（答えのある項目を1つずつ尋ね直さない）。
+5. 「すべて確定」: Run `{RA} confirm --today {TODAY}`。
+   - 終了コード 0: Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_progress.py history-add --cr-path {CR_PATH} --step 1 --text "要求書作成支援: 判断を確定"`。Step 5 へ。
+   - 終了コード 1: `errors` を示し、確定せずに「検討に戻る（2d）／調査に戻る（2b）」を尋ねる。
+   - スクリプトが見つからない等: stderr を示して停止する（確定の印を Edit で代わりに書かない）。
+6. 「検討に戻る」: Step 2d へ（Entry Checks が確定の印を外す）。「調査に戻る」: Step 2b へ。
 
 ## Step 5: Draft the REQ
 
 Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
   CR_PATH: {CR_PATH}, STEP_NUM: 1, STATE: 🔄 進行中, DETAIL_STEP: `Step 5: 要求書下書き中`
 
+`info` を取り直す。
 Let `DRAFT_PARAMS` =
   CR_NUMBER: {CR}
   CR_PATH: {CR_PATH}
   TODAY: {TODAY}
   INPUT_FILE: {INPUT_FILE}
-  REFERENCE_DOCS: {REFERENCE_DOCS}
+  REFERENCE_DOCS_READABLE: {REFERENCE_DOCS_READABLE}
   REPORT_FILE: {REPORT_FILE}
-  DETAIL_DIR: {DETAIL_DIR}
+  DETAIL_FILES: {DETAIL_FILES}
+  FLOW_FILE: {FLOW_FILE}
   REPORT_TEMPLATE_FILE: {REPORT_TEMPLATE_FILE}
   REQ_TEMPLATE_FILE: {REQ_TEMPLATE_FILE}
   REQ_REQUIRED: {REQ_REQUIRED}
@@ -167,9 +303,7 @@ Let `DRAFT_PARAMS` =
    {DRAFT_PARAMS を展開}
    ```
 3. After the agent: confirm `REQ_FILE` exists. If not, report the error and stop.
-4. Run via Bash:
-   `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-01-req-assist/scripts/xddp_req_assist.py check-draft --workspace-root {WORKSPACE_ROOT} --cr-path {CR_PATH}`
-   → let `CHECK_DRAFT_RESULT`（出力の JSON）。終了コード 0 なら Step 6 へ。
+4. Run `{RA} check-draft` → let `CHECK_DRAFT_RESULT`（出力の JSON）。終了コード 0 なら Step 6 へ。
    終了コード 1 で `errors` が空でなければ、`errors` を表示して停止する。`missing` か `placeholders` があれば 5. へ。
 5. Use the **Agent tool** with `subagent_type=xddp-req-draft-agent` and pass:
    ```
@@ -188,10 +322,29 @@ Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/
    ARTIFACT_LINK: `[REQ-{CR}.md](01_requirements/REQ-{CR}.md)`
 2. progress.md の「## 次に実行すべきコマンド」を `/xddp-02-analysis {CR}` に書き換える（Edit）。
    `## 備考・メモ` の工程1の案内文（`ℹ️ 工程1:` で始まる行）を次の文言に置き換える:
-   `ℹ️ 工程1: REQ-{CR}.md は /xddp-01-req-assist が調査報告の判断から下書きしたものです。内容を仕上げ、終わったら本ファイルの工程1のステータスを手動で ✅ 完了 に更新してください。`
-3. Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_profile.py list --workspace-root {WORKSPACE_ROOT}` → 使える CR プロファイルの一覧。
-4. Tell the user（日本語）:
-   - `{REQ_FILE}` を調査報告の判断から下書きした。内容を仕上げ、終わったら progress.md の工程1を ✅ 完了にして `/xddp-02-analysis {CR}` へ進む。
-   - `REQ_REQUIRED` の各小見出し（`{section}` の中の「{heading}」）は消さずに仕上げる。Step 5 で欠け・残りが直らなかった場合はその一覧。
-   - 報告の想定修正規模（報告にあれば）と CR プロファイルの一覧を示し、プロファイルを切り替える場合は工程2の前に `/xddp-set-profile {CR} {プロファイル名}` を実行するよう案内する。
-   - 報告: `{REPORT_FILE}`、AI レビュー結果: `{REVIEW_OUTPUT_FILE}`。報告の母体コードの読みは工程4（スペックアウト）の代わりにはならない。報告のエントリポイントの候補は `/xddp-04-specout {CR} {ENTRY_POINTS...}` に渡せる。
+   `ℹ️ 工程1: REQ-{CR}.md は /xddp-01-req-assist が調査報告の確定した判断から下書きしたものです。内容を仕上げ、終わったら本ファイルの工程1のステータスを手動で ✅ 完了 に更新してください。`
+3. Run `{RA} changes` → 「## Show Temporary Changes」に従って一覧を示し、残っていれば progress.md の `## 備考・メモ` に次の行を足す
+   （Edit。同じ書き出しの行が既にあれば置き換える。片付けた後の削除は人）:
+   - `ledger` があれば: `⚠️ 工程1: 試行で入れた一時的な変更が {件数} 件片付いていません（{TRIALS_DIR} の試行ファイル）。工程2以降へ進む前に片付けてください。`
+   - `unrecorded` があれば: `⚠️ 工程1: 作業ツリーに、調査の開始後に変わった試行の台帳に無いファイルが {件数} 件あります（試行に由来するかは確かめていません）。工程2以降へ進む前に確かめてください。`
+   - `not_cleaned` があれば: `⚠️ 工程1: 試行の台帳で片付け済みの変更のうち {件数} 件が、まだ作業ツリーか調査の開始後のコミットに残っています。`
+4. Read `~/.claude/skills/xddp-common/procedures/record-defect-case.md`, apply "## Record Defect Case" with:
+   WORKSPACE_ROOT: {WORKSPACE_ROOT}, CR_PATH: {CR_PATH}, TODAY: {TODAY}, STATUS: （空）, PART: write, COMMIT_HINT: false
+   （事例の下書き。方式と確認の結果は `xddp-close` で足して昇格を尋ねる）。
+5. Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_profile.py list --workspace-root {WORKSPACE_ROOT}` → 使える CR プロファイルの一覧。
+6. Tell the user（日本語）:
+   - `{REQ_FILE}` を調査報告の確定した判断から下書きした。内容を仕上げ、終わったら progress.md の工程1を ✅ 完了にして `/xddp-02-analysis {CR}` へ進む。
+   - `REQ_REQUIRED` の各小見出し（`{section}` の中の「{heading}」）は消さずに仕上げる。「対策の方向性」は工程5 の方式検討の制約になる。Step 5 で欠け・残りが直らなかった場合はその一覧。
+   - 直す箇所の数（§6 の原因の箇所 + §9 の D-4 で直すと決めた横展開の箇所）と CR プロファイルの一覧を示し、プロファイルを切り替える場合は工程2の前に `/xddp-set-profile {CR} {プロファイル名}` を実行するよう案内する。
+   - 報告: `{REPORT_FILE}`、AI レビュー結果: `{REVIEW_OUTPUT_FILE}`。報告の母体コードの読みは工程4（スペックアウト）の代わりにはならない。
+     §6 の原因の箇所のシンボルと、D-4 で直すと決めた横展開の箇所のシンボルを、`/xddp-04-specout {CR} {ENTRY_POINTS...}` に渡せる候補として示す。
+   - 3. の一時的な変更が残っていれば、工程2以降へ進む前に片付けるよう案内する（片付けの責任は人。AI に頼んでもよい）。
+   - 4. で事例の下書き（`CASE_FILE`）を作ったら、そのパスと、`/xddp-close` で方式と確認の結果を足して昇格を尋ねることを伝える。
+
+## Show Temporary Changes
+
+`{RA} changes` の出力の示し方（止めない）。スクリプトが見つからない・終了コードが 0 でないときは「⚠️ 試行の一時的な変更の一覧を出せませんでした（{stderr の要点}）」と示して続ける。
+- `ledger`（台帳で片付けが「未」の行）・`unrecorded`（台帳に無い変更）・`not_cleaned`（台帳で「済」なのに残る変更）を、それぞれ repo・ファイル・試行で一覧にする。
+- `maybe_cleaned` があれば「片付けたなら台帳を『済』にしてください。別のブランチにコミットしていないかも確かめてください」を添えて示す。
+- `unverified` があれば、行ごとの `note` を添えて示す（「台帳を直す前に、コミットしていないかを確かめてください」）。
+- `warnings` を ⚠️ で示す。`baseline_changed` に1以上の repo があれば「調査の開始時に既に変更のあったファイル {件数} 件は、台帳に無い変更を検出できません」を添える。

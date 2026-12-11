@@ -18,16 +18,35 @@ Usage:
   python3 xddp_vcs.py commit MESSAGE --repo REPO [--vcs-type {auto,git,none}]
   python3 xddp_vcs.py revert --repo REPO [--vcs-type {auto,git,none}] [--untracked]
   python3 xddp_vcs.py status --repo REPO [--vcs-type {auto,git,none}]
+  python3 xddp_vcs.py changed-files --repo REPO [--vcs-type {auto,git,none}]
+      [--since REV] [--ignore-path PATH ...]
+  python3 xddp_vcs.py head --repo REPO [--vcs-type {auto,git,none}] [--is-ancestor-of-head REV]
+  python3 xddp_vcs.py other-ref-files --repo REPO [--vcs-type {auto,git,none}]
+      --since REV [--ignore-path PATH ...]
 
 Output:
   detect: VCS 種別文字列（`git`/`none`）を stdout に出力。
   status: `clean`/`dirty`/`unknown` のいずれかを stdout に出力。
+  changed-files: JSON `{"known": bool, "files": [...]}`（repo のルートからの相対パス。重複なし・昇順）。
+      git は作業ツリーの変更（`status --porcelain --untracked-files=all`。名前の変更は新しい名前）。
+      `--since REV` を付けると、REV と今の作業ツリーの差（`diff --name-only REV`。コミット済みと未コミットの
+      両方。コミットして後で戻した変更は出ない）と未追跡のファイルを合わせる。`none` は
+      `{"known": false, "files": []}`。REV が無いときは終了コード 2 と stderr。
+      `/xddp-01-req-assist` の試行の一時的な変更の照合（`xddp_req_assist.py changes`）が使う。
+  head: JSON `{"head": コミットID|null, "branch": ブランチ名|null}`（コミットが無ければ head は null、
+      detached HEAD なら branch は null。`none` はどちらも null）。`--is-ancestor-of-head REV` を付けると
+      `"is_ancestor": bool` を足す（REV が今の HEAD の祖先か。REV が無い・`none` は false）。
+  other-ref-files: JSON `{"files": [...]}`。どれかの ref（ローカルのブランチ・リモート追跡ブランチ・タグ・
+      `refs/stash`）からたどれ、REV からも今の HEAD からもたどれないコミットで変わったファイル
+      （`log --all --diff-merges=first-parent ^REV ^HEAD`。reflog は含まない）。`none` は空。
+      REV が無いときは終了コード 2、git が失敗したときは終了コード 1（stderr）。
   branch/commit/revert: 実行内容（監査ログ）を stdout に出力し、exit code で成否を返す
   （0=成功、非0=失敗。標準出力に JSON は出力しない——他の決定的処理スクリプトと異なり、
   呼び出し元 SKILL.md は exit code のみを見て分岐するため）。
 """
 
 import argparse
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -213,6 +232,66 @@ def git_status(repo: Path) -> str:
     return "dirty" if result.stdout.strip() else "clean"
 
 
+def _rev_exists(repo: Path, rev: str) -> bool:
+    return _run_git(["rev-parse", "--verify", "-q", f"{rev}^{{commit}}"], repo).returncode == 0
+
+
+def _nul_names(out: str) -> list:
+    return [n.strip("\n") for n in out.split("\0") if n.strip("\n")]
+
+
+def git_changed_files(repo: Path, since, ignore_paths: list) -> tuple:
+    """(exit_code, files, stderr)。"""
+    spec = ["--", ".", *resolve_ignore_pathspecs(repo, ignore_paths)]
+    if since is None:
+        r = _run_git(["status", "--porcelain", "--untracked-files=all", "-z", *spec], repo)
+        if r.returncode != 0:
+            return 1, [], r.stderr
+        files, entries, i = set(), r.stdout.split("\0"), 0
+        while i < len(entries):
+            e = entries[i]
+            i += 1
+            if len(e) < 4:
+                continue
+            files.add(e[3:])
+            if e[0] in "RC" or e[1] in "RC":
+                i += 1  # 次の要素は元の名前
+        return 0, sorted(files), ""
+    if not _rev_exists(repo, since):
+        return 2, [], f"リビジョンが見つかりません: {since}"
+    d = _run_git(["diff", "--name-only", "-z", since, *spec], repo)
+    u = _run_git(["ls-files", "--others", "--exclude-standard", "--full-name", "-z", *spec], repo)
+    if d.returncode != 0 or u.returncode != 0:
+        return 1, [], d.stderr or u.stderr
+    return 0, sorted(set(_nul_names(d.stdout)) | set(_nul_names(u.stdout))), ""
+
+
+def git_head(repo: Path, ancestor_rev=None) -> dict:
+    r = _run_git(["rev-parse", "--verify", "-q", "HEAD"], repo)
+    head = r.stdout.strip() if r.returncode == 0 and r.stdout.strip() else None
+    b = _run_git(["branch", "--show-current"], repo)
+    branch = b.stdout.strip() if b.returncode == 0 and b.stdout.strip() else None
+    out = {"head": head, "branch": branch}
+    if ancestor_rev is not None:
+        ok = head is not None and _rev_exists(repo, ancestor_rev)
+        if ok:
+            ok = _run_git(["merge-base", "--is-ancestor", ancestor_rev, "HEAD"], repo).returncode == 0
+        out["is_ancestor"] = ok
+    return out
+
+
+def git_other_ref_files(repo: Path, since: str, ignore_paths: list) -> tuple:
+    """(exit_code, files, stderr)。"""
+    if not _rev_exists(repo, since):
+        return 2, [], f"リビジョンが見つかりません: {since}"
+    spec = ["--", ".", *resolve_ignore_pathspecs(repo, ignore_paths)]
+    r = _run_git(["log", "--all", "--diff-merges=first-parent", "--format=", "--name-only", "-z",
+                  f"^{since}", "^HEAD", *spec], repo)
+    if r.returncode != 0:
+        return 1, [], r.stderr
+    return 0, sorted(set(_nul_names(r.stdout))), ""
+
+
 # ---------------------------------------------------------------------------
 # ディスパッチ
 # ---------------------------------------------------------------------------
@@ -261,6 +340,52 @@ def cmd_status(args: argparse.Namespace) -> None:
     print(status)
 
 
+def _print_json(obj) -> None:
+    print(json.dumps(obj, ensure_ascii=False))
+
+
+def cmd_changed_files(args: argparse.Namespace) -> None:
+    if resolve_vcs_type(args) != "git":
+        _print_json({"known": False, "files": []})
+        return
+    try:
+        code, files, err = git_changed_files(Path(args.repo), args.since, args.ignore_path)
+    except FileNotFoundError:
+        code, files, err = 1, [], GIT_NOT_FOUND_MESSAGE
+    if code:
+        print(err, file=sys.stderr)
+        sys.exit(code)
+    _print_json({"known": True, "files": files})
+
+
+def cmd_head(args: argparse.Namespace) -> None:
+    if resolve_vcs_type(args) != "git":
+        out = {"head": None, "branch": None}
+        if args.is_ancestor_of_head is not None:
+            out["is_ancestor"] = False
+        _print_json(out)
+        return
+    try:
+        _print_json(git_head(Path(args.repo), args.is_ancestor_of_head))
+    except FileNotFoundError:
+        print(GIT_NOT_FOUND_MESSAGE, file=sys.stderr)
+        sys.exit(1)
+
+
+def cmd_other_ref_files(args: argparse.Namespace) -> None:
+    if resolve_vcs_type(args) != "git":
+        _print_json({"files": []})
+        return
+    try:
+        code, files, err = git_other_ref_files(Path(args.repo), args.since, args.ignore_path)
+    except FileNotFoundError:
+        code, files, err = 1, [], GIT_NOT_FOUND_MESSAGE
+    if code:
+        print(err, file=sys.stderr)
+        sys.exit(code)
+    _print_json({"files": files})
+
+
 def build_parser() -> argparse.ArgumentParser:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--repo", required=True)
@@ -288,6 +413,20 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_status = sub.add_parser("status", parents=[common])
     p_status.set_defaults(func=cmd_status)
+
+    p_changed = sub.add_parser("changed-files", parents=[common])
+    p_changed.add_argument("--since", default=None)
+    p_changed.add_argument("--ignore-path", action="append", default=[])
+    p_changed.set_defaults(func=cmd_changed_files)
+
+    p_head = sub.add_parser("head", parents=[common])
+    p_head.add_argument("--is-ancestor-of-head", default=None)
+    p_head.set_defaults(func=cmd_head)
+
+    p_other = sub.add_parser("other-ref-files", parents=[common])
+    p_other.add_argument("--since", required=True)
+    p_other.add_argument("--ignore-path", action="append", default=[])
+    p_other.set_defaults(func=cmd_other_ref_files)
 
     return parser
 

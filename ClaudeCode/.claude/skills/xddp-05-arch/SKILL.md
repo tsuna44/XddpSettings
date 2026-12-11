@@ -39,30 +39,39 @@ Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Resolve HAS_CROSS" with:
   IS_MULTI: {IS_MULTI}, ARTIFACT_PATH: {CR_PATH}/04_specout/cross/SPO-{CR}-cross.md
 → let `HAS_CROSS`.
 （本工程は直前工程＝specout の cross SPO の有無で cross 処理要否を判断する）
-Let `DETAIL_MODE` = (`REST_ARGS` に `--detail` が含まれる). If `DETAIL_MODE` = true: skip to Step B3.
-Let `FROM_STEP_C` = (`REST_ARGS` に `--from-step-c` が含まれる). If `FROM_STEP_C` = true:
-  Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_progress.py show --cr-path {CR_PATH} --step 5`
-  → 出力の `detail`（工程5の詳細ステップ）が `Step C:` で始まる場合だけ（Step C の冒頭の Progress Update を記録済み＝人レビューゲートを
-  通過済み）、Step 0〜B3 を飛ばして Step C から行う。それ以外は「`--from-step-c` は Step C の途中で止まった場合にだけ使えます。
-  `/xddp-05-arch {CR}` を実行してください」と伝えて停止する。
 
 Let `ARCH_TEMPLATE_PATHS` =
   INDEX_TEMPLATE_FILE: ~/.claude/skills/xddp-05-arch/templates/05_design-approach-memo-template.md
   APPROACH_TEMPLATE_FILE: ~/.claude/skills/xddp-05-arch/templates/05_design-approach-memo-approach-template.md
   COMPARISON_TEMPLATE_FILE: ~/.claude/skills/xddp-05-arch/templates/05_design-approach-memo-comparison-template.md
-（{repo} に依存しないため、Step A/B/B3 のどの独立ループからもこの1箇所の定義をそのまま参照できる）
+（{repo} に依存しないため、Step A/B/B3 のどの独立ループからも、`--detail` で Step B3 へ飛ぶ経路からも、この1箇所の定義をそのまま参照できる）
+
+Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-01-req-assist/scripts/xddp_req_assist.py req-section --req-file {CR_PATH}/01_requirements/REQ-{CR}.md --section "6. 制約条件"`
+→ 出力 JSON の `text`（`empty` が true なら空）を `REQ_CONSTRAINTS` にする。`warnings` は各行を ⚠️ で示して続ける。
+スクリプトが見つからない・終了コードが 0 でないときは「⚠️ REQ の制約条件を読めませんでした（{stderr の要点}）。制約条件なしで続けます」
+と示し、`REQ_CONSTRAINTS` を空にして続ける。
+Let `REQ_REVIEW_FILES` = `REQ_CONSTRAINTS` が空でなければ [`{CR_PATH}/01_requirements/REQ-{CR}.md`]、空なら []（DSN のレビューの参照に足す）。
 
 Let `ARCH_CALL_SHARED` =
   CR_NUMBER: {CR}
   TODAY: {TODAY}
-（{repo} に依存しないため、ARCH_TEMPLATE_PATHS と同じ理由で Step A/B/B3 のどの独立ループからも
-この1箇所の定義をそのまま参照できる。REPO_NAME はループ変数のため各呼び出し箇所に個別記述のまま残す）
+  REQ_CONSTRAINTS: {REQ_CONSTRAINTS}（空なら行ごと省く）
+（{repo} に依存しないため、ARCH_TEMPLATE_PATHS と同じ理由で Step A/B/B3 のどの独立ループからも、`--detail` で Step B3 へ
+飛ぶ経路からも、この1箇所の定義をそのまま参照できる。`REQ_CONSTRAINTS` も {repo} によらない。REPO_NAME はループ変数のため
+各呼び出し箇所に個別記述のまま残す）
 
 Read `~/.claude/skills/xddp-rules/xddp.arch.rules.md` to get `ARCH_RULES`
 （{repo} に依存しないため、Step A-cross・Step A の両方——Step A の `For each {repo}` ループ内にある
 architect agent 呼び出しの `ALTERNATIVES_TASK: {pass ARCH_RULES content as-is}` 行を
 含む——から、この1箇所の定義をそのまま参照できる。二重読み取りを避けるためここで1回のみ実施する。
 本注記は上記 `ARCH_TEMPLATE_PATHS` 注記と同一形式のスコープ継続性注記である）.
+
+Let `DETAIL_MODE` = (`REST_ARGS` に `--detail` が含まれる). If `DETAIL_MODE` = true: skip to Step B3.
+Let `FROM_STEP_C` = (`REST_ARGS` に `--from-step-c` が含まれる). If `FROM_STEP_C` = true:
+  Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_progress.py show --cr-path {CR_PATH} --step 5`
+  → 出力の `detail`（工程5の詳細ステップ）が `Step C:` で始まる場合だけ（Step C の冒頭の Progress Update を記録済み＝人レビューゲートを
+  通過済み）、Step 0〜B3 を飛ばして Step C から行う。それ以外は「`--from-step-c` は Step C の途中で止まった場合にだけ使えます。
+  `/xddp-05-arch {CR}` を実行してください」と伝えて停止する。
 
 ## Step -1: CR_PROFILE Check
 
@@ -147,7 +156,7 @@ Read `~/.claude/skills/xddp-common/procedures/load-lessons-context.md`, apply "#
 
 **API-first principle:** Establish the interface contract (cross/DSN) before per-repo approach design.
 
-（`ARCH_RULES` は `DETAIL_MODE` 分岐直後・ファイル冒頭で読み込み済みのためここでの再読み取りは不要。
+（`ARCH_RULES` は `DETAIL_MODE` の分岐より前・ファイル冒頭で読み込み済みのためここでの再読み取りは不要。
 Step A の architect agent 呼び出しの `ALTERNATIVES_TASK` を含め、本ファイル内のどこからでも参照可能）
 Read `~/.claude/skills/xddp-common/procedures/load-steering-context.md`, apply "## Load Steering Context" with:
   XDDP_DIR: {XDDP_DIR}, INCLUDE_CROSS: true（`REPO_NAME` は渡さない）
@@ -160,6 +169,7 @@ Generate `{CR_PATH}/05_architecture/cross/DSN-{CR}-cross.md` (write directly, no
 - If `CROSS_RULEBOOK_CONTEXT` is non-empty: apply its naming conventions and interface
   constraints (project-rulebook.md「命名規約」/ project-rulebook-cross.md「API バージョニング
   規約」・「インタフェース命名規則」) when designing the interface in「## 3. インタフェース設計」.
+- `REQ_CONSTRAINTS` が空でなければ、その中でインタフェースを決める（外れる決め方が要るときは、理由を書いて人の判断を求める）。
 
 If cross/SPO does not exist → skip this step.
 
@@ -168,7 +178,7 @@ If cross/SPO exists（= 上記の cross/DSN 生成を実行した場合）かつ
 
 ## Step A: Generate per-repo Architecture Memos
 
-（`ARCH_RULES` は `DETAIL_MODE` 分岐直後・ファイル冒頭で読み込み済みのためここでの再読み取りは不要。
+（`ARCH_RULES` は `DETAIL_MODE` の分岐より前・ファイル冒頭で読み込み済みのためここでの再読み取りは不要。
 Step A の architect agent 呼び出しの `ALTERNATIVES_TASK` を含め、本ファイル内のどこからでも参照可能）
 
 Let `REPO_WARNINGS_MAP` = `{}`（空の辞書。key: repo名 → value: その repo の `WARNINGS` リスト。
@@ -345,7 +355,8 @@ Read `~/.claude/skills/xddp-common/procedures/review-loop.md`, apply "## Review 
     （comparison.md が TARGET の場合のみ追加）{CR_PATH}/05_architecture/{repo}/DSN-{CR}-approach-A.md,
     （exists の場合のみ追加）{CR_PATH}/05_architecture/{repo}/DSN-{CR}-approach-B.md,
     （exists の場合のみ追加）{CR_PATH}/05_architecture/{repo}/DSN-{CR}-approach-C.md,
-    （RIPPLE_DIGESTS[repo] が1件以上ある場合のみ追加）{RIPPLE_DIGESTS[repo]}
+    （RIPPLE_DIGESTS[repo] が1件以上ある場合のみ追加）{RIPPLE_DIGESTS[repo]},
+    {REQ_REVIEW_FILES を展開}
   ]
   REVIEW_OUTPUT_FILE: {CR_PATH}/05_architecture/{repo}/review/05_architecture-review.md
   FIXER_AGENT: xddp-architect-agent
@@ -382,6 +393,7 @@ If `HAS_CROSS`:
         - {CR_PATH}/05_architecture/{repo}/DSN-{CR}-approach-B.md （exists の場合）
         - {CR_PATH}/05_architecture/{repo}/DSN-{CR}-approach-C.md （exists の場合）
       （インデックスファイル DSN-{CR}.md は省略。採用方式・アプローチ詳細が含まれるファイルを直接渡す）
+      {REQ_REVIEW_FILES を展開}
     ]
     OUTPUT_FILE: {CR_PATH}/05_architecture/cross/review/05_architecture-cross-review.md
     DOC_DESCRIPTION: `インタフェース仕様・実装依存順序に特化した成果物`

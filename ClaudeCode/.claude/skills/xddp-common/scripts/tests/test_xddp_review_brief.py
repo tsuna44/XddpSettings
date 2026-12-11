@@ -347,6 +347,54 @@ class ReviewBriefTestCase(unittest.TestCase):
             with self.subTest(rel=rel):
                 self.assertEqual(mod._is_work_file(rel), expected)
 
+    def test_is_assist_material_positions(self):
+        cases = {
+            "01_requirements/req-assist/refs/ticket.md": True,
+            "01_requirements/req-assist/refs/logs/day1.log": True,
+            "01_requirements/req-assist/trials/RCA-CR-1-T1-init-log/out.log": True,
+            "01_requirements/req-assist/trials/RCA-CR-1-T1-init-log.md": False,
+            "01_requirements/req-assist/RCA-CR-1.md": False,
+            "01_requirements/req-assist/RCA-CR-1-history.md": False,
+            "01_requirements/req-assist/refs": False,
+            "04_specout/repoA/refs/x.md": False,
+            "04_specout/req-assist/refs/x.md": False,
+        }
+        for rel, expected in cases.items():
+            with self.subTest(rel=rel):
+                self.assertEqual(mod._is_assist_material(rel), expected)
+
+    def test_req_assist_work_is_work_file(self):
+        self.assertTrue(mod._is_work_file("01_requirements/req-assist/work/baseline-changes.json"))
+
+    def test_assist_refs_and_trial_logs_excluded(self):
+        self._write("01_requirements/req-assist/refs/big.log", "要確認\n" * 50)
+        self._write("01_requirements/req-assist/trials/RCA-CR-1-T1-a/out.log", "確信度: MEDIUM\n")
+        self._write("01_requirements/req-assist/trials/RCA-CR-1-T1-a.md", "本文\n")
+        self._write("01_requirements/req-assist/work/baseline-changes.json", "{}\n")
+        result, brief_text = self._generate()
+        sec1 = self._section(brief_text, "## ①")
+        sec3 = self._section(brief_text, "## ③")
+        for rel in ("01_requirements/req-assist/refs/big.log",
+                    "01_requirements/req-assist/trials/RCA-CR-1-T1-a/out.log",
+                    "01_requirements/req-assist/work/baseline-changes.json"):
+            self.assertNotIn(rel, sec1)
+            self.assertNotIn(rel, sec3)
+            self.assertNotIn(rel, [t["file"] for t in result["top"]])
+        self.assertIn("01_requirements/req-assist/trials/RCA-CR-1-T1-a.md", sec3)
+        self.assertIn("- 参照資料・試行のログ（レビュー対象外）: 2件", brief_text)
+
+    def test_assist_material_counted_in_diff_summary(self):
+        self._write("01_requirements/req-assist/refs/a.log", "a\n")
+        self._take_baseline()
+        self._write("01_requirements/req-assist/refs/a.log", "b\n")
+        self._write("01_requirements/req-assist/trials/RCA-CR-1-T1-a/out.log", "x\n")
+        self._write("01_requirements/req-assist/RCA-CR-1.md", "本文\n")
+        _, brief_text = self._generate(baseline=True)
+        sec2 = self._section(brief_text, "## ②")
+        self.assertIn("- 参照資料・試行のログ（レビュー対象外）: 追加 1件・変更 1件・削除 0件", sec2)
+        self.assertIn("- 追加: 1件", sec2)
+        self.assertNotIn("refs/a.log", sec2)
+
     def test_metrics_files_excluded_as_control(self):
         self._write(".phase-metrics-4a.json", "{}\n")
         self._write("metrics.jsonl", "{}\n")

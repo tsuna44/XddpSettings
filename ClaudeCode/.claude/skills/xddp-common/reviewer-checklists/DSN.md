@@ -19,6 +19,7 @@ Software Architect: Able to objectively compare and evaluate multiple design app
 5. Risks and mitigations are concrete
 6. Section 5 guidance is specific enough to author a CHD
 7. If ripple digests (`ripple-digest.md`) are among the reference files, the impact range stated for each approach is consistent with the digest whose seeds match the identifiers that approach changes; approaches whose impact is marked 未検証 say so in the concerns table
+8. 要求書（REQ）の「6. 制約条件」（特に「対策の方向性」）が参照ファイルにあれば、採用方式がその中にあるか。外れる案が、案のファイルの「REQ の制約条件（対策の方向性）との関係」と比較のファイルの「方向性を外れる案（人の判断が要る）」に理由付きで書かれているか
 
 ## Downstream Readiness: DSN → CHD（シニア開発者視点）
 
@@ -36,4 +37,5 @@ Software Architect: Able to objectively compare and evaluate multiple design app
 2. 「## 4. 実装依存順序」に循環が無いか
 3. CRS のリポジトリ間にまたがる SP を、すべて扱っているか
 4. 「## 5. リスクと軽減策」が具体的か（どのリポジトリで何が起きうるか、どう軽減するかが書かれているか）
-5. 次工程の受け取り: cross の CHD の「## 1. 実装依存関係」「## 2. インタフェース変更サマリ」を、この「## 3. インタフェース設計」と「## 4. 実装依存順序」だけから書けるか
+5. 要求書（REQ）の「6. 制約条件」（特に「対策の方向性」）が参照ファイルにあれば、インタフェースの決め方がその中にあるか。外れる決め方には理由と、人の判断が要ることが書かれているか
+6. 次工程の受け取り: cross の CHD の「## 1. 実装依存関係」「## 2. インタフェース変更サマリ」を、この「## 3. インタフェース設計」と「## 4. 実装依存順序」だけから書けるか

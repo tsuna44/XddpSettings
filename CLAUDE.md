@@ -69,7 +69,7 @@ XDDP を使うときは以下のディレクトリ構成を想定する。
 | `skills/xddp-common/scripts/` | 全スキルの基盤になるスクリプト（進捗・設定・lint 等） | |
 | `skills/<skill>/*.md`（SKILL.md 以外） | そのスキルの SKILL.md と、そのスキルが起動するエージェントが読む低頻度手順 | フロントマターなし。`# 見出し` + blockquote でスコープを書く。他のスキルの SKILL.md から参照しない（そのファイルを読むエージェントを他のスキルが起動するのはよい。例: `xddp-04-specout/module-documentation.md` を読む `xddp-specout-prelim-agent` は `xddp-investigate` からも起動される） |
 | `skills/xddp-common/procedures/` | 複数スキルから参照する共通プロシージャ（1ファイル1プロシージャ） | フロントマターなし。`xddp-common/SKILL.md`「## Procedures Index」に索引を書く。refcheck 検査G が整合を見る（ADR-0016） |
-| `skills/xddp-01-req-assist/kinds/{name}.json` | 組み込みの要求書作成支援の種別の定義（`defect`）。開発モードごとに1つまで | `xddp_req_assist.py` だけが読む。キーはスクリプトの `TOP_KEYS` に合わせ、`validate`（unittest）で検査する。スキル・エージェントは種別名で分岐せず、`info` が返す値で動く。ワークスペースの独自の定義は作らない（種別ごとに調査エージェントが要るため。ADR-0042） |
+| `skills/xddp-01-req-assist/kinds/{name}.json` | 組み込みの要求書作成支援の種別の定義（`defect`）。開発モードごとに1つまで | `xddp_req_assist.py` だけが読む。キーはスクリプトの `TOP_KEYS`（必須）・`OPTIONAL_TOP_KEYS`（任意。`case` 等）に合わせ、`validate`（unittest）で検査する。スキル・エージェントは種別名で分岐せず、`info` が返す値で動く。ワークスペースの独自の定義は作らない（種別ごとに調査エージェントが要るため。ADR-0042） |
 | `skills/xddp-common/profiles/{name}.json` | 組み込みの CR プロファイルの定義（`full`・`quick`） | `xddp_profile.py` だけが読む。選べるキー・値はスクリプトの `STEP_KEYS` と `xddp.config.md` テンプレートの「CR プロファイル設定」に合わせる。独自の定義はワークスペースの `xddp-profiles/` に置く（ADR-0041） |
 | `skills/xddp-common/reviewer-checklists/{DOCUMENT_TYPE}.md` | `xddp-reviewer` が実行時に1つだけ読むチェックリスト | SKILL.md・フロントマターなし。refcheck 検査E が整合を見る（ADR-0014） |
 | `skills/xddp-rules/` | XDDP 規約・ルール文書 | SKILL.md なし。スキルから直接参照する。refcheck 検査H が、`code-knowledge-boundary.md` の宛先ルーティング表のパスを他のファイルが書いていないかを見る |
@@ -79,12 +79,13 @@ XDDP を使うときは以下のディレクトリ構成を想定する。
   - openpyxl: `xddp-md2excel`・`xddp-excel2md` が使う。`MD2EXCEL_PYTHON_BIN` で実行する Python を指定する
   - tree-sitter: `specout_slice.py` と、それを使う `specout_fieldtrace*.py` が使う。`SPECOUT_SLICE_PYTHON_BIN` で実行する Python を指定する
 - スクリプトのサブコマンド・引数・終了コードはスクリプトの docstring と `--help` に書く。README.md「### 決定的処理スクリプト」の表には役割と呼び出し元を書く
-- 中間ファイルを出す工程は、`{工程}/{repo}/work/` または `{工程}/{repo}/ripple/{調査}/work/` に置く（`xddp_review_brief.py` がレビューの対象から外すのは、この深さの `work/` だけ）
+- 中間ファイルを出す工程は、`{工程}/{repo}/work/` または `{工程}/{repo}/ripple/{調査}/work/` に置く（`xddp_review_brief.py` がレビューの対象から外すのは、この深さの `work/` と、工程1 の要求書作成支援の参照資料 `01_requirements/req-assist/refs/`・試行のログ〔`trials/` の下のフォルダ〕だけ）
 
 ## 予約名と設定ファイル
 
 - `xddp.config.md` はワークスペースルートに1つだけ置く（マルチリポジトリでも共通）。`/xddp-01-init` がテンプレートからコピーして作る
 - `cross` は `REPOS:` のキーに使えない（`REPOS:` が2つ以上のとき、リポジトリ間インタフェースの成果物〔SPO・DSN・CHD・TSP・TRS・latest-specs〕を置く仮想リポジトリ名として使う）
+- `defect-cases` は `REPOS:` のキーに使えない（`{DOCS}/defect-cases/` に不具合事例を置くため。`{DOCS}/{repo}/` と同じ階層。置き場所は `docs_layout.py` の `DEFECT_CASES_AREA`）
 - `{XDDP_DIR}/` 直下の `latest-specs`・`survey` は CR フォルダ名に使えない（CR 番号の自動解決が `{XDDP_DIR}/` 直下のディレクトリを列挙するため）
 - CR 名に使えない名前（予約ディレクトリ名・スキルの第2引数の予約語）の正は、`xddp-common/SKILL.md`「## CR Resolution」（Step 1・Step 2 の除外と「命名上の注意」）とする。予約名を足す・変えるときは、そこと、テンプレートの「## 成果物ディレクトリ設定」の禁止リストを両方直す
 - `REPOS:` のキー名と `project-rulebook-{repo}.md` のファイル名を一致させる
@@ -282,7 +283,7 @@ Webシステム・業務システム・組み込み・制御システム・科�
 | スキル | 実行する工程（progress.md番号） | 主な成果物ディレクトリ |
 |--------|-------------------------------|---|
 | xddp-01-init | 工程1（要求書作成） | 01_requirements/ |
-| xddp-01-req-assist | 工程1（要求書作成支援。開発モードに種別がある CR だけ。調査 → AI レビュー → 人の判断 → REQ の下書き） | 01_requirements/req-assist/、01_requirements/REQ-{CR}.md（下書き） |
+| xddp-01-req-assist | 工程1（要求書作成支援。開発モードに種別がある CR だけ。見立て → 人との会話による調査 → まとめ → 対策の方向性の検討 → AI レビュー → 人の確定 → REQ の下書き） | 01_requirements/req-assist/、01_requirements/REQ-{CR}.md（下書き） |
 | xddp-02-analysis | 工程2（要求分析・整理） | 02_analysis/ |
 | xddp-03-req | 工程3（変更要求仕様書作成） | 03_change-requirements/ |
 | xddp-04-specout | 工程4（4a スペックアウト + 4b CRS更新） | 04_specout/ |
@@ -296,7 +297,7 @@ Webシステム・業務システム・組み込み・制御システム・科�
 | xddp-close | CR クローズ（気づき集約・知見ログ更新） | —（CR外・随時実行） |
 | xddp-abort | CR 中止（気づき記録・VCS 後片付け案内・progress.md への終端状態記録） | —（CR外・随時実行。CR を再開しない前提の終端操作。`xddp-close` の「一時中断」とは異なる） |
 | xddp-update-knowledge | 工程対象外・随時実行 | —（CR外・随時実行） |
-| xddp-review | 単体AIレビュー（工程対象外・随時実行） | —（CR外・随時実行） |
+| xddp-review | 単体AIレビュー（工程対象外・随時実行。種別 `rca` で工程1 の途中の調査報告もレビューできる） | —（CR外・随時実行） |
 | xddp-plan-review | プランAIレビュー→修正ループ（工程対象外・随時実行） | —（CR外・随時実行） |
 | xddp-revise | 人レビュー指摘の反映（工程対象外・随時実行） | —（CR外・随時実行） |
 | xddp-feedback | arch/design/test/code の内容をCRSへ反映（工程対象外・随時実行） | —（CR外・随時実行。CRS・design/code時はTMも更新。codeは事前にCHDも直接更新） |

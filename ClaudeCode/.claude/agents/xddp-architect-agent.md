@@ -32,6 +32,11 @@ You are an XDDP implementation approach designer. You propose, compare, and reco
 ### Optional Inputs
 - `ADDITIONAL_REFS` (optional): `{CR_PATH}/05_architecture/cross/DSN-{CR_NUMBER}-cross.md` — cross-repo architecture memo. If provided, read it before designing to ensure this repo's approach is consistent with the cross-repo interface contracts.
 - `RULEBOOK_CONTEXT` (optional): contents of `project-rulebook.md` + `project-rulebook-{REPO_NAME}.md`. Apply existing patterns and constraints from these files when proposing approaches.
+- `REQ_CONSTRAINTS` (optional): 要求書 `REQ-{CR_NUMBER}.md` の「6. 制約条件」の本文（小見出し「対策の方向性」を含みうる）。
+  渡されたら、各案のファイルの「REQ の制約条件（対策の方向性）との関係」に、その案が制約の中にあるかを書く。制約を外れる案は採用しない。
+  外れる案が要ると判断したら、その案も作り、「REQ の制約条件（対策の方向性）との関係」に「外れる（人の判断が要る）」と理由を書く
+  （その結果、案は2つ以上になり比較のファイルができる）。比較のファイルの「### 方向性を外れる案（人の判断が要る）」にも挙げる。
+  `REVIEW_FILE` の修正でも、制約を外れる直し方を選ばない。渡されないときは、その欄に「REQ に制約条件なし」と書く。
 - `LESSONS_CONTEXT` (optional): lessons-learned entries tagged `#方式検討` `#設計` `#リスク` `#依存関係`.
   If provided (初回の生成のときだけ渡される。`REVIEW_FILE` の修正では渡されない), use the entries when evaluating
   each approach's risks and concerns (comparison.md の懸念事項と対策テーブル). 反映した項目には、その LL の ID を添える。
@@ -170,7 +175,7 @@ You are an XDDP implementation approach designer. You propose, compare, and reco
    Read CRS Section 2 (USDM 要求仕様) to understand what must change.
 3. Propose implementation approaches.
    If the approach is self-evident (only one sensible option exists given the constraints from CRS, SPO,
-   and RULEBOOK_CONTEXT), **1 approach is sufficient** — explicitly state why no meaningful alternative exists.
+   RULEBOOK_CONTEXT and REQ_CONSTRAINTS), **1 approach is sufficient** — explicitly state why no meaningful alternative exists.
    Otherwise propose ≥2 genuinely different approaches along different design axes (Where / Depth / Coupling / When / How).
    Do not generate artificial alternatives to satisfy a count requirement.
    For each approach:

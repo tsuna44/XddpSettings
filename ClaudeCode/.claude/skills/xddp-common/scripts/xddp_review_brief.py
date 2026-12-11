@@ -10,6 +10,9 @@ grep未対応パターン・要確認/推定注記・確信度 MEDIUM）を機�
 対象外）・波紋調査ごとの `{工程ディレクトリ}/{repo}/ripple/{調査}/work/` 配下・取り除いた調査の
 `{工程ディレクトリ}/{repo}/ripple/_removed/` 配下と、CR 直下の計測ファイル（`.phase-metrics-*.json`・
 `metrics.jsonl`）は人のレビュー対象外として①③から除外する。②には中間ファイル（これらの配下）の件数のみを示す。
+工程1 の要求書作成支援の参照資料（`01_requirements/req-assist/refs/` 配下）と試行のフォルダの中
+（`01_requirements/req-assist/trials/{試行}/` 配下。試行ファイル自体は対象）も、人が置いた元の資料・観測の
+生データとして①③から除外し、②には件数のみを別の見出しで示す。
 
 Usage:
   python3 xddp_review_brief.py baseline --root CR_PATH --step STEP_NUM --out OUT_JSON
@@ -54,6 +57,11 @@ WORK_DIR_DEPTH = 2  # {工程ディレクトリ}/{repo}/work/... の work の位
 RIPPLE_DIR_NAME = "ripple"  # {工程ディレクトリ}/{repo}/ripple/{調査}/... の ripple（位置は WORK_DIR_DEPTH と同じ）
 RIPPLE_REMOVED_DIR_NAME = "_removed"  # {工程ディレクトリ}/{repo}/ripple/_removed/...（取り除いた調査）
 WORK_SUMMARY_LABEL = "中間ファイル（work/ 配下。レビュー対象外）"
+# 工程1 の要求書作成支援だけの決まり: 01_requirements/req-assist/refs/... と trials/{試行}/...
+ASSIST_DIR_PARTS = ("01_requirements", "req-assist")
+ASSIST_REFS_DIR_NAME = "refs"
+ASSIST_TRIALS_DIR_NAME = "trials"
+ASSIST_SUMMARY_LABEL = "参照資料・試行のログ（レビュー対象外）"
 
 
 def _err(msg: str) -> None:
@@ -102,6 +110,17 @@ def _is_work_file(rel: str) -> bool:
     return False
 
 
+def _is_assist_material(rel: str) -> bool:
+    """CR_PATH 相対パスが工程1 の参照資料（req-assist/refs/ 配下）か、試行のフォルダの中
+    （req-assist/trials/{試行}/ 配下）かを判定する。trials/ 直下の試行ファイルは対象外（False）。"""
+    parts = Path(rel).parts
+    if len(parts) < 4 or parts[:2] != ASSIST_DIR_PARTS:
+        return False
+    if parts[2] == ASSIST_REFS_DIR_NAME:
+        return True
+    return parts[2] == ASSIST_TRIALS_DIR_NAME and len(parts) > 4
+
+
 def _diff_counts(cur: dict, old: dict) -> tuple:
     added = sum(1 for rel in cur if rel not in old)
     changed = sum(1 for rel in cur if rel in old and cur[rel]["sha256"] != old[rel]["sha256"])
@@ -109,8 +128,8 @@ def _diff_counts(cur: dict, old: dict) -> tuple:
     return added, changed, deleted
 
 
-def _work_summary_line(added: int, changed: int, deleted: int) -> str:
-    return f"- {WORK_SUMMARY_LABEL}: 追加 {added}件・変更 {changed}件・削除 {deleted}件"
+def _work_summary_line(added: int, changed: int, deleted: int, label: str = WORK_SUMMARY_LABEL) -> str:
+    return f"- {label}: 追加 {added}件・変更 {changed}件・削除 {deleted}件"
 
 
 def _scan(root: Path, exclude_abs: set) -> dict:
@@ -246,15 +265,18 @@ def cmd_generate(args) -> None:
             baseline_data = json.loads(baseline_path.read_text(encoding="utf-8"))
 
     scanned = _scan(root, exclude_abs)
-    current = {rel: v for rel, v in scanned.items() if not _is_work_file(rel)}
+    current = {rel: v for rel, v in scanned.items() if not _is_work_file(rel) and not _is_assist_material(rel)}
     work_current = {rel: v for rel, v in scanned.items() if _is_work_file(rel)}
+    assist_current = {rel: v for rel, v in scanned.items() if _is_assist_material(rel)}
 
     if baseline_data is not None:
         old_all = baseline_data["files"]
         # 旧ベースラインに計測ファイルが含まれている場合も削除一覧に出さない
         old_files = {rel: v for rel, v in old_all.items()
-                     if not _is_work_file(rel) and not _is_control_file(root / rel, root)}
+                     if not _is_work_file(rel) and not _is_assist_material(rel)
+                     and not _is_control_file(root / rel, root)}
         old_work = {rel: v for rel, v in old_all.items() if _is_work_file(rel)}
+        old_assist = {rel: v for rel, v in old_all.items() if _is_assist_material(rel)}
         added = sorted(rel for rel in current if rel not in old_files)
         changed = sorted(
             rel for rel in current
@@ -277,12 +299,17 @@ def cmd_generate(args) -> None:
         work_counts = _diff_counts(work_current, old_work)
         if any(work_counts):
             diff_lines.append(_work_summary_line(*work_counts))
+        assist_counts = _diff_counts(assist_current, old_assist)
+        if any(assist_counts):
+            diff_lines.append(_work_summary_line(*assist_counts, label=ASSIST_SUMMARY_LABEL))
         diff_text = "\n".join(diff_lines)
     else:
         target_files = sorted(current.keys())
         diff_text = "（ベースライン未取得のため差分省略）"
         if work_current:
             diff_text += f"\n- {WORK_SUMMARY_LABEL}: {len(work_current)}件"
+        if assist_current:
+            diff_text += f"\n- {ASSIST_SUMMARY_LABEL}: {len(assist_current)}件"
 
     extra_current = {}
     for ef in (args.extra_file or []):

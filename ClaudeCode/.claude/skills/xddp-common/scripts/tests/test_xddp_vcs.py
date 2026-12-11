@@ -1,6 +1,7 @@
 import argparse
 import contextlib
 import io
+import json
 import subprocess
 import sys
 import tempfile
@@ -380,6 +381,168 @@ class ResolveVcsTypeTestCase(unittest.TestCase):
     def test_explicit_value_bypasses_detection(self):
         args = argparse.Namespace(vcs_type="git", repo="/does/not/exist")
         self.assertEqual(mod.resolve_vcs_type(args), "git")
+
+
+class ChangedFilesTestCase(RepoTestCaseBase):
+    def test_worktree_changes(self):
+        _write(self.repo, "a.txt", "2")
+        _write(self.repo, "new/dir/n.txt")
+        _write(self.repo, "staged.txt")
+        _git(self.repo, "add", "staged.txt")
+        code, files, _ = mod.git_changed_files(self.repo, None, [])
+        self.assertEqual(code, 0)
+        self.assertEqual(files, ["a.txt", "new/dir/n.txt", "staged.txt"])
+
+    def test_rename_reports_new_name(self):
+        _git(self.repo, "mv", "a.txt", "b.txt")
+        _, files, _ = mod.git_changed_files(self.repo, None, [])
+        self.assertEqual(files, ["b.txt"])
+
+    def test_ignore_path(self):
+        _write(self.repo, "xddp/CR-1/x.md")
+        _write(self.repo, "src.c")
+        _, files, _ = mod.git_changed_files(self.repo, None, [str(self.repo / "xddp")])
+        self.assertEqual(files, ["src.c"])
+
+    def test_since_includes_commits_and_skips_reverted(self):
+        base = _git(self.repo, "rev-parse", "HEAD").stdout.strip()
+        _write(self.repo, "c.txt")
+        _commit_all(self.repo, "add c")
+        _write(self.repo, "a.txt", "2")
+        _commit_all(self.repo, "change a")
+        _write(self.repo, "a.txt", "1")
+        _commit_all(self.repo, "revert a")
+        _write(self.repo, "u.txt")
+        _, files, _ = mod.git_changed_files(self.repo, base, [])
+        self.assertEqual(files, ["c.txt", "u.txt"])
+        _, files, _ = mod.git_changed_files(self.repo, None, [])
+        self.assertEqual(files, ["u.txt"])
+
+    def test_since_unknown_rev(self):
+        code, _, err = mod.git_changed_files(self.repo, "0" * 40, [])
+        self.assertEqual(code, 2)
+        self.assertTrue(err)
+
+
+class HeadTestCase(RepoTestCaseBase):
+    def test_head_and_branch(self):
+        out = mod.git_head(self.repo)
+        self.assertEqual(out["branch"], "main")
+        self.assertEqual(out["head"], _git(self.repo, "rev-parse", "HEAD").stdout.strip())
+        self.assertNotIn("is_ancestor", out)
+
+    def test_detached(self):
+        _git(self.repo, "checkout", "-q", "--detach")
+        self.assertIsNone(mod.git_head(self.repo)["branch"])
+
+    def test_is_ancestor(self):
+        base = _git(self.repo, "rev-parse", "HEAD").stdout.strip()
+        _git(self.repo, "switch", "-q", "-c", "side")
+        _write(self.repo, "s.txt")
+        _commit_all(self.repo, "side")
+        side = _git(self.repo, "rev-parse", "HEAD").stdout.strip()
+        _git(self.repo, "switch", "-q", "main")
+        self.assertTrue(mod.git_head(self.repo, base)["is_ancestor"])
+        self.assertFalse(mod.git_head(self.repo, side)["is_ancestor"])
+        self.assertFalse(mod.git_head(self.repo, "0" * 40)["is_ancestor"])
+
+    def test_no_commits(self):
+        with tempfile.TemporaryDirectory() as d:
+            repo = _init_repo(Path(d) / "r")
+            out = mod.git_head(repo, "HEAD")
+        self.assertIsNone(out["head"])
+        self.assertEqual(out["branch"], "main")
+        self.assertFalse(out["is_ancestor"])
+
+
+class OtherRefFilesTestCase(RepoTestCaseBase):
+    def setUp(self):
+        super().setUp()
+        self.base = _git(self.repo, "rev-parse", "HEAD").stdout.strip()
+
+    def test_other_branch_commit(self):
+        _git(self.repo, "switch", "-q", "-c", "side")
+        _write(self.repo, "trial.c")
+        _commit_all(self.repo, "trial")
+        _git(self.repo, "switch", "-q", "main")
+        code, files, _ = mod.git_other_ref_files(self.repo, self.base, [])
+        self.assertEqual((code, files), (0, ["trial.c"]))
+
+    def test_stash_unstaged_tracked_change(self):
+        _write(self.repo, "a.txt", "2")
+        _git(self.repo, "stash", "-q")
+        _, files, _ = mod.git_other_ref_files(self.repo, self.base, [])
+        self.assertEqual(files, ["a.txt"])
+
+    def test_stash_untracked(self):
+        _write(self.repo, "b.txt", "1")
+        _commit_all(self.repo, "b")
+        base = _git(self.repo, "rev-parse", "HEAD").stdout.strip()
+        _write(self.repo, "u.txt")
+        _git(self.repo, "stash", "-q", "-u")
+        _, files, _ = mod.git_other_ref_files(self.repo, base, [])
+        self.assertEqual(files, ["u.txt"])
+
+    def test_merge_commit_on_other_branch(self):
+        _git(self.repo, "switch", "-q", "-c", "side")
+        _git(self.repo, "switch", "-q", "-c", "feat")
+        _write(self.repo, "f.txt")
+        _commit_all(self.repo, "feat")
+        _git(self.repo, "switch", "-q", "side")
+        _write(self.repo, "s.txt")
+        _commit_all(self.repo, "side")
+        _git(self.repo, "merge", "-q", "--no-ff", "-m", "merge", "feat")
+        _git(self.repo, "switch", "-q", "main")
+        _, files, _ = mod.git_other_ref_files(self.repo, self.base, [])
+        self.assertEqual(files, ["f.txt", "s.txt"])
+
+    def test_excludes_head_and_before_rev(self):
+        _write(self.repo, "old.txt")
+        _commit_all(self.repo, "old")
+        base = _git(self.repo, "rev-parse", "HEAD").stdout.strip()
+        _git(self.repo, "branch", "keep-old")
+        _write(self.repo, "onhead.txt")
+        _commit_all(self.repo, "on head")
+        _, files, _ = mod.git_other_ref_files(self.repo, base, [])
+        self.assertEqual(files, [])
+
+    def test_ignore_path_and_unknown_rev(self):
+        _git(self.repo, "switch", "-q", "-c", "side")
+        _write(self.repo, "xddp/x.md")
+        _write(self.repo, "t.c")
+        _commit_all(self.repo, "side")
+        _git(self.repo, "switch", "-q", "main")
+        (self.repo / "xddp").mkdir(exist_ok=True)
+        _, files, _ = mod.git_other_ref_files(self.repo, self.base, [str(self.repo / "xddp")])
+        self.assertEqual(files, ["t.c"])
+        code, _, _ = mod.git_other_ref_files(self.repo, "0" * 40, [])
+        self.assertEqual(code, 2)
+
+
+class NewCommandsCliTestCase(unittest.TestCase):
+    def _cli(self, *argv):
+        r = subprocess.run([sys.executable, str(SCRIPT_PATH), *argv], capture_output=True, text=True)
+        return r.returncode, r.stdout, r.stderr
+
+    def test_none_outputs(self):
+        with tempfile.TemporaryDirectory() as d:
+            code, out, _ = self._cli("changed-files", "--repo", d, "--vcs-type", "none")
+            self.assertEqual((code, json.loads(out)), (0, {"known": False, "files": []}))
+            code, out, _ = self._cli("head", "--repo", d, "--vcs-type", "none", "--is-ancestor-of-head", "x")
+            self.assertEqual(json.loads(out), {"head": None, "branch": None, "is_ancestor": False})
+            code, out, _ = self._cli("other-ref-files", "--repo", d, "--vcs-type", "none", "--since", "x")
+            self.assertEqual(json.loads(out), {"files": []})
+
+    def test_git_since_missing_rev_exit_2(self):
+        with tempfile.TemporaryDirectory() as d:
+            repo = _init_repo(Path(d) / "r")
+            _write(repo, "a")
+            _commit_all(repo)
+            code, _, err = self._cli("changed-files", "--repo", str(repo), "--since", "0" * 40)
+            self.assertEqual(code, 2)
+            self.assertTrue(err)
+            code, out, _ = self._cli("changed-files", "--repo", str(repo))
+            self.assertEqual(json.loads(out), {"known": True, "files": []})
 
 
 class CliDispatchTestCase(unittest.TestCase):

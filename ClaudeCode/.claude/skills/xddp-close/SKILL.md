@@ -526,6 +526,13 @@ Run via Bash:
 オーケストレーターは Bash 完了後に `{CR_PATH}/pending-items/PENDING-PROMOTE-{CR}.md` を Read し、
 内容を Let `PROMOTE_RESULT` に保持し、Step D で人に提示する。
 
+## Step C8: Defect Case
+
+Read `~/.claude/skills/xddp-common/procedures/record-defect-case.md`, apply "## Record Defect Case" with:
+  WORKSPACE_ROOT: {WORKSPACE_ROOT}, CR_PATH: {CR_PATH}, TODAY: {TODAY}, STATUS: `完了`, PART: write, COMMIT_HINT: false
+→ let `DEFECT_CASE_FILE` = 出力の `CASE_FILE`（要求書作成支援の種別に事例の定義が無い CR・調査報告が無い CR では空）。
+採った方式（DSN）と確認の結果（TRS）を足して「完了」にする。昇格するかは Step D の後に尋ねる。
+
 ## Step D: Human Review Gate
 
 Let `FAILED_TARGETS` = `PROMOTE_RESULT` の処理結果一覧で「失敗」と記録された対象（repo・cross・system・共通ファイル）のリスト。`KNOWLEDGE_FAILED` が true なら、`project-rulebook（knowledge agent の失敗）` も加える（rulebook を `{DOCS}` に写していないため）。
@@ -537,6 +544,8 @@ Tell the user:
 > **生成・更新した資料：**
 > - 改善バックログ: `improvement-backlog.md`（今の CR の IDEA {INDEX_RESULT.cr_idea_count} 件。要確認IDEA: {k} 件）。ステータスの変更・取り消しは `{DOCS}/improvement-backlog.md` の §3 で行う（取り消しはエントリを消さずステータスを `❌ 却下` にする。消すと次の close で `{XDDP_DIR}` 側から足し込まれて戻る）
 > - 知見ログ: `lessons-learned.md`（今の CR の LL {INDEX_RESULT.cr_ll_count} 件。今の CR として取り込み対象にした LL: {LL_CR_COUNT} 件。要確認LL: {k} 件）
+{`DEFECT_CASE_FILE` が空でない場合のみ:}
+> - 不具合事例: `{DEFECT_CASE_FILE}`（この後、`{DOCS}/defect-cases/` に昇格するかを尋ねます）
 {`PROMOTE_RESULT` の「処理結果一覧」を対象ごとに参照する（AFFECTED_REPOS を単純にループするのではなく、
 実際の処理結果を確認する。一部の対象が失敗している場合は誤って成功と報告しないこと）:}
 {for each {repo} in AFFECTED_REPOS: 処理結果一覧の {成功/失敗/対象外}:}
@@ -633,6 +642,9 @@ For each `conflict` rulebook, if the user chose 1 or 2, run via Bash:
 
 ユーザーが削除を選択した削除候補（`PROMOTE_RESULT` の削除候補一覧より）について、
 オーケストレーターが候補の種別に従ってディレクトリまたはファイルの削除をファイル操作として直接実行する（エージェントを再呼び出ししない）。
+
+`DEFECT_CASE_FILE` が空でなければ、Read `~/.claude/skills/xddp-common/procedures/record-defect-case.md`, apply "## Record Defect Case" with:
+  WORKSPACE_ROOT: {WORKSPACE_ROOT}, CR_PATH: {CR_PATH}, TODAY: {TODAY}, STATUS: `完了`, PART: ask, COMMIT_HINT: false
 
 ## Step D2: Rebuild AI_INDEX.md
 

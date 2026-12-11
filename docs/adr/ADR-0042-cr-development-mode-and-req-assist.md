@@ -1,6 +1,6 @@
 # ADR-0042: 開発モードを CR 単位にし、工程1に要求書作成支援（種別の定義で動く `/xddp-01-req-assist`）を置く理由
 
-Status: Accepted
+Status: Accepted（一部を ADR-0044 で改めた）
 Date: 2026-12-06
 
 経緯: PLAN-20260808-cr-mode-and-defect-flow。

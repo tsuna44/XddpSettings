@@ -85,7 +85,7 @@ Let `CR_PATH`  = `{XDDP_ABS}/{CR}`.
   `xddp_config.py load` は使わない（config が無いと終了コード 3 で止まるため）。
 
 Run `"$PY" ~/.claude/skills/xddp-01-req-assist/scripts/xddp_req_assist.py resolve --mode {DEVELOPMENT_MODE} --cr {CR}` → `ASSIST_KIND` = 出力の `kind`（null なら種別なし）。
-`kind` があるとき、`INPUT_FILE_NAME` = `kind.input.file`、`INPUT_TEMPLATE` = `kind.input.template`、`REPORT_FILE_NAME` = `kind.report.file`。
+`kind` があるとき、`INPUT_FILE_NAME` = `kind.input.file`、`INPUT_TEMPLATE` = `kind.input.template`。
 `{CR_PATH}` はこの時点ではまだ無くてよい（作るのは Step 2）。`cr-mode` はディレクトリが無ければ progress.md が無いときと同じに扱う。
 If either script is not found: tell the user to run `setup.sh` and stop. If it errors: display stderr and stop
 （`cr-mode` は引数の誤りのときだけ、`resolve` は `DEVELOPMENT_MODE` に対応する定義の誤りのときだけ失敗する。どちらも CR を作る前に止める）。
@@ -113,7 +113,7 @@ Create directories (use `mkdir -p` via Bash):
 
 **If `ASSIST_KIND` is set（種別のある開発モード。例: `defect`）:** REQ は置かない（判断の前に人が REQ を書き始めないため。REQ は `/xddp-01-req-assist` が下書きする）。
 - **冪等性ガード:** If `{CR_PATH}/01_requirements/req-assist/{INPUT_FILE_NAME}` already exists → do NOT overwrite it. Skip Step 3 and Step 3.6, and report that the existing input file was preserved.
-- Otherwise, create `{CR_PATH}/01_requirements/req-assist/` and copy `{INPUT_TEMPLATE}` to `{CR_PATH}/01_requirements/req-assist/{INPUT_FILE_NAME}`.
+- Otherwise, create `{CR_PATH}/01_requirements/req-assist/` and `{CR_PATH}/01_requirements/req-assist/refs/`（参照資料を置く場所。空でも作る）, and copy `{INPUT_TEMPLATE}` to `{CR_PATH}/01_requirements/req-assist/{INPUT_FILE_NAME}`.
   In the copied file, replace `{CR番号}` → `{CR}`, `{変更タイトル}` → `{TITLE}`, `{YYYY-MM-DD}` → today's date（`{氏名}` と版数は人が編集する）。
 - `{CR_PATH}/01_requirements/REQ-{CR}.md` が既にある（人が先に置いた等）ときは、消さずに残し、`REQ_PREEXISTING` = true として Step 6 で報告する。
 - 以降の Step 3.5 へ進む（下の REQ の手順は行わない）。
@@ -142,11 +142,9 @@ If not found, create it and place a `{XDDP_DIR}/latest-specs/README.md` with the
 ### 3.6. Attach reference requirements file (if provided)
 （Step 3 が冪等性ガードでスキップされた場合は、本ステップもスキップする。）
 **If `ASSIST_KIND` is set:** If `REQ_FILE` is set:
-- Copy `REQ_FILE` as-is into `{CR_PATH}/01_requirements/req-assist/`, keeping its original filename.
-  - If the source filename is literally `{INPUT_FILE_NAME}` or `{REPORT_FILE_NAME}` → 拡張子の前に `-original` を付与してリネームコピーする
-    （入力ファイル名と同じだと置いたばかりの入力を上書きし、報告のファイル名と同じだと参照資料として扱われず、調査が上書きするため）。
-- Append the line `**参照:** <{コピー後のファイル名}を参照>` to `{CR_PATH}/01_requirements/req-assist/{INPUT_FILE_NAME}`. 挿入位置は **メタデータ最終行 `**版数：** 1.0` の直後、最初の `---` の前** の1箇所。
-（`req-assist/` の参照資料は工程2以降は読まない。`/xddp-01-req-assist` が調査・下書きのエージェントに渡す。）
+- Copy `REQ_FILE` as-is into `{CR_PATH}/01_requirements/req-assist/refs/`, keeping its original filename.
+- Append the line `**参照:** <refs/{ファイル名}を参照>` to `{CR_PATH}/01_requirements/req-assist/{INPUT_FILE_NAME}`. 挿入位置は **メタデータ最終行 `**版数：** 1.0` の直後、最初の `---` の前** の1箇所。
+（`req-assist/refs/` の参照資料は工程2以降は読まない。`/xddp-01-req-assist` が調査・下書きのエージェントに渡す。）
 
 **Else:** If `REQ_FILE` is set:
 - Copy `REQ_FILE` as-is into `{CR_PATH}/01_requirements/`, keeping its original filename.
@@ -256,7 +254,7 @@ Otherwise, read `~/.claude/skills/xddp-01-init/templates/00_progress-management-
 Tell the user what was created and show the next command to run.
 - If `ASSIST_KIND` is set:
   - Step 3 が入力を新規に置いた場合: `{CR_PATH}/01_requirements/req-assist/{INPUT_FILE_NAME}` に入力のテンプレートを置きました。記入してから `/xddp-01-req-assist {CR}` を実行してください。REQ は調査と人の判断の後に下書きされます。
-  - If `REQ_FILE` was set: `{コピー後のファイル名}` を `req-assist/` に参照資料としてコピーし、入力ファイルから参照注記でリンクしました。
+  - If `REQ_FILE` was set: `{ファイル名}` を `req-assist/refs/` に参照資料としてコピーし、入力ファイルから参照注記でリンクしました。
   - Step 3 の冪等性ガードが発火した場合: 既存の入力ファイルを上書きせず保持しました。
   - If `REQ_PREEXISTING`: 既存の `REQ-{CR}.md` は残しています。`/xddp-01-req-assist` の Step 5 で上書きするか尋ねられます。
   - Step 1.6 で `MODE_ARG` と既存の値が違った場合: その ⚠️ を再掲する。

@@ -63,6 +63,18 @@ Wait for user confirmation. If キャンセル: stop without any changes.
 
 ## Step 2: VCS Cleanup Guidance
 
+要求書作成支援（`/xddp-01-req-assist`）の試行で母体に入れた一時的な変更を、`VCS_TYPE` によらず先に示す:
+Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-01-req-assist/scripts/xddp_req_assist.py changes --workspace-root {WORKSPACE_ROOT} --cr-path {CR_PATH}`
+- スクリプトが見つからない・終了コードが 0 でない: 「⚠️ 試行の一時的な変更の一覧を出せませんでした（{stderr の要点}）」と示して、下の VCS の確認へ進む。
+- 出力の `ledger`・`unrecorded`・`not_cleaned` のどれかが1件以上: 次を示す（一覧は repo・ファイル・試行ごとに展開する）。
+  > 以下は、この CR の要求書作成支援の試行で母体に入れた一時的な変更（台帳）と、調査の開始後に変わった台帳に無いファイルです。片付けは人が行ってください。
+  > 下の VCS の確認で「本 CR のスコープ外」と出るリポジトリの変更にも、これらが含まれることがあります。
+  > {一覧}
+- `maybe_cleaned` があれば ⚠️ で示し、「片付けたなら台帳を『済』にしてください。別のブランチにコミットしていないかも確かめてください」を添える。
+  `unverified` があれば ⚠️ で示し、行ごとの `note` と「台帳を直す前に、コミットしていないかを確かめてください」を添える。`warnings` も ⚠️ で示す。
+  `baseline_changed` に1以上の repo があれば「調査の開始時に既に変更のあったファイル {件数} 件は、台帳に無い変更を検出できません」を添える。
+- 種別の無い CR・試行の無い CR では一覧はすべて空になり、何も示さない。
+
 Read `~/.claude/skills/xddp-common/procedures/resolve-vcs-target-repos.md`, apply "## Resolve VCS Target Repos" with:
   REPO_CANDIDATES: {REPOS_KEYS}, CR_PATH: {CR_PATH}, CR: {CR}
 → let `VCS_TARGET_REPOS`.
@@ -141,6 +153,15 @@ using the same row format as the template（`#`／種別／内容／対応方針
 {IS_MULTI の場合のみ:}
 > - cross の LL は update-knowledge で登録できないので、次のコマンドで ID（stdout の `next_manual_id`）を得て `{DOCS}/cross/knowledge/lessons-learned.md` の末尾に書き（書式は `~/.claude/skills/xddp-close/SKILL.md` の「### Entry Format」）、同じコマンドをもう一度実行して表を作り直す:
 >   `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-close/scripts/promote.py index --today {TODAY} --layer2-file {DOCS}/cross/knowledge/lessons-learned.md --area cross`
+
+## Step 3.5: Defect Case
+
+Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-01-req-assist/scripts/xddp_req_assist.py state --workspace-root {WORKSPACE_ROOT} --cr-path {CR_PATH}`
+（出力は JSON）。スクリプトが見つからない・0 以外で終わった・`KIND` が null・`stop_decided` が false のときは何もしない
+（直すかどうかを決めずに中止した CR。保留の監視をやめて中止したときも、昇格済みの「未完・保留」の事例を書き換えない）。
+`stop_decided` が true なら、Read `~/.claude/skills/xddp-common/procedures/record-defect-case.md`, apply "## Record Defect Case" with:
+  WORKSPACE_ROOT: {WORKSPACE_ROOT}, CR_PATH: {CR_PATH}, TODAY: {TODAY},
+  STATUS: `stop_action` が `stop` なら `未完・直さない`、`handoff` なら `未完・別の CR で仕様変更`, PART: all, COMMIT_HINT: true
 
 ## Step 4: Mark Progress as Aborted
 

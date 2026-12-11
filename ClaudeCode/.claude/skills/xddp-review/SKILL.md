@@ -1,7 +1,7 @@
 ---
 name: xddp-review
 description: XDDP AIレビュー単体実行: 人が直接編集した成果物に対してAIレビューを実施する。「AIレビューして」「レビューして」などで起動する。
-argument-hint: "[CR番号] analysis|req|specout|arch|design|test|spec [対象ファイル]"
+argument-hint: "[CR番号] rca|analysis|req|specout|arch|design|test|spec [対象ファイル]"
 ---
 
 You are executing **XDDP Review — Standalone AI Review**.
@@ -10,7 +10,7 @@ You are executing **XDDP Review — Standalone AI Review**.
 
 **Arguments:** $ARGUMENTS = [CR_NUMBER] (optional) DOCUMENT_TYPE [TARGET_FILE]
 - CR_NUMBER: e.g. `CR-2026-001` (optional; auto-detected from XDDP_DIR if omitted)
-- DOCUMENT_TYPE: `analysis` | `req` | `specout` | `arch` | `design` | `test` | `spec` | (file path)
+- DOCUMENT_TYPE: `rca` | `analysis` | `req` | `specout` | `arch` | `design` | `test` | `spec` | (file path)
 - 対象ファイル（`spec` のみ・省略可）: latest-specs 配下のレビュー対象ファイルパス
 
 ---
@@ -25,10 +25,11 @@ Let `CR_PATH` = `{WORKSPACE_ROOT}/{XDDP_DIR}/{CR}`.
 
 | DOCUMENT_TYPE | DOCUMENT_TYPE (reviewer) | TARGET_FILE | REFERENCE_FILES | OUTPUT_FILE |
 |---|---|---|---|---|
+| `rca` | `RCA` | 「## 1f. rca の解決」の `REPORT_FILE` | 「## 1f」の `REVIEW_REFERENCE_FILES` | `{CR_PATH}/01_requirements/req-assist/review/rca-review-manual.md` |
 | `analysis` | `ANA` | `{CR_PATH}/02_analysis/ANA-{CR}.md` | `{CR_PATH}/01_requirements/` (直下の .md) | `{CR_PATH}/02_analysis/review/02_analysis-review.md` |
 | `req` | `CRS` | `{CR_PATH}/03_change-requirements/CRS-{CR}.md` | `{CR_PATH}/01_requirements/` (直下の .md), `{CR_PATH}/02_analysis/ANA-{CR}.md` | `{CR_PATH}/03_change-requirements/review/03_change-requirements-review.md` |
 | `specout` | `SPO` | `{repo}` が `"cross"` の場合: `{CR_PATH}/04_specout/cross/SPO-{CR}-cross.md`。それ以外: `{CR_PATH}/04_specout/{repo}/SPO-{CR}.md`（`{repo}` 未指定時: IS_MULTI ならユーザーに確認〔cross も選択肢に含める〕、単一リポジトリなら REPOS_KEYS[0]。NOT IS_MULTI で `{repo}` が `"cross"` の場合はエラー「シングルリポジトリ構成には cross 成果物は存在しません」で停止） | `{repo}` が `"cross"` の場合: `{CR_PATH}/01_requirements/` (直下の .md), `{CR_PATH}/03_change-requirements/CRS-{CR}.md`, for each `{r}` in REPOS_KEYS: `{CR_PATH}/04_specout/{r}/SPO-{CR}.md` (if exists)。それ以外: `{CR_PATH}/01_requirements/` (直下の .md), `{CR_PATH}/03_change-requirements/CRS-{CR}.md`, `{CR_PATH}/04_specout/{repo}/modules/` (all *-spo.md), `{CR_PATH}/04_specout/cross/` (all .md, if exists) | `{repo}` が `"cross"` の場合: `{CR_PATH}/04_specout/cross/review/04_specout-cross-review.md`。それ以外: `{CR_PATH}/04_specout/{repo}/review/04_specout-review.md` |
-| `arch` | `DSN` | `{repo}` が `"cross"` の場合: `{CR_PATH}/05_architecture/cross/DSN-{CR}-cross.md`（比較案を持たない単一ファイルのため comparison.md/approach-*.md の判定は行わない）。それ以外: まず「## 1e. arch のリビジョンの解決」を行う。`LATEST_DSN_FILE` が空でなければ、TARGET_FILE・REFERENCE_FILES・OUTPUT_FILE は「## 1e」のとおりにし、この行の残りは使わない。空なら TARGET_FILE の決定: `{CR_PATH}/05_architecture/{repo}/DSN-{CR}-comparison.md` が存在する場合（2案以上）: これを TARGET_FILE とする。存在しない場合（1案）: `{CR_PATH}/05_architecture/{repo}/DSN-{CR}-approach-A.md` を TARGET_FILE とする。（`{repo}` が未指定の場合: IS_MULTI ならユーザーに確認〔cross も選択肢に含める〕、単一リポジトリなら REPOS_KEYS[0]。NOT IS_MULTI で `{repo}` が `"cross"` の場合はエラー「シングルリポジトリ構成には cross 成果物は存在しません」で停止） | `{repo}` が `"cross"` の場合: `{CR_PATH}/03_change-requirements/CRS-{CR}.md`, `{CR_PATH}/04_specout/cross/SPO-{CR}-cross.md` (if exists), for each `{r}` in REPOS_KEYS: `{CR_PATH}/05_architecture/{r}/DSN-{CR}-comparison.md`（exists かつ 2案以上の場合）, `{CR_PATH}/05_architecture/{r}/DSN-{CR}-approach-A.md`（exists の場合）, `{CR_PATH}/05_architecture/{r}/DSN-{CR}-approach-B.md`（exists の場合）, `{CR_PATH}/05_architecture/{r}/DSN-{CR}-approach-C.md`（exists の場合）。それ以外: `{CR_PATH}/03_change-requirements/CRS-{CR}.md`, `{CR_PATH}/04_specout/{repo}/SPO-{CR}.md`, `{CR_PATH}/05_architecture/{repo}/DSN-{CR}-approach-A.md` （comparison.md が TARGET の場合）, `{CR_PATH}/05_architecture/{repo}/DSN-{CR}-approach-B.md` （exists の場合）, `{CR_PATH}/05_architecture/{repo}/DSN-{CR}-approach-C.md` （exists の場合） | `{repo}` が `"cross"` の場合: `{CR_PATH}/05_architecture/cross/review/05_architecture-cross-review.md`。それ以外: `{CR_PATH}/05_architecture/{repo}/review/05_architecture-review.md` |
+| `arch` | `DSN` | `{repo}` が `"cross"` の場合: `{CR_PATH}/05_architecture/cross/DSN-{CR}-cross.md`（比較案を持たない単一ファイルのため comparison.md/approach-*.md の判定は行わない）。それ以外: まず「## 1e. arch のリビジョンの解決」を行う。`LATEST_DSN_FILE` が空でなければ、TARGET_FILE・REFERENCE_FILES・OUTPUT_FILE は「## 1e」のとおりにし、この行の残りは使わない。空なら TARGET_FILE の決定: `{CR_PATH}/05_architecture/{repo}/DSN-{CR}-comparison.md` が存在する場合（2案以上）: これを TARGET_FILE とする。存在しない場合（1案）: `{CR_PATH}/05_architecture/{repo}/DSN-{CR}-approach-A.md` を TARGET_FILE とする。（`{repo}` が未指定の場合: IS_MULTI ならユーザーに確認〔cross も選択肢に含める〕、単一リポジトリなら REPOS_KEYS[0]。NOT IS_MULTI で `{repo}` が `"cross"` の場合はエラー「シングルリポジトリ構成には cross 成果物は存在しません」で停止） | `{repo}` が `"cross"` の場合: `{CR_PATH}/03_change-requirements/CRS-{CR}.md`, `{CR_PATH}/04_specout/cross/SPO-{CR}-cross.md` (if exists), `REQ_REVIEW_FILES`（「## 1g. arch の REQ の参照」）, for each `{r}` in REPOS_KEYS: `{CR_PATH}/05_architecture/{r}/DSN-{CR}-comparison.md`（exists かつ 2案以上の場合）, `{CR_PATH}/05_architecture/{r}/DSN-{CR}-approach-A.md`（exists の場合）, `{CR_PATH}/05_architecture/{r}/DSN-{CR}-approach-B.md`（exists の場合）, `{CR_PATH}/05_architecture/{r}/DSN-{CR}-approach-C.md`（exists の場合）。それ以外: `{CR_PATH}/03_change-requirements/CRS-{CR}.md`, `{CR_PATH}/04_specout/{repo}/SPO-{CR}.md`, `REQ_REVIEW_FILES`（「## 1g」）, `{CR_PATH}/05_architecture/{repo}/DSN-{CR}-approach-A.md` （comparison.md が TARGET の場合）, `{CR_PATH}/05_architecture/{repo}/DSN-{CR}-approach-B.md` （exists の場合）, `{CR_PATH}/05_architecture/{repo}/DSN-{CR}-approach-C.md` （exists の場合） | `{repo}` が `"cross"` の場合: `{CR_PATH}/05_architecture/cross/review/05_architecture-cross-review.md`。それ以外: `{CR_PATH}/05_architecture/{repo}/review/05_architecture-review.md` |
 | `design` | `CHD` | 単一バッチファイル（「## 1b. design TARGET_FILE の解決」参照） | `{repo}` が `"cross"` の場合: `{CR_PATH}/03_change-requirements/CRS-{CR}.md`, `{CR_PATH}/04_specout/cross/SPO-{CR}-cross.md` (if exists), `{CR_PATH}/05_architecture/cross/DSN-{CR}-cross.md` (if exists), for each `{r}` in REPOS_KEYS: `{CR_PATH}/06_design/{r}/CHD-{CR}.md` (if exists)。それ以外: `{CR_PATH}/03_change-requirements/CRS-{CR}.md`, `{CR_PATH}/04_specout/{repo}/SPO-{CR}.md` | `{repo}` が `"cross"` の場合: `{CR_PATH}/06_design/cross/review/06_design-cross-review.md`（cross CHD は単一ファイルのため UR-ID/バッチ番号は付与しない）。それ以外: `{CR_PATH}/06_design/{repo}/review/06_design-review-{UR-ID}[-{N}].md` |
 | `test` | `TSP` | `{repo}` が `"cross"` の場合: `{CR_PATH}/09_test-spec/cross/TSP-{CR}-cross.md`。それ以外: `{CR_PATH}/09_test-spec/{repo}/TSP-{CR}.md`（`{repo}` 未指定時: IS_MULTI ならユーザーに確認〔cross も選択肢に含める〕、単一リポジトリなら REPOS_KEYS[0]。NOT IS_MULTI で `{repo}` が `"cross"` の場合はエラー「シングルリポジトリ構成には cross 成果物は存在しません」で停止） | `{repo}` が `"cross"` の場合: `{CR_PATH}/06_design/cross/CHD-{CR}-cross.md` (if exists), `{CR_PATH}/03_change-requirements/CRS-{CR}.md`, `{CR_PATH}/04_specout/cross/SPO-{CR}-cross.md` (if exists), `{CR_PATH}/01_requirements/REQ-{CR}.md` (if exists)。それ以外: `{CR_PATH}/06_design/{repo}/` の CHD内容ファイル全件（「## 1c. test REFERENCE_FILES の解決」参照）, `{CR_PATH}/03_change-requirements/CRS-{CR}.md`, `{CR_PATH}/04_specout/{repo}/SPO-{CR}.md`, `{CR_PATH}/01_requirements/REQ-{CR}.md` (if exists) | `{repo}` が `"cross"` の場合: `{CR_PATH}/09_test-spec/cross/review/09_test-spec-cross-review.md`。それ以外: `{CR_PATH}/09_test-spec/{repo}/review/09_test-spec-review.md` |
 | `spec` | `SPEC` | latest-specs 配下の単一ファイル（「## 1d. spec TARGET_FILE の解決」参照） | `{CR_PATH}/03_change-requirements/CRS-{CR}.md`, 全 repo の CHD内容ファイル, 対象の材料の SPO（「## 1d」参照） | `{CR_PATH}/review/11_specs-manual-review/{TARGET_REL}`（TARGET_FILE のパスをそのままミラーするため一意。「## 1d」参照） |
@@ -128,9 +129,33 @@ CHD全体への参照が必要なため。1ファイルに絞ると退化する�
 2. `LATEST_DSN_FILE` が空なら、「## 1. Resolve document mapping」の表の `arch` の行のとおりにする。
 3. 空でなければ（`/xddp-sync-design` がコードから作り直した最新の DSN がある）:
    - TARGET_FILE: `{LATEST_DSN_FILE}`
-   - REFERENCE_FILES: 1つ前の DSN（`LATEST_REV_NUM` が 2 以上なら `{CR_PATH}/05_architecture/{repo}/DSN-{CR}-rev{LATEST_REV_NUM - 1}.md`、1 なら `{CR_PATH}/05_architecture/{repo}/DSN-{CR}.md`）、`{CR_PATH}/03_change-requirements/CRS-{CR}.md`
+   - REFERENCE_FILES: 1つ前の DSN（`LATEST_REV_NUM` が 2 以上なら `{CR_PATH}/05_architecture/{repo}/DSN-{CR}-rev{LATEST_REV_NUM - 1}.md`、1 なら `{CR_PATH}/05_architecture/{repo}/DSN-{CR}.md`）、`{CR_PATH}/03_change-requirements/CRS-{CR}.md`、`REQ_REVIEW_FILES`（「## 1g」）
    - OUTPUT_FILE: `{CR_PATH}/05_architecture/{repo}/review/05_architecture-rev{LATEST_REV_NUM}-review.md`
      （`/xddp-sync-design` がそのリビジョンに書いたレビュー結果を上書きする。工程5 の `review/05_architecture-review.md` は上書きしない）
+
+## 1g. arch の REQ の参照
+
+`arch` のとき（cross を含む）、REFERENCE_FILES を決める前に行う。
+Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-01-req-assist/scripts/xddp_req_assist.py req-section --req-file {CR_PATH}/01_requirements/REQ-{CR}.md --section "6. 制約条件"`
+→ `empty` が false なら `REQ_REVIEW_FILES` = [`{CR_PATH}/01_requirements/REQ-{CR}.md`]、それ以外は []。`warnings` は各行を ⚠️ で示して続ける。
+スクリプトが見つからない・終了コードが 0 でないときは「⚠️ REQ の制約条件を読めませんでした（{stderr の要点}）。制約条件なしで続けます」
+と示し、`REQ_REVIEW_FILES` を [] にして続ける。
+
+## 1f. rca の解決
+
+`rca` のときに行う。
+Let `RA` = `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-01-req-assist/scripts/xddp_req_assist.py`.
+
+1. Run via Bash: `{RA} info --workspace-root {WORKSPACE_ROOT} --cr-path {CR_PATH}`（出力は JSON）。
+   - スクリプトが見つからない: `setup.sh` の実行を案内して停止する。
+   - 終了コード 1: 出力の `errors` を表示して停止する。
+   - `KIND` が null: 「この CR には調査報告がありません」と伝えて停止する。
+   - `WARNINGS` が空でなければ、各行を ⚠️ で表示して続ける。
+2. `TARGET_FILE` = 出力の `REPORT_FILE`。`DOCUMENT_TYPE (reviewer)` = 出力の `DOCUMENT_TYPE`。
+3. `REVIEW_REFERENCE_FILES` = [`INPUT_FILE`, `REFERENCE_DOCS_READABLE` の各パス, `FLOW_FILE`（あれば）, `HISTORY_FILE`（あれば）,
+   `DETAIL_FILES` の各パス, `TRIAL_FILES` の各パス]（`REFERENCE_DOCS_LARGE` は渡さない）。これを REFERENCE_FILES とする。
+4. Run via Bash: `{RA} state --workspace-root {WORKSPACE_ROOT} --cr-path {CR_PATH}` → let `RCA_STATE` = 出力の `state`
+   （失敗したら空）。
 
 ## 1a. Resolve NEXT_DOCUMENT_TYPE
 
@@ -142,6 +167,7 @@ CHD全体への参照が必要なため。1ファイルに絞ると退化する�
 | `DSN` | `CHD` |
 | `CHD` | `TSP` |
 | `TSP` | （なし） |
+| `RCA` | `RCA_STATE`（「## 1f」）が `S5`・`S6`・`RQ` のときだけ `REQ`。それ以外（途中の報告）と `RCA_STATE` が空のときは（なし） |
 | `SPEC` | （なし） |
 | `PLAN` | （なし） |
 | `other`（ファイルパス直指定） | （なし） |
@@ -173,7 +199,10 @@ Read OUTPUT_FILE and show the user:
 If 🔴 or 🟡 issues exist, suggest:
 > 修正後に再度レビューする場合は `/xddp-review {CR} {DOCUMENT_TYPE}`（`DOCUMENT_TYPE` が `spec` の場合は
 > `/xddp-review {CR} spec {TARGET_FILE}`）を実行してください。
-`DOCUMENT_TYPE` が `spec` 以外の場合:
+`DOCUMENT_TYPE` が `spec`・`rca` 以外の場合:
 > 指摘を反映する場合は `/xddp-revise {CR} {DOCUMENT_TYPE}` を使用してください。
+`DOCUMENT_TYPE` が `rca` の場合:
+> `rca` は `/xddp-revise` の対象外です（報告は人の発言と判断を含むため）。指摘を直すには、`/xddp-01-req-assist {CR}` を
+> 再実行して会話で頼むか、`{TARGET_FILE}` を直接編集してください。
 `DOCUMENT_TYPE` が `spec` の場合:
 > `spec` は `/xddp-revise` の対象外です。上記の指摘内容を確認し、`{TARGET_FILE}` を直接編集してください。

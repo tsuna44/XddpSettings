@@ -21,7 +21,7 @@ XDDP の成果物（CR フォルダ・latest-specs・project-rulebook.md 等）�
 
 CR番号（CRフォルダ名）は任意の文字列を使用できる（例: `CR-2026-001`、`REQ-42`、`login-fix` 等）。
 ただし以下と同名のCRは作成しないこと（同名の場合、CR番号と誤認識される可能性がある）:
-- スキルが CR 番号の後に置く引数の語（`analysis`・`req`・`specout`・`arch`・`design`・`test`・
+- スキルが CR 番号の後に置く引数の語（`rca`・`analysis`・`req`・`specout`・`arch`・`design`・`test`・
   `spec`・`code`・`regression`・`ripple`・`adopt`・`unadopt`・`remove`・`list`・
   `finish`・`document`・`suggest`）
 - プロファイル名（組み込みの `full`・`quick` と `xddp-profiles/` の定義名。`/xddp-set-profile` の CR 番号の後に置く語のため）
@@ -58,7 +58,7 @@ DEVELOPMENT_MODE: change
   Before/After 対比ではなく単一の「仕様」記述になり、CHD の Before 設計・回帰確認項目、
   TSP の回帰テストは「新規コンポーネント間の依存整合性」の確認に置き換わる
   （既存動作が存在しないため）。
-- `defect`: 不具合の修正。`change` と同じ工程を通る。工程1で `/xddp-01-req-assist` が原因を調べ、人が対策を決めてから要求書を下書きする
+- `defect`: 不具合の修正。`change` と同じ工程を通る。工程1で `/xddp-01-req-assist` が原因を調べ、人と対策の方向性を決めてから要求書を下書きする
 
 この値はワークスペースの既定値である。CR ごとの値は `/xddp-01-init --mode {値}` で指定し、progress.md の `**開発モード：**` 行に入る
 （行があればこの設定より優先する。工程の途中で変える場合は人がその行を書き換える）。
@@ -171,6 +171,8 @@ XDDP の各フェーズはここに列挙された全リポジトリをスペッ
 - **`cross` は予約名のため REPOS: のキーとして使用禁止。**
   `cross/` ディレクトリはシステムが自動生成するクロスリポジトリ成果物の格納先であり、
   リポジトリ名との衝突を防ぐため予約されている。
+- **`defect-cases` は予約名のため REPOS: のキーとして使用禁止。**
+  `{DOCS}/defect-cases/` は不具合事例（ワークスペース全体で1つ）の置き場所で、`{DOCS}/{repo}/` と同じ階層にあるため。
 
 ---
 

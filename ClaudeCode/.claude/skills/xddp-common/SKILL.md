@@ -55,7 +55,7 @@ List all directories directly under `{WORKSPACE_ROOT}/{XDDP_DIR}/`, excluding hi
 
 > **命名上の注意:** CRフォルダ名は `{XDDP_DIR}/` 直下の実在ディレクトリとして解決されるため、
 > スキルが CR 番号の後に置く引数の語（`xddp-review`・`xddp-revise` の `analysis`/`req`/`specout`/`arch`/
-> `design`/`test`/`spec`、`xddp-feedback` の `code`、`xddp-set-profile` のプロファイル名（組み込みの `full`・`quick` と `{WORKSPACE_ROOT}/xddp-profiles/` の定義名）、
+> `design`/`test`/`spec`、`xddp-review` の `rca`、`xddp-feedback` の `code`、`xddp-set-profile` のプロファイル名（組み込みの `full`・`quick` と `{WORKSPACE_ROOT}/xddp-profiles/` の定義名）、
 > `xddp-06-design` の `regression`、`xddp-investigate` の `ripple`/`adopt`/`unadopt`/`remove`/`list`/
 > `finish`/`document`/`suggest`）、`xddp-04-specout` の `ENTRY_POINTS`（調査対象の関数・
 > クラス名等の自由記述シンボル）、および予約ディレクトリ名（`latest-specs`・`survey`）と同名のCRを作成しないこと。
@@ -297,3 +297,4 @@ CHD（変更設計書）がインデックス + UR別内容ファイルに分割
 - `specout-finish.md` — Specout Finish: 採用した波紋調査の合算による SPO の仕上げ
 - `hypotheses-check.md` — Hypotheses Check: 影響仮説の変わる事実から一緒に直す候補を作り、機械検査を1回行う
 - `regression-status.md` — Regression Status: 工程6 Step A3 の回帰の範囲が CHD §4・採用した波紋調査・設定より古いかの確認
+- `record-defect-case.md` — Record Defect Case: 不具合事例の下書き・人の確認・`{DOCS}/defect-cases/` への昇格

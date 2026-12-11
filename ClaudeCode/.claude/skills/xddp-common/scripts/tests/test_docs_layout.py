@@ -109,6 +109,9 @@ class LayoutTestCase(unittest.TestCase):
         self.assertEqual(layout.latest_interfaces_dir(latest), Path("/l/cross/interfaces"))
         self.assertEqual(layout.code_knowledge_dir(docs, "cross"),
                          Path("/d/cross/knowledge/code-knowledge"))
+        self.assertEqual(layout.module_catalog_file(docs, "repo-a"), Path("/d/repo-a/module-catalog.md"))
+        self.assertEqual(layout.defect_cases_dir(docs), Path("/d/defect-cases"))
+        self.assertEqual(layout.defect_cases_index(docs), Path("/d/defect-cases/index.md"))
 
     def test_module_names_excludes_overview_and_files(self):
         with tempfile.TemporaryDirectory() as tmp:

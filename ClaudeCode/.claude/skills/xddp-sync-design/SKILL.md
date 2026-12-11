@@ -94,6 +94,11 @@ For each `{repo}` in `AFFECTED_REPOS`:
 
 ## Step 4: AI review
 
+Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-01-req-assist/scripts/xddp_req_assist.py req-section --req-file {CR_PATH}/01_requirements/REQ-{CR}.md --section "6. 制約条件"`
+→ `empty` が false なら `REQ_REVIEW_FILES` = [`{CR_PATH}/01_requirements/REQ-{CR}.md`]、それ以外は []。`warnings` は各行を ⚠️ で示して続ける。
+スクリプトが見つからない・終了コードが 0 でないときは「⚠️ REQ の制約条件を読めませんでした（{stderr の要点}）。制約条件なしで続けます」
+と示し、`REQ_REVIEW_FILES` を [] にして続ける。
+
 For each `{repo}` in `AFFECTED_REPOS`:
   Let `CURRENT_DSN`  = `CURRENT_DSN_MAP[{repo}]`
   Let `NEW_DSN_FILE` = `NEW_DSN_FILE_MAP[{repo}]`
@@ -102,7 +107,7 @@ For each `{repo}` in `AFFECTED_REPOS`:
 
   Read `~/.claude/skills/xddp-common/procedures/invoke-reviewer.md`, apply "## Invoke Reviewer" with:
     DOCUMENT_TYPE: DSN, TARGET_FILE: {NEW_DSN_FILE},
-    REFERENCE_FILES: [{CURRENT_DSN}]（CRS_FILE_MAP[{repo}] が非空の場合は追加）,
+    REFERENCE_FILES: [{CURRENT_DSN}]（CRS_FILE_MAP[{repo}] が非空の場合は追加）＋ {REQ_REVIEW_FILES を展開},
     REVIEW_ROUND: 1, OUTPUT_FILE: {REVIEW_FILE}
 
 ## Step 5: Report and request approval

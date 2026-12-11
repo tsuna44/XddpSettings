@@ -11,6 +11,8 @@
   {DOCS}/system/specs/use-cases/{uc}/description.md   latest-specs/system/use-cases/{uc}/description.md
   {DOCS}/cross/specs/interfaces/{name}/spec.md    latest-specs/cross/interfaces/{name}/spec.md
   {DOCS}/{area}/knowledge/code-knowledge/{_structures|_constants|_flows|_cochange}/
+  {DOCS}/{repo}/module-catalog.md
+  {DOCS}/defect-cases/DC-{CR}.md・index.md          不具合事例（ワークスペース全体で1つ。`defect-cases` は REPOS のキーに使えない）
 
 工程11 の入力と記録の約束（`spec_version_delta.py`・`spec_changes.py`・`promote.py`・`collect_insights.py` が使う）:
   - モジュール仕様のディレクトリ名（`module_spec_dir_name`・`resolve_spec_dir`）と、同一性のキー `module-dir`
@@ -35,6 +37,9 @@ USECASE_FILE = "description.md"
 INTERFACE_DIR = "interfaces"
 INTERFACE_SPEC_FILE = "spec.md"
 INTERFACE_SCHEMA_FILE = "schema.md"
+MODULE_CATALOG_FILE = "module-catalog.md"
+DEFECT_CASES_AREA = "defect-cases"
+DEFECT_CASES_INDEX_FILE = "index.md"
 
 # code-knowledge の一緒に直す箇所のディレクトリ名（`cochange_knowledge.py` が書き・読む）
 COCHANGE_DIR = "_cochange"
@@ -109,6 +114,21 @@ def latest_interfaces_dir(latest_specs) -> Path:
 
 def code_knowledge_dir(docs, area: str) -> Path:
     return Path(docs) / area / "knowledge" / "code-knowledge"
+
+
+def module_catalog_file(docs, area: str) -> Path:
+    """`{DOCS}/{repo}/module-catalog.md`（`/xddp-codemap` が書くモジュールカタログ）。"""
+    return Path(docs) / area / MODULE_CATALOG_FILE
+
+
+def defect_cases_dir(docs) -> Path:
+    """`{DOCS}/defect-cases/`（不具合事例。xddp_req_assist.py の case-search・case-promote が使う）。"""
+    return Path(docs) / DEFECT_CASES_AREA
+
+
+def defect_cases_index(docs) -> Path:
+    """`{DOCS}/defect-cases/index.md`（DC-*.md のメタデータから case-promote が毎回作り直す索引）。"""
+    return defect_cases_dir(docs) / DEFECT_CASES_INDEX_FILE
 
 
 def subdir_names(root) -> list:
