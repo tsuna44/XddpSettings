@@ -36,6 +36,7 @@ QUICK_ALLOWED = {
         '"base": "quick"',
         '"description": "quick だが',
         '"suggest": "quick"',
+        "が `brief`（組み込みの `quick` 等）のときは",
     ],
 }
 
