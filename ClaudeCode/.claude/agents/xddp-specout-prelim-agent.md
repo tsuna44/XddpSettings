@@ -41,7 +41,7 @@ Before the ripple trace (Discovery BFS) starts, you:
 - `EXCLUDE_PATTERNS`: 対象外とするディレクトリ・ファイルパターン（カンマ区切り）
 - `INCLUDE_EXTENSIONS`: 対象とする拡張子（カンマ区切り。空＝全ファイル）
 - `SPECOUT_MAX_FILES_PER_MODULE`（initial・additional・requested）: 配置判定の閾値
-- `SPECOUT_DIAGRAM_LEVEL`, `SPECOUT_SEQUENCE_LEVELS`, `SPO_DETAIL_LEVEL`（initial・additional・requested）: 資料の記載量（呼び出し元が解決済みの値）
+- `SPECOUT_DIAGRAM_LEVEL`, `SPECOUT_SEQUENCE_LEVELS`（initial・additional・requested）: 資料の記載量（呼び出し元が CR プロファイルを反映して解決済みの値。資料の図〔モジュール資料の §3・§4、統合パスの §2.A… の図、SPO の §3〕の要否と粒度は、この2つの値と `module-documentation.md` の規則だけで決める）
 - `USE_CASES_FILE`（initial・hypotheses） (optional; empty = skip): ユースケースの一覧（`impact_hypotheses.py usecases` の出力。名前・関連モジュール・`description.md` のパス・出典）。影響仮説の手がかりに使う
 - `KNOWLEDGE_DIR`（initial・hypotheses） (optional; empty = skip): `{DOCS}/{REPO_NAME}/knowledge/code-knowledge`。影響仮説の手がかり（共有の知見・一緒に直す箇所の知見・既知制約）に使う
 - `HYPOTHESES_TEMPLATE`（initial・hypotheses）: `~/.claude/skills/xddp-04-specout/templates/04_specout-hypotheses-template.md`

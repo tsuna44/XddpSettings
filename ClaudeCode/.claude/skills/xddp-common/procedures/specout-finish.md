@@ -92,7 +92,6 @@ Let `OUT` = `{CR_PATH}/04_specout/{repo}`、`WORK` = `{OUT}/work`、
       SPECOUT_MAX_FILES_PER_MODULE: {SPECOUT_MAX_FILES_PER_MODULE}
       SPECOUT_DIAGRAM_LEVEL: {EFFECTIVE_DIAGRAM_LEVEL}
       SPECOUT_SEQUENCE_LEVELS: {EFFECTIVE_SEQUENCE_LEVELS}
-      SPO_DETAIL_LEVEL: {EFFECTIVE_SPO_DETAIL_LEVEL}
       PRELIM_MODE: additional
       TARGETS: {file_outputs の各要素を「- {ファイル} → モジュール {module}・書き先 {output_file}」の1行にした一覧（対応づけを変えずに転記する）}
       GAP_REVIEWED_FILE: {WORK}/prelim-gap-reviewed.md
