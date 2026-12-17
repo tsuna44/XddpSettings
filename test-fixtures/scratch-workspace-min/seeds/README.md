@@ -104,12 +104,23 @@ progress.md、および前工程が状態ファイルを生成する場合は `b
 ```
 {temp}/
 ├── ws/        ← seeds/phaseNN-single/ の中身を展開（＝ワークスペースルート）
-└── multi/     ← multi/svc-a・multi/svc-b の src/ を同伴コピー（母体）
+└── multi/     ← multi/svc-* を丸ごと同伴コピー（母体。src/・rules/ 等を含む）
 ```
 
 `{temp}/ws/xddp.config.md` の `../multi/svc-a` は `{temp}/multi/svc-a` へ解決する
 （既存 `single/` が `../multi/` を見る depth=1 関係をステージ時に再現）。
 multi 版シードは母体を内包する自己完結ワークスペースのため同伴コピー不要。
+
+## 工程4 の PAD の検査（`PAD_EXPECT`）
+
+- 共有の母体 `multi/svc-a/` には `src/` と並んで `rules/batch.py`（`check_batch`。ループの中で分岐が入れ子になる）がある。
+  `src` と別のモジュールになり、`smoke_full.py` の `PAD_EXPECT` で PAD（モジュール資料 §4.4／統合パス §2.X.8.4）を
+  「作る」側として見る（`src` は「対象外」側。`SPECOUT_DIAGRAM_LEVEL: standard`）。検査は advisory で、status・終了コードに効かない。
+- `phase04-single/`・`phase04-single-quick/` の CRS・REQ・ANA にだけ、`check_batch` の要求（CRS では
+  `CR-2026-970-SR-001-002`・`CR-2026-970-SP-001-002.001`）がある。工程5 以降の single の seed（SP は `CR-2026-970-SP-001-001.001` だけ）とはつながらない。
+  smoke は工程ごとに seed から起動し、工程どうしのつながりを見ないため、工程5 以降の seed とゴールデンを作り直す量（トークン）に見合わないと判断した。
+- 工程4 の seed のこの追加は手で直したもの。連鎖のハーベスト（`--all --harvest`）で seed を作り直したら、この追加をやり直すこと
+  （やり直さないと `PAD_EXPECT` の「作る」側が毎回「資料にされていない」の advisory になる）。
 
 正準の受理値一覧・工程別シード対応表は `tools/harness/smoke_config.md` を参照。
 

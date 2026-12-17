@@ -1190,6 +1190,177 @@ def trace_ids(phase: str, seed_name: str, seed_dir, ws,
     return violations, advisories
 
 
+# PAD（モジュール資料 §4.4／統合パス §2.X.8.4）の期待: seed → {repo → {モジュールディレクトリ → 期待}}。
+# 期待は "作る" か "対象外"。表に無い seed は検査しない。「複雑かどうか」は LLM の判断なので
+# 結果は advisory にする（status・終了コード・ゴールデンの書き出しに効かない）。
+PAD_MAKE = "作る"
+PAD_NA = "対象外"
+PAD_UNFILLED = "未記入"
+PAD_UNKNOWN = "不明"
+PAD_EXPECT = {
+    "phase04-single": {"svc-a": {"rules": PAD_MAKE, "src": PAD_NA}},
+    "phase04-single-quick": {"svc-a": {"rules": PAD_MAKE, "src": PAD_NA}},
+}
+PAD_LEDGER_REL = Path("work") / "documented-files.md"
+_PAD_PLACEHOLDER_RE = re.compile(r"\{[^{}]+\}")
+_MD_HEADING_RE = re.compile(r"^(#{1,6})\s")
+
+
+def _split_md_row(line: str) -> list[str]:
+    """Markdown の表の1行をセルに分ける（`\\|` はセル内の `|` として扱う）。"""
+    s = line.strip()
+    if s.startswith("|"):
+        s = s[1:]
+    if s.endswith("|") and not s.endswith("\\|"):
+        s = s[:-1]
+    return [c.strip().replace("\\|", "|") for c in re.split(r"(?<!\\)\|", s)]
+
+
+def _norm_mod_dir(s: str) -> str:
+    """台帳のモジュールディレクトリを照合用にそろえる（`src/`・`./src` → `src`、`./` → `.`）。"""
+    s = s.strip().strip("`").strip()
+    while s.startswith("./"):
+        s = s[2:]
+    return s.rstrip("/") or "."
+
+
+def _read_pad_ledger(path: Path) -> dict[str, str]:
+    """台帳から モジュールディレクトリ → モジュール名 を読む（最初に出た組を使う）。"""
+    mods: dict[str, str] = {}
+    i_mod = i_dir = None
+    for line in _read_text_lines(path):
+        if not line.strip().startswith("|"):
+            continue
+        cells = _split_md_row(line)
+        if i_dir is None:
+            if "モジュールディレクトリ" in cells and "モジュール" in cells:
+                i_mod, i_dir = cells.index("モジュール"), cells.index("モジュールディレクトリ")
+            continue
+        if all(set(c) <= set("-: ") for c in cells):
+            continue  # 区切り行
+        if max(i_mod, i_dir) < len(cells) and cells[i_dir]:
+            mods.setdefault(_norm_mod_dir(cells[i_dir]), cells[i_mod].strip("`").strip())
+    return mods
+
+
+def _md_section(lines: list[str], heading_re: re.Pattern, start: int = 0,
+                end: int | None = None) -> tuple[int, int] | None:
+    """`heading_re` に合う見出しの本文の範囲（見出しの次の行〜次の同じか上の階層の見出しの前）。"""
+    end = len(lines) if end is None else end
+    in_code = False
+    for i in range(start, end):
+        if lines[i].lstrip().startswith("```"):
+            in_code = not in_code
+            continue
+        if in_code or not heading_re.match(lines[i]):
+            continue
+        level = len(_MD_HEADING_RE.match(lines[i]).group(1))
+        j, in_code2 = i + 1, False
+        while j < end:
+            if lines[j].lstrip().startswith("```"):
+                in_code2 = not in_code2
+            elif not in_code2:
+                m = _MD_HEADING_RE.match(lines[j])
+                if m and len(m.group(1)) <= level:
+                    break
+            j += 1
+        return i + 1, j
+    return None
+
+
+def _find_pad_body(spec_dir: Path, cr: str, module: str) -> list[str] | None:
+    """モジュールの PAD の節の本文（見つからなければ None）。
+
+    `modules/` があれば分割パス（`modules/{モジュール名}-spo.md` の `### 4.4 PAD`）、
+    無ければ統合パス（`SPO-{CR}.md` の `## 2.X. {モジュール名}` の下の `#### 2.X.8.4 PAD`）。
+    """
+    if (spec_dir / "modules").is_dir():
+        lines = _read_text_lines(spec_dir / "modules" / f"{module}-spo.md")
+        rng = _md_section(lines, re.compile(r"^###\s+4\.4\s+PAD"))
+        return None if rng is None else lines[rng[0]:rng[1]]
+    lines = _read_text_lines(spec_dir / f"SPO-{cr}.md")
+    mod_re = re.compile(r"^##\s+2\.([A-Z]+)\.\s+`?" + re.escape(module) + r"`?\s*$")
+    mod_rng = _md_section(lines, mod_re)
+    if mod_rng is None:
+        return None
+    letter = mod_re.match(lines[mod_rng[0] - 1]).group(1)
+    rng = _md_section(lines, re.compile(r"^####\s+2\." + letter + r"\.8\.4\s+PAD"),
+                      mod_rng[0], mod_rng[1])
+    return None if rng is None else lines[rng[0]:rng[1]]
+
+
+def _classify_pad(body: list[str]) -> tuple[str, str]:
+    """PAD の節の本文を 作る／未記入／対象外／不明 に分け、(判定, 本文の先頭の1行) を返す。
+
+    コードブロックの外の引用（`>` で始まる行）と空行は除く。
+    """
+    in_code = False
+    code: list[str] = []
+    text: list[str] = []
+    has_code = False
+    for line in body:
+        if line.lstrip().startswith("```"):
+            in_code = not in_code
+            has_code = True
+            continue
+        if in_code:
+            if line.strip():
+                code.append(line)
+            continue
+        if not line.strip() or line.lstrip().startswith(">"):
+            continue
+        text.append(line.strip())
+    first = (text or [c.strip() for c in code] or ["（空）"])[0][:80]
+    if has_code and any(not _PAD_PLACEHOLDER_RE.search(c) for c in code):
+        return PAD_MAKE, first
+    if has_code and code:
+        return PAD_UNFILLED, first
+    if not has_code and any(PAD_NA in t for t in text):
+        return PAD_NA, first
+    return PAD_UNKNOWN, first
+
+
+def check_pad_expectations(seed_name: str, ws, cfg: dict | None = None) -> list[str]:
+    """`PAD_EXPECT` の seed で、モジュールごとの PAD の作る・作らないを照合する（advisory の文を返す）。
+
+    モジュール名は LLM が決めるので、台帳（`04_specout/{repo}/work/documented-files.md`）の
+    モジュールディレクトリで照合する。例外は出さない。
+    """
+    expect = PAD_EXPECT.get(seed_name)
+    if not expect:
+        return []
+    out: list[str] = []
+    xddp_dir = Path(ws) / _read_xddp_dir_from_config(ws)
+    for repo, mod_expect in expect.items():
+        try:
+            spec_dirs = sorted(d for d in xddp_dir.glob(f"CR-*/04_specout/{repo}") if d.is_dir())
+            ledger = spec_dirs[0] / PAD_LEDGER_REL if spec_dirs else None
+            if ledger is None or not ledger.is_file():
+                out.append(f"PAD の検査をしない: 台帳が無い: {repo}")
+                continue
+            spec_dir = spec_dirs[0]
+            cr = spec_dir.parent.parent.name
+            mods = _read_pad_ledger(ledger)
+            for mod_dir, want in mod_expect.items():
+                where = f"{repo}/{mod_dir}"
+                if mod_dir not in mods:
+                    out.append(f"PAD の検査: 資料にされていない: {where}")
+                    continue
+                body = _find_pad_body(spec_dir, cr, mods[mod_dir])
+                if body is None:
+                    out.append(f"PAD の検査: PAD の節が無い: {where}（モジュール {mods[mod_dir]}）")
+                    continue
+                got, first = _classify_pad(body)
+                if got != want:
+                    msg = f"PAD が期待と違う: {where} 期待={want} 実際={got}"
+                    if got == PAD_UNKNOWN:
+                        msg += f"（本文の先頭: {first}）"
+                    out.append(msg)
+        except Exception as e:  # advisory の検査で smoke を落とさない
+            out.append(f"PAD の検査をしない: 読み取りに失敗した: {repo}: {e}")
+    return out
+
+
 def resolve_model(phase: str, cfg: dict, override: str | None) -> str:
     """工程別モデルを解決する（`--model` 明示 > cfg models[phase] > 既定 sonnet）。"""
     if override:
@@ -1318,6 +1489,9 @@ def run_phase(phase: str, *, variant: str = "single", model: str = "sonnet",
             return result
         trace_violations, advisories = trace_ids(phase, seed_name, seed_dir, ws, cfg)
         result["advisories"] = advisories
+        # PAD の作る・作らないの照合（advisory のみ）。update-golden の strict 違反で戻る場合も残す。
+        if phase == "04" and mode != "harvest":
+            result["advisories"] = advisories + check_pad_expectations(seed_name, ws, cfg)
 
         if mode == "update-golden":
             if trace_violations:

@@ -1596,6 +1596,185 @@ class TestRunPhaseIdTrace(unittest.TestCase):
                 json.loads((golden / f"{seed_name}.json").read_text(encoding="utf-8")), prev)
 
 
+PAD_LEDGER = """# 文書化済みファイル台帳 — CR-2026-970 / svc-a
+
+| ファイルパス | モジュール | モジュールディレクトリ | 工程 | 関係する振る舞い（CRS） |
+|---|---|---|---|---|
+| src/mod_a2.py | mod_a2 | src | 下調べ | CR-2026-970-UR-001 |
+| rules/batch.py | rules | rules | 下調べ | CR-2026-970-UR-001 |
+"""
+
+PAD_MADE = """```
+check_batch
+  └─ ループ: values の各 v
+       └─ 条件: v is None
+```
+"""
+PAD_NA_BODY = "対象外\n"
+PAD_TEMPLATE_BODY = """> アルゴリズム・制御構造の詳細。
+
+```
+{PADをテキスト・インデント形式で記述}
+{処理名}
+  ├─ 条件: {条件式}
+```
+"""
+
+
+def _spo_integrated(pad_by_module: dict) -> str:
+    parts = ["# スペックアウト資料（サマリー）\n\n## 2. 全体アーキテクチャ図\n\n図\n"]
+    for letter, (mod, body) in zip("AB", pad_by_module.items()):
+        parts.append(f"\n## 2.{letter}. {mod}\n\n### 2.{letter}.8 モジュール内ダイアグラム\n\n"
+                     f"#### 2.{letter}.8.3 データ構造\n\n表\n\n"
+                     f"#### 2.{letter}.8.4 PAD（問題分析図）\n\n"
+                     "> テンプレートの説明\n\n" + body +
+                     f"\n#### 2.{letter}.8.5 タイミング図\n\n対象外\n")
+    parts.append("\n## 3. モジュール間シーケンス図\n\n図\n")
+    return "".join(parts)
+
+
+def _module_doc(body: str) -> str:
+    return ("# モジュール資料\n\n## 4. モジュール内ダイアグラム\n\n"
+            "### 4.4 PAD（問題分析図）\n\n> 説明\n\n" + body +
+            "\n### 4.5 タイミング図\n\n対象外\n\n## 5. 変更履歴\n")
+
+
+class TestCheckPadExpectations(unittest.TestCase):
+    """`check_pad_expectations`（advisory。0トークン）。"""
+
+    def _ws(self, *, spo=None, modules=None, ledger=PAD_LEDGER, specout=True):
+        ws = Path(tempfile.mkdtemp())
+        d = ws / "xddp" / TRACE_CR / "04_specout" / "svc-a"
+        if not specout:
+            (ws / "xddp" / TRACE_CR).mkdir(parents=True)
+            return ws
+        d.mkdir(parents=True)
+        if ledger is not None:
+            (d / "work").mkdir()
+            (d / "work" / "documented-files.md").write_text(ledger, encoding="utf-8")
+        if spo is not None:
+            (d / f"SPO-{TRACE_CR}.md").write_text(spo, encoding="utf-8")
+        if modules is not None:
+            (d / "modules").mkdir()
+            for name, text in modules.items():
+                (d / "modules" / f"{name}-spo.md").write_text(text, encoding="utf-8")
+        return ws
+
+    def _check(self, ws, seed="phase04-single"):
+        return sf.check_pad_expectations(seed, ws, {})
+
+    def test_integrated_ok(self):
+        ws = self._ws(spo=_spo_integrated({"mod_a2": PAD_NA_BODY, "rules": PAD_MADE}))
+        self.assertEqual(self._check(ws), [])
+        self.assertEqual(self._check(ws, "phase04-single-quick"), [])
+
+    def test_split_ok(self):
+        ws = self._ws(modules={"mod_a2": _module_doc(PAD_NA_BODY), "rules": _module_doc(PAD_MADE)})
+        self.assertEqual(self._check(ws), [])
+
+    def test_make_expected_but_na(self):
+        ws = self._ws(spo=_spo_integrated({"mod_a2": PAD_NA_BODY, "rules": PAD_NA_BODY}))
+        a = self._check(ws)
+        self.assertEqual(len(a), 1)
+        self.assertIn("svc-a/rules 期待=作る 実際=対象外", a[0])
+
+    def test_na_expected_but_made(self):
+        ws = self._ws(modules={"mod_a2": _module_doc(PAD_MADE), "rules": _module_doc(PAD_MADE)})
+        a = self._check(ws)
+        self.assertEqual(len(a), 1)
+        self.assertIn("svc-a/src 期待=対象外 実際=作る", a[0])
+
+    def test_na_with_reason_line(self):
+        body = "対象外\n\n分岐が1つだけで、入れ子が無いため。\n"
+        ws = self._ws(spo=_spo_integrated({"mod_a2": body, "rules": PAD_MADE}))
+        self.assertEqual(self._check(ws), [])
+
+    def test_template_placeholder_is_unfilled(self):
+        ws = self._ws(spo=_spo_integrated({"mod_a2": PAD_NA_BODY, "rules": PAD_TEMPLATE_BODY}))
+        a = self._check(ws)
+        self.assertEqual(len(a), 1)
+        self.assertIn("実際=未記入", a[0])
+
+    def test_empty_body_is_unknown(self):
+        ws = self._ws(spo=_spo_integrated({"mod_a2": PAD_NA_BODY, "rules": ""}))
+        a = self._check(ws)
+        self.assertEqual(len(a), 1)
+        self.assertIn("実際=不明", a[0])
+        self.assertTrue(a[0].endswith("（空））"), a[0])
+
+    def test_text_without_na_is_unknown(self):
+        body = "check_batch はループの中で分岐する。\n"
+        ws = self._ws(spo=_spo_integrated({"mod_a2": PAD_NA_BODY, "rules": body}))
+        a = self._check(ws)
+        self.assertEqual(len(a), 1)
+        self.assertIn("実際=不明", a[0])
+        self.assertIn("check_batch はループの中で分岐する。", a[0])
+
+    def test_ledger_dir_with_trailing_slash(self):
+        ledger = PAD_LEDGER.replace("| src | 下調べ", "| src/ | 下調べ").replace(
+            "| rules | 下調べ", "| `./rules/` | 下調べ")
+        ws = self._ws(ledger=ledger, spo=_spo_integrated({"mod_a2": PAD_NA_BODY, "rules": PAD_MADE}))
+        self.assertEqual(self._check(ws), [])
+
+    def test_module_not_documented(self):
+        ledger = "\n".join(PAD_LEDGER.splitlines()[:-1]) + "\n"
+        ws = self._ws(ledger=ledger, spo=_spo_integrated({"mod_a2": PAD_NA_BODY}))
+        a = self._check(ws)
+        self.assertEqual(len(a), 1)
+        self.assertIn("資料にされていない: svc-a/rules", a[0])
+
+    def test_pad_section_missing(self):
+        spo = _spo_integrated({"mod_a2": PAD_NA_BODY}) + "\n## 2.B. rules\n\n本文\n"
+        ws = self._ws(spo=spo)
+        a = self._check(ws)
+        self.assertEqual(len(a), 1)
+        self.assertIn("PAD の節が無い: svc-a/rules", a[0])
+
+    def test_no_specout_dir(self):
+        a = self._check(self._ws(specout=False))
+        self.assertEqual(a, ["PAD の検査をしない: 台帳が無い: svc-a"])
+
+    def test_no_ledger(self):
+        a = self._check(self._ws(ledger=None, spo=_spo_integrated({"rules": PAD_MADE})))
+        self.assertEqual(a, ["PAD の検査をしない: 台帳が無い: svc-a"])
+
+    def test_seed_not_in_table(self):
+        ws = self._ws(spo=_spo_integrated({"mod_a2": PAD_MADE, "rules": PAD_NA_BODY}))
+        self.assertEqual(self._check(ws, "phase04-multi"), [])
+        self.assertEqual(self._check(ws, "phase05-single"), [])
+
+
+class TestRunPhasePadCheck(unittest.TestCase):
+    """run_phase での PAD の検査の配線（呼ぶ位置・advisory だけに入ること）。"""
+
+    _fixture = TestRunPhaseIdTrace._fixture
+    _run = TestRunPhaseIdTrace._run
+
+    def test_update_golden_strict_violation_keeps_pad_advisory(self):
+        prev = {"required_headings": ["X"]}
+        root, seeds, golden = self._fixture(
+            "phase04-single", golden_props=prev,
+            artifacts={
+                "04_specout/svc-a/SPO-CR-2026-970-funcmap.md": _funcmap(),
+                "04_specout/svc-a/work/documented-files.md": PAD_LEDGER,
+                f"04_specout/svc-a/SPO-{TRACE_CR}.md":
+                    _spo_integrated({"mod_a2": PAD_NA_BODY, "rules": PAD_NA_BODY}),
+            })
+        r = self._run("04", "update-golden", root, seeds, golden)
+        self.assertEqual(r["status"], "violations")
+        self.assertEqual(json.loads((golden / "phase04-single.json").read_text(encoding="utf-8")), prev)
+        self.assertTrue(any("PAD が期待と違う: svc-a/rules" in a for a in r["advisories"]),
+                        r["advisories"])
+        self.assertFalse(any("PAD" in v for v in r["violations"]))
+
+    def test_non_04_phase_has_no_pad_advisory(self):
+        root, seeds, golden = self._fixture(
+            "phase05-single", golden_props={},
+            artifacts={"05_architecture/svc-a/DSN.md": "# 方式\n"})
+        r = self._run("05", "assert", root, seeds, golden)
+        self.assertFalse(any("PAD" in a for a in r["advisories"]))
+
+
 class TestIsSpecoutGateStop(unittest.TestCase):
     """`_is_specout_gate_stop`（純関数）。"""
 

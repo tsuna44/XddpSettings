@@ -137,7 +137,7 @@ CR を1本も回していない母体は `latest-specs/` が空であり、工�
 - **実行要件:** `python3`（標準ライブラリのみ）・GNU make。`smoke-full*`／`smoke-calibrate` のみ `claude` CLI と非対話認証用の環境変数が必要（隔離HOME実行のため必須。`make test` は影響を受けない）。認証方法（Anthropic 公式／第三者エンドポイント）・第三者エンドポイント利用時のゴールデン分離・予算と計測の扱いは [tools/README.md](tools/README.md)「2. 事前準備」を参照。
 - **git pre-commit フック雛形:** `tools/harness/pre-commit.sample` を `.git/hooks/pre-commit` にコピーして `chmod +x` すると、`ClaudeCode/.claude/` 変更コミット時に `make test`（0トークン層のみ）が自動で走る。full-run（L4/L5）はフックに載せない。
 - **L4/L5 は校正済み・有効化済み（2026-07-26・軽量 advisory）。** `make smoke-full PHASE=NN`（NN∈`02`〜`11`）が `SMOKE_TOKEN_BUDGET`=30（C 実測確定）で実走し、工程の主成果物の構造性質を `test-fixtures/golden/phaseNN-single.json` と照合する（違反は人が解釈する **advisory チェック**）。子プラン PLAN-20260726-smoke-full-runner-enablement 参照。
-- **校正の実施結果（B→C→D、概要）:** 工程別入口シードは人手オーサリングで確定（B。`--all --harvest` は XDDP の人間参加型ゲートと衝突し自動連鎖でシードを起こせないため）→各シードに `--update-golden` を実走しゴールデンを確定（C。02〜11 の9件）→モデルは Sonnet 単一・`SMOKE_TOKEN_BUDGET` は C 実測から確定し厳密な偽失敗率測定は行わない軽量 advisory 運用とする（D。`close` は成果物 glob の制約により advisory 対象外＝手動検証）。複数工程のゴールデンをまとめて確定する手順・終了コード一覧は [tools/README.md](tools/README.md) を参照。
+- **校正の実施結果（B→C→D、概要）:** 工程別入口シードは人手オーサリングで確定（B。`--all --harvest` は XDDP の人間参加型ゲートと衝突し自動連鎖でシードを起こせないため）→各シードに `--update-golden` を実走しゴールデンを確定（C。02〜11 の9件）→モデルは Sonnet 単一・`SMOKE_TOKEN_BUDGET` は C 実測から確定し厳密な偽失敗率測定は行わない軽量 advisory 運用とする（D。`close` は成果物 glob の制約により advisory 対象外＝手動検証）。複数工程のゴールデンをまとめて確定する手順・終了コード一覧は [tools/README.md](tools/README.md) を参照。（工程4 のゴールデン `phase04-single.json` は 2026-10-26 のコミット 7059395 で消え、今は無い。PLAN-20261213-smoke-pad-check の 3.7 の手順でユーザーが作り直す。）
 
 ### スペックアウト（波紋検索）の詳細仕様
 

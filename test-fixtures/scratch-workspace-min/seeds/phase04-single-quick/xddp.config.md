@@ -4,12 +4,12 @@
 > 本番のXDDPワークスペースではありません。詳細は [../README.md](../README.md) を参照。
 >
 > `REPOS:` は `../multi/svc-a` を相対パスで参照し、multi用フィクスチャとソースコードを共有します
-> （ソースコードの二重管理を避けるため）。ただし変更対象ファイルは `src/mod_a2.py` とし、
+> （ソースコードの二重管理を避けるため）。ただし変更対象ファイルは `src/mod_a2.py`（工程4 の seed では PAD の検査のため `rules/batch.py` も）とし、
 > multi側の `src/mod_a.py` とは独立させています（`code` DOC_TYPE 検証で git diff が競合しないように
 > するため）。
 >
 > **quick版について:** 対応する `phaseNN-single/` を複製し `CR_PROFILE: quick` を追加しただけの
-> 手作業フィクスチャ（`--update-golden` によるゴールデン未確定＝`make smoke-full` は `golden_missing`
+> 手作業フィクスチャ（ゴールデン `test-fixtures/golden/phase04-single-quick.json` が無い間は `make smoke-full` が `golden_missing`
 > で止まる。advisory 照合を得るには先に `--update-golden` を実行すること）。前工程までの成果物md
 > 自体は full 生成物を流用しており、quick 経路で実際に生成される簡略化ドキュメントの厳密な再現では
 > ない点に注意（progress.md の状態遷移＝スキップ行・成果物有無は quick の実挙動どおりに手で合わせてある）。
@@ -42,6 +42,10 @@ REPOS:
 
 ```
 SPECOUT_SEED_GATE: false
+```
+
+```
+SPECOUT_DIAGRAM_LEVEL: standard
 ```
 
 ## 2. レビュー設定

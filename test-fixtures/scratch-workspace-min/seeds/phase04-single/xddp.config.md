@@ -4,7 +4,7 @@
 > 本番のXDDPワークスペースではありません。詳細は [../README.md](../README.md) を参照。
 >
 > `REPOS:` は `../multi/svc-a` を相対パスで参照し、multi用フィクスチャとソースコードを共有します
-> （ソースコードの二重管理を避けるため）。ただし変更対象ファイルは `src/mod_a2.py` とし、
+> （ソースコードの二重管理を避けるため）。ただし変更対象ファイルは `src/mod_a2.py`（工程4 の seed では PAD の検査のため `rules/batch.py` も）とし、
 > multi側の `src/mod_a.py` とは独立させています（`code` DOC_TYPE 検証で git diff が競合しないように
 > するため）。
 
@@ -30,6 +30,10 @@ REPOS:
 
 ```
 SPECOUT_SEED_GATE: false
+```
+
+```
+SPECOUT_DIAGRAM_LEVEL: standard
 ```
 
 ## 2. レビュー設定
