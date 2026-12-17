@@ -16,8 +16,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import smoke_full as sf  # noqa: E402
 
-# run_phase() の既定保持先（DEBUG_RUNS_ROOT）はリポジトリ実パスを指すため、テストが実際に
-# `tools/harness/.debug-runs/` へ書き込まないよう、テストプロセス専用の一時ディレクトリへ
+# run_phase() の既定保持先（DEBUG_RUNS_ROOT。`{OS の一時ディレクトリ}/xddp-smoke/debug-runs` か
+# `SMOKE_DEBUG_RUNS_ROOT`）へテストが書き込まないよう、テストプロセス専用の一時ディレクトリへ
 # 差し替える（テスト対象は unittest 用の一時 OS temp が片付けるため放置してよい）。
 sf.DEBUG_RUNS_ROOT = Path(tempfile.mkdtemp(prefix="test-debug-runs-"))
 
@@ -745,6 +745,10 @@ class TestInvokePhaseEnvPassthrough(unittest.TestCase):
         self.assertEqual(env["ANTHROPIC_DEFAULT_SONNET_MODEL"], "preview/Kimi-K2.7-Code")
         self.assertEqual(env["ANTHROPIC_AUTH_TOKEN"], "bearer-tok")
 
+    def test_disables_background_tasks(self):
+        ca = self._run_invoke(env_overrides={}, auth_env={})
+        self.assertEqual(ca.kwargs["env"]["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"], "1")
+
     def test_unset_keys_are_not_forwarded(self):
         ca = self._run_invoke(env_overrides={}, auth_env={})
         env = ca.kwargs["env"]
@@ -778,9 +782,10 @@ class TestStageWorkspace(unittest.TestCase):
         self.assertTrue((temp / "multi" / "svc-b").exists())
         self.assertTrue(home.is_dir())                              # home 生成
         self.assertEqual(ws, temp / "ws")
-        run.assert_called_once()                                    # setup.sh 起動
+        setup_calls = [c for c in run.call_args_list if c.args and c.args[0][0] == "bash"]
+        self.assertEqual(len(setup_calls), 1)                       # setup.sh 起動
         # setup.sh は隔離 HOME で起動される
-        self.assertEqual(run.call_args.kwargs["env"]["HOME"], str(home))
+        self.assertEqual(setup_calls[0].kwargs["env"]["HOME"], str(home))
 
     def test_multi_variant_skips_motherbase(self):
         root, seed, multi = self._make_seed("phase04-multi")
@@ -797,6 +802,208 @@ class TestStageWorkspace(unittest.TestCase):
                                           repo_root=root, multi_src=root / "nope")
         self.assertTrue(ws.is_dir())              # init は空 ws から起動
         self.assertEqual(list(ws.iterdir()), [])
+
+
+import shutil as _shutil
+import subprocess as _subprocess
+import io as _io
+from contextlib import redirect_stderr as _redirect_stderr
+
+HAS_GIT = _shutil.which("git") is not None
+
+
+class TestResolveDebugRunsRoot(unittest.TestCase):
+    """隔離ワークスペースの置き場所（リポジトリ・ホームの外）。"""
+
+    def setUp(self):
+        base = Path(tempfile.mkdtemp()).resolve()
+        self.repo = base / "repo"
+        self.home = base / "home"
+        self.tmp = base / "systmp"
+        for d in (self.repo, self.home, self.tmp):
+            d.mkdir()
+        self.default = self.tmp / "xddp-smoke" / "debug-runs"
+
+    def _resolve(self, env, temp_root=None):
+        err = _io.StringIO()
+        with _redirect_stderr(err):
+            got = sf.resolve_debug_runs_root(env, self.repo, self.home,
+                                             temp_root or self.tmp)
+        return got, err.getvalue()
+
+    def test_default_is_outside_repo_and_home(self):
+        got, err = self._resolve({})
+        self.assertEqual(got, self.default)
+        self.assertEqual(err, "")
+
+    def test_env_under_repo_falls_back(self):
+        got, err = self._resolve({sf.DEBUG_RUNS_ENV: str(self.repo / "runs")})
+        self.assertEqual(got, self.default)
+        self.assertIn("⚠️", err)
+
+    def test_env_under_home_falls_back(self):
+        got, err = self._resolve({sf.DEBUG_RUNS_ENV: str(self.home / "runs")})
+        self.assertEqual(got, self.default)
+        self.assertIn("⚠️", err)
+
+    def test_env_elsewhere_is_used(self):
+        other = self.tmp.parent / "elsewhere"
+        got, err = self._resolve({sf.DEBUG_RUNS_ENV: str(other)})
+        self.assertEqual(got, other)
+        self.assertEqual(err, "")
+
+    def test_symlink_into_repo_falls_back(self):
+        link = self.tmp.parent / "link-to-repo"
+        link.symlink_to(self.repo)
+        got, _ = self._resolve({sf.DEBUG_RUNS_ENV: str(link / "runs")})
+        self.assertEqual(got, self.default)
+
+    def test_relative_path_into_repo_falls_back(self):
+        cwd = os.getcwd()
+        os.chdir(self.repo)
+        try:
+            got, _ = self._resolve({sf.DEBUG_RUNS_ENV: "./runs"})
+        finally:
+            os.chdir(cwd)
+        self.assertEqual(got, self.default)
+
+    def test_default_under_home_is_kept_with_warning(self):
+        tmp_in_home = self.home / "tmp"
+        tmp_in_home.mkdir()
+        got, err = self._resolve({}, temp_root=tmp_in_home)
+        self.assertEqual(got, tmp_in_home / "xddp-smoke" / "debug-runs")
+        self.assertIn("⚠️", err)
+
+
+class TestFindAncestorMemoryFiles(unittest.TestCase):
+    def test_finds_claude_md_in_ancestors(self):
+        base = Path(tempfile.mkdtemp()).resolve()
+        (base / "CLAUDE.md").write_text("x", encoding="utf-8")
+        (base / "a" / ".claude").mkdir(parents=True)
+        (base / "a" / ".claude" / "CLAUDE.md").write_text("x", encoding="utf-8")
+        ws = base / "a" / "b" / "ws"
+        ws.mkdir(parents=True)
+        found = sf.find_ancestor_memory_files(ws)
+        self.assertIn(base / "CLAUDE.md", found)
+        self.assertIn(base / "a" / ".claude" / "CLAUDE.md", found)
+
+    def test_empty_when_none(self):
+        base = Path(tempfile.mkdtemp()).resolve()
+        ws = base / "ws"
+        ws.mkdir()
+        found = [f for f in sf.find_ancestor_memory_files(ws) if base in f.parents]
+        self.assertEqual(found, [])
+
+    def test_run_phase_reports_memory_file_advisory(self):
+        base = Path(tempfile.mkdtemp()).resolve()
+        (base / "CLAUDE.md").write_text("x", encoding="utf-8")
+        runs = base / "runs"
+        root = base / "root"
+        seed = root / "seeds" / "phase02-single" / "xddp"
+        seed.mkdir(parents=True)
+
+        def _invoke(phase, ws, model, home, auth_env):
+            return {"usage": {}, "total_cost_usd": 0.0, "_phase": phase}
+        with mock.patch.object(sf, "DEBUG_RUNS_ROOT", runs), \
+                mock.patch("smoke_full.subprocess.run"), \
+                _redirect_stderr(_io.StringIO()):
+            r = sf.run_phase("02", budget=sf.BudgetTracker(1.0), mode="harvest",
+                             seeds_root=root / "seeds", golden_dir=root / "golden",
+                             multi_src=root / "none", invoke=_invoke)
+        self.assertTrue(any("smoke に読み込まれる CLAUDE.md がある" in a
+                            and str(base / "CLAUDE.md") in a
+                            for a in r.get("advisories", [])))
+
+
+def _git(repo, *args):
+    return _subprocess.run(["git", "-C", str(repo), *args], capture_output=True,
+                           text=True, check=False).stdout.strip()
+
+
+@unittest.skipUnless(HAS_GIT, "git が無い環境")
+class TestStageWorkspaceGit(unittest.TestCase):
+    """写した母体を git のリポジトリにする（実 git を使う。setup.sh は起動しない）。"""
+
+    def _stage(self, seed, multi):
+        temp = Path(tempfile.mkdtemp())
+        err = _io.StringIO()
+        with _redirect_stderr(err):
+            home, ws = sf.stage_workspace(seed, temp, repo_root=seed, multi_src=multi,
+                                          run_setup=False)
+        return temp, ws, err.getvalue()
+
+    def test_single_motherbase_is_git_repo(self):
+        root = Path(tempfile.mkdtemp())
+        seed = root / "seeds" / "phase04-single"
+        (seed / "xddp").mkdir(parents=True)
+        multi = root / "multi"
+        (multi / "svc-a" / "src" / "__pycache__").mkdir(parents=True)
+        (multi / "svc-a" / "src" / "mod_a.py").write_text("x=1\n", encoding="utf-8")
+        (multi / "svc-a" / "src" / "__pycache__" / "mod_a.pyc").write_bytes(b"\0")
+        temp, ws, _ = self._stage(seed, multi)
+        svc = temp / "multi" / "svc-a"
+        self.assertTrue((svc / ".git").is_dir())
+        self.assertEqual(_git(svc, "rev-parse", "--abbrev-ref", "HEAD"), "main")
+        self.assertEqual(_git(svc, "rev-list", "--count", "HEAD"), "1")
+        self.assertEqual(_git(svc, "status", "--porcelain"), "")
+        self.assertEqual(_git(svc, "config", "--local", "user.name"), sf.SMOKE_GIT_NAME)
+        self.assertFalse((svc / "src" / "__pycache__").exists())
+        self.assertFalse((ws / ".git").exists())
+
+    def _multi_seed(self, repos_lines):
+        root = Path(tempfile.mkdtemp())
+        seed = root / "seeds" / "phase04-multi"
+        (seed / "xddp").mkdir(parents=True)
+        for name in ("svc-a", "svc-b"):
+            (seed / name / "src").mkdir(parents=True)
+            (seed / name / "src" / "m.py").write_text("x=1\n", encoding="utf-8")
+        (seed / "xddp.config.md").write_text(
+            "# cfg\n\n```yaml\nREPOS:\n" + repos_lines + "```\n", encoding="utf-8")
+        return root, seed
+
+    def test_multi_repos_become_git_repos(self):
+        root, seed = self._multi_seed("  svc-a: ./svc-a\n  svc-b: ./svc-b\n")
+        temp, ws, _ = self._stage(seed, root / "none")
+        for name in ("svc-a", "svc-b"):
+            self.assertTrue((ws / name / ".git").is_dir())
+            self.assertEqual(_git(ws / name, "status", "--porcelain"), "")
+        self.assertFalse((ws / ".git").exists())
+        self.assertFalse((temp / "multi").exists())
+
+    def test_multi_quick_seed_is_multi(self):
+        root = Path(tempfile.mkdtemp())
+        seed = root / "seeds" / "phase04-multi-quick"
+        (seed / "svc-a").mkdir(parents=True)
+        (seed / "xddp.config.md").write_text("REPOS:\n  svc-a: ./svc-a\n", encoding="utf-8")
+        multi = root / "multi"
+        (multi / "svc-a").mkdir(parents=True)
+        temp, ws, _ = self._stage(seed, multi)
+        self.assertTrue((ws / "svc-a" / ".git").is_dir())
+        self.assertFalse((temp / "multi").exists())
+
+    def test_multi_repos_dot_is_skipped_with_warning(self):
+        root, seed = self._multi_seed("  svc-a: .\n  svc-b: ./svc-b\n")
+        temp, ws, err = self._stage(seed, root / "none")
+        self.assertFalse((ws / ".git").exists())
+        self.assertTrue((ws / "svc-b" / ".git").is_dir())
+        self.assertIn("⚠️", err)
+
+    def test_failed_commit_leaves_no_git_dir(self):
+        repo = Path(tempfile.mkdtemp()) / "svc-a"
+        repo.mkdir()
+        (repo / "m.py").write_text("x=1\n", encoding="utf-8")
+        real_run = _subprocess.run
+
+        def _run(cmd, *a, **kw):
+            if "commit" in cmd:
+                return _subprocess.CompletedProcess(cmd, 1, "", "boom")
+            return real_run(cmd, *a, **kw)
+        err = _io.StringIO()
+        with mock.patch("smoke_full.subprocess.run", side_effect=_run), _redirect_stderr(err):
+            ok = sf._init_motherbase_git(repo, repo.parent)
+        self.assertFalse(ok)
+        self.assertFalse((repo / ".git").exists())
+        self.assertIn("⚠️", err.getvalue())
 
 
 class TestInjectAgentModels(unittest.TestCase):

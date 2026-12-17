@@ -6,6 +6,12 @@ user-invocable: false
 
 # XDDP Common Logic
 
+## Agent Launch
+
+このファイルを Read したスキル・共通プロシージャは、どの見出しを apply する場合も、Agent ツールでサブエージェントを起動するときは
+`run_in_background: false` を指定する（返答を受け取ってから次の手順へ進む）。
+「並列起動」「並列呼び出し」とある手順では、1つの応答に Agent ツールの呼び出しを並べ、それぞれに `run_in_background: false` を指定する。
+
 ## Load Config
 
 xddp.config.md を探索・読み込み、CR に依存しない標準設定バンドルを返す共通手順。

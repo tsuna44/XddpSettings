@@ -108,11 +108,87 @@ SINGLE_BASE_CONFIG = FIXTURES_ROOT / "single" / "xddp.config.md"
 GOLDEN_ROOT = REPO_ROOT / "test-fixtures" / "golden"
 SMOKE_CONFIG_PATH = REPO_ROOT / "tools" / "harness" / "smoke_config.md"
 
-# NG 解析用に隔離ワークスペースを固定パスへ残す（既定オン）。system /tmp は OS が随時掃除するため
-# 使わない。`{seed_name}` 単位の固定ディレクトリなので、同じ工程/variant を再実行した時だけ
+# NG 解析用に隔離ワークスペースを固定パスへ残す（既定オン）。置き場所は `resolve_debug_runs_root`
+# が決める（既定は OS の一時ディレクトリの下。リポジトリ・利用者のホームの下は、祖先の CLAUDE.md が
+# smoke に読み込まれるため使わない。OS が消しうるので、残したいときは `SMOKE_DEBUG_RUNS_ROOT` で選ぶ）。
+# `{seed_name}` 単位の固定ディレクトリなので、同じ工程/variant を再実行した時だけ
 # run_phase 側で削除→再作成し（他工程の残骸は保持）、無制限には増えない。
 # `SMOKE_NO_KEEP_TMP=1` で従来の tempfile + 自動削除（都度使い捨て）に戻せる。
-DEBUG_RUNS_ROOT = REPO_ROOT / "tools" / "harness" / ".debug-runs"
+DEBUG_RUNS_ENV = "SMOKE_DEBUG_RUNS_ROOT"
+# CLI が cwd の祖先から読み込むメモリファイル（各ディレクトリで探す相対パス）。
+MEMORY_FILE_NAMES = ("CLAUDE.md", "CLAUDE.local.md", ".claude/CLAUDE.md")
+# smoke が写した母体を git のリポジトリにするときのコミットの作者（利用者の名前・メールは使わない）。
+SMOKE_GIT_NAME = "xddp-smoke"
+SMOKE_GIT_EMAIL = "xddp-smoke@example.invalid"
+
+
+def _is_under(path: Path, base: Path) -> bool:
+    """`path` が `base` 自体かその下にあるか（どちらも resolve 済みの実パスで渡す）。"""
+    return path == base or base in path.parents
+
+
+def resolve_debug_runs_root(env=None, repo_root: Path | None = None,
+                            home: Path | None = None,
+                            temp_root: str | Path | None = None) -> Path:
+    """隔離ワークスペースの保持先を決める。
+
+    - 環境変数 `SMOKE_DEBUG_RUNS_ROOT` があればその値。
+    - 無ければ `{OS の一時ディレクトリ}/xddp-smoke/debug-runs`。
+    - 指定の値がリポジトリ（`repo_root`）か利用者のホーム（`home`）の下になるときは ⚠️ を出して既定へ戻す。
+    - 既定そのものがリポジトリ・ホームの下になるときは ⚠️ を出してそのまま使う（ほかに選べる場所が無い）。
+    判定は `expanduser()`・`resolve()` した実パスで行う（シンボリックリンク・相対パスを通した指定も見る）。
+    """
+    env = os.environ if env is None else env
+    repo_root = Path(REPO_ROOT if repo_root is None else repo_root).resolve()
+    home = Path(Path.home() if home is None else home).resolve()
+    temp_root = tempfile.gettempdir() if temp_root is None else temp_root
+    default = Path(temp_root).expanduser().resolve() / "xddp-smoke" / "debug-runs"
+
+    def _forbidden(p: Path) -> str | None:
+        if _is_under(p, repo_root):
+            return "リポジトリ"
+        if _is_under(p, home):
+            return "利用者のホーム"
+        return None
+
+    raw = (env.get(DEBUG_RUNS_ENV) or "").strip()
+    if raw:
+        chosen = Path(raw).expanduser().resolve()
+        where = _forbidden(chosen)
+        if where is None:
+            return chosen
+        print(f"⚠️ {DEBUG_RUNS_ENV}={raw} は{where}の下を指すため使わず、既定 {default} を使います"
+              "（祖先の CLAUDE.md が smoke に読み込まれるため）", file=sys.stderr)
+    where = _forbidden(default)
+    if where is not None:
+        print(f"⚠️ 隔離ワークスペースの既定の置き場所 {default} が{where}の下にあります。"
+              "祖先の CLAUDE.md が smoke に読み込まれる場合があります"
+              f"（{DEBUG_RUNS_ENV} でリポジトリ・ホームの外を指定してください）", file=sys.stderr)
+    return default
+
+
+def find_ancestor_memory_files(path) -> list[Path]:
+    """`path` の実パスから根までの各ディレクトリで、CLI が読み込むメモリファイルを探す。"""
+    found: list[Path] = []
+    p = Path(path).resolve()
+    for d in (p, *p.parents):
+        for name in MEMORY_FILE_NAMES:
+            f = d / name
+            if f.is_file():
+                found.append(f)
+    return found
+
+
+def _memory_file_advisories(ws) -> list[str]:
+    """祖先の CLAUDE.md の検査。見つかれば ⚠️ を stderr に出し、advisory の文の一覧を返す。"""
+    advisories = [f"smoke に読み込まれる CLAUDE.md がある: {f}"
+                  for f in find_ancestor_memory_files(ws)]
+    for a in advisories:
+        print(f"⚠️ {a}", file=sys.stderr)
+    return advisories
+
+
+DEBUG_RUNS_ROOT = resolve_debug_runs_root()
 
 # artifact_lint（決定的な CRS 構造チェック。setup.sh のデプロイ対象）を直接 import する
 # （`ClaudeCode/.claude/skills/xddp-common/scripts/tests/test_artifact_lint.py` と同じ bare-import
@@ -627,7 +703,10 @@ def _build_claude_env(home: Path, auth_env: dict) -> dict:
                   "   （CLI がベースURLに /v1/messages を連結するため、"
                   "完全なエンドポイントURLは二重連結になります）", file=sys.stderr)
         passthrough_env["ANTHROPIC_BASE_URL"] = normalized
+    # 非同期の起動（Agent の run_in_background 等）を止める。無人の実行で親がターンを終えると、
+    # 完了の通知が届かずに手順が切れるため（スキルの規則 `## Agent Launch` に加え、実行環境でも止める）。
     return {"HOME": str(home), "PATH": os.environ.get("PATH", ""),
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
             **auth_env, **passthrough_env}
 
 
@@ -771,12 +850,99 @@ def _seed_name(phase: str, variant: str) -> str:
     return f"phase{label}-{variant}"
 
 
-def _copy_multi_motherbase(multi_src: Path, dst: Path) -> None:
-    """single 版シードの `../multi/svc-*` を同伴コピーする（母体・plan 4.1）。"""
+_COPY_IGNORE = shutil.ignore_patterns("__pycache__")
+
+
+def _is_multi_seed(seed_dir: Path) -> bool:
+    """seed 名の variant が multi（`-multi`・`-multi-quick`）か。"""
+    return re.search(r"-multi(-|$)", Path(seed_dir).name) is not None
+
+
+def _copy_multi_motherbase(multi_src: Path, dst: Path) -> list[Path]:
+    """single 版シードの `../multi/svc-*` を同伴コピーする（母体・plan 4.1）。写した先の一覧を返す。"""
     dst.mkdir(parents=True, exist_ok=True)
+    copied: list[Path] = []
     for entry in sorted(Path(multi_src).glob("svc-*")):
         if entry.is_dir():
-            shutil.copytree(entry, dst / entry.name)
+            shutil.copytree(entry, dst / entry.name, ignore=_COPY_IGNORE)
+            copied.append(dst / entry.name)
+    return copied
+
+
+def _repos_from_config(config: Path) -> dict[str, str]:
+    """`xddp.config.md` の `REPOS:` のキーと値（インデントした `key: value` の行）を返す。"""
+    if not config.is_file():
+        return {}
+    repos: dict[str, str] = {}
+    in_repos = False
+    for line in config.read_text(encoding="utf-8").splitlines():
+        if not in_repos:
+            if re.match(r"^REPOS:\s*$", line):
+                in_repos = True
+            continue
+        m = re.match(r"^\s+([^\s:#][^:]*):\s*(\S.*?)\s*$", line)
+        if not m:
+            break
+        value = m.group(2).split(" #", 1)[0].strip().strip("'\"")
+        repos[m.group(1).strip()] = value
+    return repos
+
+
+def _init_motherbase_git(repo_dir: Path, home: Path) -> bool:
+    """写した母体 `repo_dir` を、利用者の git の設定から切り離した独立の git のリポジトリにする。
+
+    ブランチ `main`・コミット1つ。既に `.git` があれば何もしない。git が無い・失敗したときは
+    ⚠️ を stderr に出して False を返す（作りかけの `.git` は消す。git の無い母体のまま続ける）。
+    """
+    repo_dir = Path(repo_dir)
+    git_dir = repo_dir / ".git"
+    if git_dir.exists():
+        return True
+    git = shutil.which("git")
+    if not git:
+        print(f"⚠️ git が見つからないため、母体 {repo_dir} を git のリポジトリにしません", file=sys.stderr)
+        return False
+    env = {"HOME": str(home), "PATH": os.environ.get("PATH", ""),
+           "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+    ident = ["-c", f"user.name={SMOKE_GIT_NAME}", "-c", f"user.email={SMOKE_GIT_EMAIL}",
+             "-c", "commit.gpgsign=false"]
+    steps = [
+        ["init", "-q", "-b", "main"],
+        ["config", "user.name", SMOKE_GIT_NAME],
+        ["config", "user.email", SMOKE_GIT_EMAIL],
+        ["add", "-A"],
+        [*ident, "commit", "-q", "--no-verify", "--allow-empty", "-m", "xddp smoke: motherbase"],
+    ]
+    for args in steps:
+        proc = subprocess.run([git, *args], cwd=str(repo_dir), env=env,
+                              capture_output=True, text=True, check=False)
+        if proc.returncode != 0:
+            err = getattr(proc, "stderr", "")
+            err = err.strip()[:200] if isinstance(err, str) else ""
+            step = next(x for x in args if not x.startswith("-") and "=" not in x)
+            print(f"⚠️ 母体 {repo_dir} を git のリポジトリにできませんでした（git {step}: {err}）。"
+                  "git の無い母体のまま続けます", file=sys.stderr)
+            shutil.rmtree(git_dir, ignore_errors=True)
+            return False
+    return True
+
+
+def _multi_motherbase_dirs(ws: Path) -> list[Path]:
+    """multi 版: `REPOS:` の値を ws 基準で解いた母体のうち、ws の下にあり ws 自体でないもの。"""
+    ws_real = ws.resolve()
+    dirs: list[Path] = []
+    for key, value in _repos_from_config(ws / "xddp.config.md").items():
+        target = (ws / value).resolve()
+        if target == ws_real or not _is_under(target, ws_real):
+            print(f"⚠️ REPOS の {key}: {value} はワークスペースの下の別のディレクトリではないため、"
+                  "git のリポジトリにしません", file=sys.stderr)
+            continue
+        if not target.is_dir():
+            print(f"⚠️ REPOS の {key}: {value} のディレクトリが無いため、git のリポジトリにしません",
+                  file=sys.stderr)
+            continue
+        dirs.append(target)
+    return dirs
 
 
 def stage_workspace(seed_dir, temp, *, repo_root: Path = REPO_ROOT,
@@ -786,6 +952,8 @@ def stage_workspace(seed_dir, temp, *, repo_root: Path = REPO_ROOT,
     固定レイアウト `{temp}/ws`（ワークスペースルート）+ `{temp}/multi`（single のみ母体同伴）
     + `{temp}/home`（setup.sh デプロイ先）。single 版シードの `REPOS: svc-a: ../multi/svc-a`
     を `{temp}/ws` 基準 depth=1 で解決させる。multi 版シードは母体内包のため同伴しない。
+    写した母体は独立した git のリポジトリにする（single: `{temp}/multi/svc-*`、multi: `REPOS:` の
+    値のうち ws の下の別のディレクトリ。本番の母体と同じく VCS の経路を通すため）。
     戻り値 `(home, ws)`。実利用者の `~/.claude/` は無改変（HOME を差し替えるため）。
     """
     seed_dir = Path(seed_dir)
@@ -793,14 +961,19 @@ def stage_workspace(seed_dir, temp, *, repo_root: Path = REPO_ROOT,
     ws = temp / "ws"
     home = temp / "home"
     if seed_dir.exists():
-        shutil.copytree(seed_dir, ws)
+        shutil.copytree(seed_dir, ws, ignore=_COPY_IGNORE)
     else:
         # init（phase01）は前工程シード非依存で空ワークスペースから起動する（plan 4.4）。
         ws.mkdir(parents=True, exist_ok=True)
     home.mkdir(parents=True, exist_ok=True)
-    variant = "multi" if seed_dir.name.endswith("-multi") else "single"
-    if variant == "single" and Path(multi_src).exists():
-        _copy_multi_motherbase(Path(multi_src), temp / "multi")
+    if _is_multi_seed(seed_dir):
+        motherbases = _multi_motherbase_dirs(ws)
+    elif Path(multi_src).exists():
+        motherbases = _copy_multi_motherbase(Path(multi_src), temp / "multi")
+    else:
+        motherbases = []
+    for repo_dir in motherbases:
+        _init_motherbase_git(repo_dir, home)
     if run_setup:
         # 隔離 HOME にスキル・エージェントをデプロイ（実利用者の ~/.claude/ は触らない）。
         subprocess.run(["bash", str(repo_root / "ClaudeCode" / "setup.sh")],
@@ -1407,8 +1580,9 @@ def run_phase(phase: str, *, variant: str = "single", model: str = "sonnet",
     `BudgetExceeded` を送出し呼び出し側で中断（exit 7）。
 
     NG解析用に隔離ワークスペース（temp）は既定で `DEBUG_RUNS_ROOT/{seed_name}` に保持する
-    （system /tmp は使わない。同じ seed の前回分のみ実行前に削除。`SMOKE_NO_KEEP_TMP=1` で
-    従来の tempfile + finally 自動削除に戻せる）。
+    （置き場所は `resolve_debug_runs_root`。同じ seed の前回分のみ実行前に削除。`SMOKE_NO_KEEP_TMP=1` で
+    従来の tempfile + finally 自動削除に戻せる）。ステージの直後に祖先の CLAUDE.md を検査し、
+    見つかれば `advisories` に入れる。
     """
     cfg = cfg or {}
     invoke = invoke or _invoke_phase
@@ -1438,6 +1612,9 @@ def run_phase(phase: str, *, variant: str = "single", model: str = "sonnet",
         seed_dir = Path(seeds_root) / seed_name
         home, ws = stage_workspace(seed_dir, temp, repo_root=repo_root,
                                    multi_src=multi_src)
+        memory_adv = _memory_file_advisories(ws)
+        if memory_adv:
+            result["advisories"] = list(memory_adv)
         inject_agent_models(home, cfg.get("model_map", {}))
         resp = invoke(phase, ws, model, home, auth_env or {})
         if debug_dir is not None:
@@ -1484,14 +1661,15 @@ def run_phase(phase: str, *, variant: str = "single", model: str = "sonnet",
             result["violations"] = [
                 "成果物ディレクトリが無いためゴールデンを書き出さない: "
                 f"{_artifact_glob(ws, phase, cfg)}"]
-            result["advisories"] = []
+            result["advisories"] = list(memory_adv)
             result["status"] = "violations"
             return result
         trace_violations, advisories = trace_ids(phase, seed_name, seed_dir, ws, cfg)
-        result["advisories"] = advisories
+        result["advisories"] = memory_adv + advisories
         # PAD の作る・作らないの照合（advisory のみ）。update-golden の strict 違反で戻る場合も残す。
         if phase == "04" and mode != "harvest":
-            result["advisories"] = advisories + check_pad_expectations(seed_name, ws, cfg)
+            result["advisories"] = (result["advisories"]
+                                    + check_pad_expectations(seed_name, ws, cfg))
 
         if mode == "update-golden":
             if trace_violations:
@@ -1588,12 +1766,15 @@ def run_harvest_chain(*, budget: BudgetTracker, model_resolver,
         # init が母体解決の効いた CR を作れるよう、起点に config を置く（init は既存 config を尊重）。
         if Path(base_config).exists():
             shutil.copy2(base_config, ws / "xddp.config.md")
+        memory_adv = _memory_file_advisories(ws)
         inject_agent_models(home, cfg.get("model_map", {}))
         chain = HARVEST_SINGLE_CHAIN
         for i, phase in enumerate(chain):
             label = phase if phase.isdigit() else phase.capitalize()
             r = {"phase": phase, "variant": "single", "mode": "harvest",
                  "model": model_resolver(phase), "seed": f"phase{label}-single"}
+            if memory_adv:
+                r["advisories"] = list(memory_adv)
             if not budget.can_start(est_usd):
                 r["status"] = "budget_skip"
                 results.append(r)

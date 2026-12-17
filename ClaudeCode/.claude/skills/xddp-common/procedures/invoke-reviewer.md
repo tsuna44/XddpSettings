@@ -31,7 +31,7 @@
    → 結果 JSON を `LINT_RESULTS` とする。スクリプトが見つからない場合は setup.sh 実行を案内して停止する。
    スクリプトが見つかったが実行時エラーとなった場合（不正なパス・想定外のファイル内容での例外等）は
    stderr を表示して停止する。
-2. **Agent tool** `subagent_type=xddp-reviewer`:
+2. **Agent tool** `subagent_type=xddp-reviewer`（`run_in_background: false`）:
    ```
    DOCUMENT_TYPE: {DOCUMENT_TYPE}
    （TARGET_FILES が指定されている場合）TARGET_FILES: {TARGET_FILES}

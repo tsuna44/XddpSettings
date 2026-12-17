@@ -277,10 +277,21 @@ make smoke-calibrate PHASE=04 MODEL=haiku
 - **`make smoke-full PHASE=NN PROFILE=quick` が exit 2 で落ちる** → quick 用シードがあるのは `02`／`04`／`05`／`06` のみです（「3.2」の早見表参照）。それ以外の工程・`--all` との併用・`MULTI=1` との併用はいずれも未対応です。
 - **`PROFILE=quick` を付けたら exit 8（`golden_missing`）になる** → quick 用ゴールデンはまだ確定していません。「3.3」の `--profile quick --update-golden` を先に実行してください。
 - **violations の原因になった実際の成果物を見たい** → `run_phase` は既定で隔離ワークスペースを
-  `tools/harness/.debug-runs/{seed}/`（例: `phase04-single`）に残す（system `/tmp` はOSが随時
-  掃除するため使わない）。標準エラー出力の `[debug] 隔離ワークスペースを保持: ...` に実パスが出る。
+  `{OS の一時ディレクトリ}/xddp-smoke/debug-runs/{seed}/`（例: `phase04-single`。macOS では `/var/folders/…/T/` の下）に残す。
+  標準エラー出力の `[debug] 隔離ワークスペースを保持: ...` に実パスが出る。OS の一時ディレクトリは OS が消しうるので、
+  残したいときは環境変数 `SMOKE_DEBUG_RUNS_ROOT` で置き場所を選ぶ。ただしリポジトリ・利用者のホームの下は使えない
+  （⚠️ を出して既定へ戻す。cwd の祖先の `CLAUDE.md`〔例: `~/.claude/CLAUDE.md`・このリポジトリの `CLAUDE.md`〕が smoke に読み込まれ、
+  本番の利用者の環境と入力が変わるため）。古い `tools/harness/.debug-runs/` は自動では消さない。
   同じ工程・variant を再実行すると直前の保持分だけ削除して作り直すため、他工程の保持分は消えない。
   従来どおり毎回使い捨てにしたい場合は `SMOKE_NO_KEEP_TMP=1` を付ける。
+- **advisory に「smoke に読み込まれる CLAUDE.md がある」が出る** → ステージの直後に、隔離ワークスペースの祖先の各ディレクトリの
+  `CLAUDE.md`・`CLAUDE.local.md`・`.claude/CLAUDE.md` を検査している。出たら `SMOKE_DEBUG_RUNS_ROOT` で祖先に CLAUDE.md の無い場所を選ぶ。
+- **母体の VCS** → ステージ時に、写した母体（single: `{temp}/multi/svc-*`、multi: `REPOS:` の値のうちワークスペースの下の別のディレクトリ）を
+  独立した git のリポジトリにする（ブランチ `main`・コミット1つ・作者 `xddp-smoke`。利用者の git の設定は読まない）。
+  工程4 のファイルの一覧（`git ls-files`）と工程7・8・10・close の VCS の操作が本番と同じ git の経路を通る。
+  git が無い・失敗したときは ⚠️ を出して git の無い母体のまま続ける。
+- **サブエージェントの起動** → smoke は `claude -p` に環境変数 `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1` を渡し、`Agent` の起動を同期にする
+  （非同期の起動で親がターンを終えると、完了の通知が届かずに工程が途中で終わることがあるため。ADR-0046）。
 
 ## 6. 関連ドキュメント
 
