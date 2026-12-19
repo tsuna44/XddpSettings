@@ -58,7 +58,7 @@
 | 対応 AI ツール | 8（Claude Code／Codex が stable、他は beta） | **43**（integrations カタログ） | **49**（supported-tools 一覧） | 7ハーネス（Claude Code／Kiro CLI／Kiro IDE／Codex CLI／Cursor／opencode／GitHub Copilot） | **1（Claude Code 専用）** |
 | マルチリポジトリ | 非対応 | 非対応（monorepo ガイドあり） | Stores（beta）＝計画専用リポジトリを複数コードリポジトリで共有 | **`repos.json` で複数リポジトリ。Unit を複数チームが別リポジトリで構築**（2.12.0） | `REPOS:` ＋ `cross/` 仮想リポジトリ |
 | 既存コードの調査 | `kiro-validate-gap`（LLM が Grep/Glob で探索） | `analyze`／`converge`（成果物間の整合と実装ギャップ） | delta 仕様＋`explore`（LLM 探索） | **Reverse Engineering 工程**（リポジトリ全体の知識ベース codekb 9成果物。鮮度の検査付きで CR 間に再利用） | **specout（変更の波及を追う。下調べ＋波紋調査。C／C++／Python は静的スライスで判定）** |
-| トレーサビリティ | 境界契約（`_Boundary:_`／`_Depends:_`） | FR-xxx／SC-xxx の ID（コードでの検査は確認できず） | ADDED/MODIFIED/REMOVED デルタ（`openspec validate` で構造検査） | **`traceability.json`（LLM が書く）＋決定的センサー**（GAP・ORPHAN・未宣言 ID・対象の実在を工程ゲートで検査。同梱は advisory） | **UR/SR/SP 3層 ID（USDM）・CHD 一対一・`artifact_lint` で L1〜L13 機械検査** |
+| トレーサビリティ | 境界契約（`_Boundary:_`／`_Depends:_`） | FR-xxx／SC-xxx の ID（コードでの検査は確認できず） | ADDED/MODIFIED/REMOVED デルタ（`openspec validate` で構造検査） | **`traceability.json`（LLM が書く）＋決定的センサー**（GAP・ORPHAN・未宣言 ID・対象の実在を工程ゲートで検査。同梱は advisory） | **UR/SR/SP 3層 ID（USDM）・CHD 一対一・`artifact_lint` で L1〜L14 機械検査** |
 | 拡張機構 | `settings/templates`・`settings/rules` 編集 | **extension／preset／bundle／workflow＋カタログ配布** | カスタムスキーマ（`openspec schema fork`） | **工程・エージェント・スコープ・ルール・センサー・ナレッジを設定で追加**（Harness Engineer Guide）＋プラグイン | `xddp.config.md` の設定キー＋独自の CR プロファイル（`xddp-profiles/`）。新工程の追加は fork |
 | 知見蓄積 | `## Implementation Notes`（後続タスクに注入） | なし（標準機能） | なし | **学習ループ**（人の修正をゲートで確認し、org→team→project→phase→stage の5層ルールへ書く） | lessons-learned／improvement-backlog（CR 間）・code-knowledge への昇格 |
 | 監査 | — | — | — | 人の発言・ゲート・レビュー・成果物の書き込み等を監査ログに記録（記録してよいイベントの種類は145。改ざん検知は無い） | progress.md の履歴・metrics.jsonl |
@@ -195,7 +195,7 @@ LLM ワークフローツールの最大の脆弱性は「手順書が自然言�
 | Spec Kit | `check-prerequisites` 等 | **YAML ワークフローエンジン**（ステップ順・gate・式） |
 | OpenSpec | `openspec validate`・`status`・`--json` の Agent Contract | LLM（skills） |
 | **AI-DLC** | **状態・監査・センサー・トークン台帳・レビュー記録をエンジンが持つ** | **エンジン**（`orchestrate next` が次の工程を純関数で決め、状態遷移の命令は `orchestrate` の子プロセスからしか受け付けない。承認は人の発言の有無を確かめる） |
-| **XDDP** | **Python 本番 34,969行／テスト 24,474行。** 波紋調査の帳簿・判定エンジン（`specout_bfs.py` 9,226行・`specout_slice.py` 5,073行）、件数一致の独立回帰検証、成果物 lint（L1〜L13）、進捗、ゲート変更検知、プロファイル解決（`xddp_profile.py`）等 | **LLM**（`SKILL.md` と共通手順 `procedures/*.md` を LLM が読んで実行） |
+| **XDDP** | **Python 本番 34,969行／テスト 24,474行。** 波紋調査の帳簿・判定エンジン（`specout_bfs.py` 9,226行・`specout_slice.py` 5,073行）、件数一致の独立回帰検証、成果物 lint（L1〜L14）、進捗、ゲート変更検知、プロファイル解決（`xddp_profile.py`）等 | **LLM**（`SKILL.md` と共通手順 `procedures/*.md` を LLM が読んで実行） |
 
 前版は「決定的処理のスクリプト化は他ツールが到達していない領域」と書いたが、**これは AI-DLC を比較していなかったための判定だった。** AI-DLC は帳簿だけでなく制御フローもエンジンに持たせている。前版で XDDP の限界として挙げた「決定性を寄せられているのは帳簿管理であって制御フローではない」を、AI-DLC は解いている。Spec Kit もワークフローエンジンで同じ方向に進んだ。
 
@@ -297,7 +297,7 @@ XDDP は 1 CR で以下を消費する：
 |---|---|
 | 決定的処理のスクリプト化（他ツールのワークフロー本体はプロンプト） | AI-DLC は制御フローまでエンジンに持つ。Spec Kit もワークフローエンジンを持つ |
 | ツール自身のメタ検証（確認した範囲で XDDP のみ） | AI-DLC は生成物の決定性検査と大規模なテストを持つ |
-| 成果物書式の機械検査（ID 一意性・参照整合） | AI-DLC の traceability センサーが、LLM の書いた対応表を要求・受け入れ基準・業務ルール・コードのパスまで要素単位で検査する（同梱は advisory）。XDDP の L1〜L13 と範囲は違うが「機械検査があるのは XDDP だけ」ではない |
+| 成果物書式の機械検査（ID 一意性・参照整合） | AI-DLC の traceability センサーが、LLM の書いた対応表を要求・受け入れ基準・業務ルール・コードのパスまで要素単位で検査する（同梱は advisory）。XDDP の L1〜L14 と範囲は違うが「機械検査があるのは XDDP だけ」ではない |
 
 ### 6.3 弱点（優先度順）
 

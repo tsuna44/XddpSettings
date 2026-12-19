@@ -460,6 +460,7 @@ Read `~/.claude/skills/xddp-common/procedures/invoke-reviewer.md`, apply "## Inv
   SP間ファイル衝突・未実装SRの3種の警告）。Step 4 がスキップされていても Step 5 は独立して実行
   されているため必ず報告する
 - 更新後の CRS バージョン（Step 4 が実行された場合のみ）
+- spec-writer の報告の「削除した要素」（Step 4 が実行された場合のみ。なしでなければそのまま示す）
 - CRS レビュー結果サマリー（🔴/🟡件数、Step 7 が実行された場合のみ）
 - 🔴/🟡がある場合: `修正が必要な場合は /xddp-revise {CR} req を実行してください。`
 - `DOC_TYPE = code` または `design` の場合: 対象の repo（`AFFECTED_REPOS` のうち cross 以外）ごとに、報告の末尾で次を行う:

@@ -1211,12 +1211,10 @@ def _expected_strict_sps(phase: str, crs_lines: list[str], cr: str) -> set[str]:
     """strict の期待する SP を、各工程の根拠のツールと同じ規則で求める。
 
     04・09: `artifact_lint` F1 と同じ CRS の SP 項目（`_parse_crs`）。
-    06: `chd_sp_coverage.extract_expected_sp_ids` と同じ §2（見出しが無ければ全文）。
+    06: `chd_sp_coverage.extract_expected_sp_ids` と同じ `artifact_lint.crs_sp_ids`（CR プレフィクスで絞らない）。
     """
     if phase == "06":
-        sec = _h2_section(crs_lines, "2")
-        text = "\n".join(crs_lines if sec is None else sec)
-        return set(chd_sp_coverage._sp_id_re(cr).findall(text))
+        return set(artifact_lint.crs_sp_ids(crs_lines))
     full = _formb_id_re(cr)
     return {sp["id"] for sp in artifact_lint._parse_crs(crs_lines)["sps"]
             if full.fullmatch(sp["id"])}

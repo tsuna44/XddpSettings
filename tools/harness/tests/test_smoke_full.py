@@ -1629,10 +1629,9 @@ class TestTraceIds(unittest.TestCase):
         self.assertEqual(len(v), 1)
         self.assertIn("CR-2026-970-SP-001-001.003", v[0])
         self.assertNotIn("CR-2026-970-SP-001-001.002", v[0])
-        # 06: §2 の正規表現なので両方入る
+        # 06: 04 と同じ SP 項目（artifact_lint.crs_sp_ids）なので、項目全体を消した .002 は入らない
         self.assertEqual(sf._expected_strict_sps("06", CRS_STRUCK.split("\n"), TRACE_CR),
-                         {"CR-2026-970-SP-001-001.001", "CR-2026-970-SP-001-001.002",
-                          "CR-2026-970-SP-001-001.003"})
+                         {"CR-2026-970-SP-001-001.001", "CR-2026-970-SP-001-001.003"})
         # 09: 印だけの SP を §2 の理由つきで外すと advisory、理由なしで外すと違反
         ws = self._ws(crs=CRS_STRUCK)
         self._put(ws, "09_test-spec/svc-a/TSP-CR-2026-970.md",

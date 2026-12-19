@@ -259,6 +259,7 @@ Read `~/.claude/skills/xddp-common/procedures/regression-status.md`, apply "## R
        ```
        続けて Read `~/.claude/skills/xddp-common/procedures/regenerate-crs-excel.md`, apply "## Regenerate CRS Excel" with:
          CR_PATH: {CR_PATH}, CR: {CR}
+       spec-writer の報告の「削除した要素」がなしでなければ、そのまま示す。
        CHD・TSP 等は自動では更新していないと伝える。
      - 更新しない: Run via Bash:
        `"$PY" ~/.claude/skills/xddp-common/scripts/xddp_progress.py note-add --cr-path {CR_PATH} --step 4a --text "{理由}を CRS に未反映（{TODAY}）"`

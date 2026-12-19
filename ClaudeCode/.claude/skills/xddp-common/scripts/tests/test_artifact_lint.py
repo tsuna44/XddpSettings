@@ -411,7 +411,7 @@ graph TD
             args.func(args)
 
 
-# ── CRS 構造チェック（L1〜L13）用フィクスチャ ──────────────────────────────────
+# ── CRS 構造チェック（L1〜L14）用フィクスチャ ──────────────────────────────────
 # ID 形式は形式 B（CR 名前空間先頭。例 CR-2026-970-UR-001）。
 
 CRS_CLEAN = """## 2. USDM 要求仕様
@@ -817,6 +817,32 @@ class CrsLintTestCase(unittest.TestCase):
         self.assertEqual(checks.get("L13"), "error")
         l13_ids = [it["id"] for it in result["crs"]["issues"] if it["check"] == "L13"]
         self.assertIn("SP-001-001.001", l13_ids)
+
+    def test_l14_strikethrough_in_section2_warns(self):
+        # やめた要素を取り消し線で残した2つの形（項目全体・ID だけ）のどちらも warning
+        whole = CRS_CLEAN + "- ~~**CR-2026-970-SP-001-001.002**: 削除する~~\n"
+        id_only = CRS_CLEAN + "- **~~CR-2026-970-SP-001-001.002~~**: 削除する\n"
+        for content in (whole, id_only):
+            with self.subTest(content=content.splitlines()[-1]):
+                l14 = [it for it in self._run_crs(content)["crs"]["issues"] if it["check"] == "L14"]
+                self.assertEqual(len(l14), 1)
+                self.assertEqual(l14[0]["level"], "warning")
+
+    def test_l14_no_fire_outside_section2_or_in_code(self):
+        # §2 の外（変更履歴等）・コードスパンの中・フェンスの中の `~~` では出ない
+        content = (
+            "# CRS\n\n## 1. 変更概要\n\n~~旧い説明~~\n\n"
+            + CRS_CLEAN
+            + "\n`a ~~ b` の記法\n\n```\n~~fenced~~\n```\n\n~~~\nfenced by tilde\n~~~\n"
+            + "\n## 7. 変更履歴\n\n| 版 | 内容 |\n|---|---|\n| 1.1 | ~~SP~~ を削除 |\n"
+        )
+        self.assertNotIn("L14", self._checks(self._run_crs(content)))
+
+    def test_l14_no_fire_on_clean_and_template(self):
+        self.assertNotIn("L14", self._checks(self._run_crs(CRS_CLEAN)))
+        template = (Path(__file__).resolve().parents[3]
+                    / "xddp-03-req" / "templates" / "03_change-req-spec-template.md")
+        self.assertNotIn("L14", self._checks(self._run_crs(template.read_text(encoding="utf-8"))))
 
 
 # ── ANA §0 degraded mode 注記チェック（A1）用フィクスチャ ──────────────────────

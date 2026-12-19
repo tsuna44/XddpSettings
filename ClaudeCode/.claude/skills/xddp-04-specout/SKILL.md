@@ -1215,6 +1215,7 @@ Else:
 
 ## Step E: Report in Japanese
 Report: repos investigated, waves executed per repo, affected file count per repo, cross/ synthesis result, review rounds.
+Step B の spec-writer の報告の「削除した要素」（消した ID・タイトル・理由、付記C に残った ID、子の無くなった SR・UR）を、なしでなければそのまま示す。
 加えて repo ごとに次を報告する（値は `specout_bfs.py run-list --repo-dir {CR_PATH}/04_specout/{repo}` の出力・採用した各調査の
 `ripple/{名前}/discovery-log.md`・`ripple/{名前}/work/metrics.jsonl`・`ripple/{名前}/work/verify-sweep.json`・`work/ripple-summary.json`・
 `work/documented-files.md`・`work/prelim-gap-reviewed.md`・`work/hypotheses/digest.md`・`{CR_PATH}/metrics.jsonl` の `specout_doc_summary` の最新の行から転記する。

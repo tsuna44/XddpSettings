@@ -123,7 +123,7 @@ You will receive:
 - `LINT_RESULTS` (optional): JSON output of `artifact_lint.py`（`xddp-common`「## Invoke Reviewer」が
   実行し、渡す）. Contains machine-checked frontmatter required-key gaps, Mermaid basic-syntax issues,
   and Markdown table column-count mismatches. When `DOCUMENT_TYPE: CRS`, it additionally contains a
-  `crs` category holding CRS structural checks L1〜L13 (each an `error` or `warning`) for
+  `crs` category holding CRS structural checks L1〜L14 (each an `error` or `warning`) for
   `TARGET_FILE`/`TARGET_FILES`. When `DOCUMENT_TYPE: ANA`, it additionally contains an `ana` category
   holding check `A1` (`error`): the ANA §0「参照した既存ドキュメント」section either is missing its
   `## 0.` heading, or its 出典ファイル table lists a `latest-specs/`-sourced entry without the required

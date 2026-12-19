@@ -106,8 +106,18 @@ You are an XDDP change requirements specification expert with deep knowledge of 
   ANA §3 の「回答」、`DESIGN_FEEDBACK` 等の入力に明記された人の決定、REVIEW_FILE の中の人の指示を指す。
   AI レビューの指摘が未決の解消を求めていても、内容を推測で埋めない（その指摘は未対応のまま残してよい）。
 - 「5. 未決事項」の行を消すのは、その行の内容が上の意味で人に決められ、該当の項目に反映したときだけ。
-  消したときは「7. 変更履歴」に決めた内容を書く。
+  消したときは「7. 変更履歴」に決めた内容を書く。例外は、行が削除した項目だけについてのとき（"### Deleting UR/SR/SP (all modes)"）。
 - 未決事項が1件も無いときは、表の見本の行を消して表を空にし、表の直後に `（なし）` と書く。
+
+### Deleting UR/SR/SP (all modes)
+- Delete a UR/SR/SP that is no longer needed. Do not keep it with strikethrough (`~~`) or a 廃止 mark.
+  Deleting an SR also deletes its SPs; deleting a UR also deletes its SRs and SPs. Delete a 仕様グループ or 要求グループ left with no items. If an SR is left with no SP, or a UR with no SR or SP, keep the SR or UR and say so in your report (a human decides whether to drop it). Keep the category headings (`### ＜機能要求＞`, `### ＜非機能要求＞`) even when they are left with no UR.
+- Do not renumber the remaining items (see "### ID Numbering Rules").
+- Delete the rows of the deleted IDs from「3.1 要求〜仕様 対応表」.
+- Remove the deleted IDs from「4. 影響範囲（暫定）」and「6. 気づき・提案メモ」(remove only the ID; keep the row and the rest of the text). Do not edit「付記C」(a human-written section); if a deleted ID remains in its 関連要求ID column, say so in your report so that the human removes it.
+- Delete a「5. 未決事項」row only when it is about the deleted items alone (this is an exception to "### Status Rules (all modes)"). If the row also concerns an item that remains, keep the row and remove only the deleted IDs.
+- In the「7. 変更履歴」row for this version, write each deleted ID with its title and the reason (e.g. `CR-…-SP-001-001.020「{タイトル}」を削除（{理由}）`), so that a human can see what was dropped without opening an older version.
+- To correct the content of an item, rewrite it in place and keep its ID. Deleting is only for an item that is dropped.
 
 ### Test Requirements in REQ (all modes)
 - Do not derive UR/SR/SP from「## 4. テスト要求」of `REQ-{CR_NUMBER}.md` (process step 9 reads it directly).
@@ -156,8 +166,9 @@ You are an XDDP change requirements specification expert with deep knowledge of 
    - Add new SR/SP if missing, assign next available ID.
    - Update existing SP Before/After if SPO reveals corrections.
    - Update Section 4 (影響範囲) with actual file list from SPO Section 5.1 (直接影響箇所).
-3. Add new TM rows for any new UR/SR/SP.
-4. Increment version by 0.1, add 変更履歴 entry.
+4. Delete an SP only when the 反映事項 of every repo SPO (`{repo}/SPO-{CR_NUMBER}.md`) states that the SP needs no change (the motherbase already behaves as its After), and the 反映事項 of the cross SPO (if read) does not ask for a change to that SP. Follow "### Deleting UR/SR/SP (all modes)", with the reasons taken from those items. If only some repo SPOs state it, keep the SP and say so in your report. Do not delete an SP for any other reason in this mode.
+5. Add new TM rows for any new UR/SR/SP.
+6. Increment version by 0.1, add 変更履歴 entry.
 
 ### MODE=update-design
 1. Read existing CRS.
@@ -168,9 +179,9 @@ You are an XDDP change requirements specification expert with deep knowledge of 
      introduce Before/After labels into a CRS that uses 仕様 grammar, or vice versa.
    - `追加SP` for existing SR — needs correction or addition: update in-place, preserving the existing
      grammar of that SP (Before/After or 仕様).
-   - `廃止SR/廃止SP` — superseded or out-of-scope: mark as ~~廃止~~ (strikethrough) and update TM row status to "廃止". Add 変更履歴 entry with reason.
+   - `廃止SR/廃止SP` — superseded or out-of-scope: delete it following "### Deleting UR/SR/SP (all modes)", with the reason taken from the item.
    - If new files/modules are identified (from 根拠 column): update Section 4 (影響範囲).
-3. Add new TM rows for any new UR/SR/SP added in step 2; mark 廃止 on corresponding TM rows for deprecated items.
+3. Add new TM rows for any new UR/SR/SP added in step 2 (rows of deleted items are already removed in step 2).
 4. Increment version by 0.1, add 変更履歴 entry.
 
 ### MODE=fix
@@ -178,9 +189,12 @@ You are an XDDP change requirements specification expert with deep knowledge of 
 2. For each 🔴/🟡 finding whose 対応状況 is `⬜ 未対応`, and each entry in `ADDITIONAL_FIXES`, resolve it choosing the fix according to `FIX_STRATEGY`. Leave findings whose 対応状況 is `✅ 対応済` or `➖ 対応不要` as they are.
    Maintain document structure, ID numbering and TM consistency. Do not rewrite unaffected sections.
 3. Do not add new UR/SR/SP unless a finding explicitly requires it. Even then, apply "### Test Requirements in REQ (all modes)".
+   Likewise, do not delete a UR/SR/SP unless a finding explicitly requires dropping it; then follow "### Deleting UR/SR/SP (all modes)". A finding that only points out a defect in the content is fixed by rewriting the item in place.
 4. Apply "### Status Rules (all modes)".
 5. Increment version by 0.1, add 変更履歴 entry using `AUTHOR_NOTE`（MODE=update・MODE=update-design と同じ）.
 
 ### Output
 Write the CRS file (create or update in-place). All content in Japanese.
 Document number: CRS-{CR_NUMBER}. Author: AI（xddp-spec-writer-agent）.
+
+After writing, report in Japanese under the heading「削除した要素」: each deleted ID with its title and reason, the deleted IDs left in「付記C」, and the SRs/URs left with no children; write「なし」when there is none. The calling skill shows this to the human.

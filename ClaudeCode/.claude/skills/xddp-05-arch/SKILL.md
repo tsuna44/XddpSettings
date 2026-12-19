@@ -576,6 +576,7 @@ Next command → `/xddp-06-design {CR}`
 ## Step F: Report in Japanese
 
 Report: repos, adopted approach per repo, DSN files, review rounds, CRS feedback items.
+Step C の spec-writer の報告の「削除した要素」（消した ID・タイトル・理由、付記C に残った ID、子の無くなった SR・UR）を、なしでなければそのまま示す。
 加えて、Step A-ripple で実行した波紋調査（repo・案・調査の名前・要約のパス）と、Step C で採用を変えた調査（`ADOPTION_CHANGES`）・
 SPO の仕上げで書き直した節（`REWRITTEN_SECTIONS`）・退避した SPO（`SPO_BACKUP`）を報告する（SPO の AI レビューは行っていない。
 `/xddp-review {CR} specout` で確認できる）。

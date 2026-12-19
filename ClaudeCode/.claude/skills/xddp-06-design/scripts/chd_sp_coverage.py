@@ -1,7 +1,8 @@
 """
 chd_sp_coverage.py — CRS×CHD トレーサビリティマトリクスの SP カバレッジ照合 CLI
 
-CRS の「## 2. USDM 要求仕様」に定義された全SP-ID（`EXPECTED_SP_IDS`）と、各リポジトリの CHD
+CRS の SP（リスト項目）の ID（`EXPECTED_SP_IDS`。SPO 検査 F1・工程5 と同じく
+`xddp-common/scripts/artifact_lint.py` の `crs_sp_ids` で読む）と、各リポジトリの CHD
 （変更設計書）「## 4. トレーサビリティマトリクス」に記載された SP-ID（変更ファイル列が `-` でない行、
 `COVERED_SP_IDS`）を突き合わせ、欠落 SP-ID（`MISSING`）を JSON で出力する。CHD ファイルの解決は
 `xddp-common/SKILL.md`「## Discover CHD Files」と同じロジック（インデックスファイルの
@@ -22,6 +23,11 @@ import re
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "xddp-common" / "scripts"))
+
+import artifact_lint  # noqa: E402
+
+
 def _sp_id_re(cr: str) -> "re.Pattern":
     """CR 値からフル SP-ID パターンを構築する（CR の内部構造を仮定しない）。
 
@@ -33,8 +39,6 @@ def _sp_id_re(cr: str) -> "re.Pattern":
     return re.compile(rf"{re.escape(cr)}-SP-\d+-\d+\.\d+")
 
 
-SECTION2_HEADING_RE = re.compile(r"^## 2\.")
-NEXT_H2_RE = re.compile(r"^## ")
 CHD_INDEX_TABLE_HEADING = "## 2. UR別ファイル一覧"
 TM_HEADING = "## 4. トレーサビリティマトリクス"
 MD_LINK_RE = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
@@ -64,24 +68,10 @@ def _split_row(line: str) -> list:
 
 
 def extract_expected_sp_ids(crs_path: Path, cr: str) -> list:
+    """CRS の SP（リスト項目）の ID を返す。SPO 検査 F1・工程5 と同じ読み方（artifact_lint.crs_sp_ids）。"""
     if not crs_path.exists():
         _err(f"CRS ファイルが見つかりません: {crs_path}")
-    lines = crs_path.read_text(encoding="utf-8").split("\n")
-    start = None
-    for i, line in enumerate(lines):
-        if SECTION2_HEADING_RE.match(line.strip()):
-            start = i + 1
-            break
-    if start is None:
-        # Section 2 見出しが見つからない場合はファイル全体を対象にフォールバックする
-        text = "\n".join(lines)
-    else:
-        end = start
-        while end < len(lines) and not NEXT_H2_RE.match(lines[end].strip()):
-            end += 1
-        text = "\n".join(lines[start:end])
-    ids = sorted(set(_sp_id_re(cr).findall(text)))
-    return ids
+    return sorted(artifact_lint.crs_sp_ids(crs_path.read_text(encoding="utf-8").split("\n")))
 
 
 def _find_table_start(lines: list, heading: str):

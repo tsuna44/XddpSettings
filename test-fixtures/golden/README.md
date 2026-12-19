@@ -96,7 +96,7 @@ golden の `required_headings` は元々「1回の LLM 出力の目視確認」�
   - advisory: CRS の「## 2.」節から形式B（`{CR}-UR-…`・`{CR}-SR-…`・`{CR}-SP-…-….…`）の ID を取る
     （変更履歴等の旧 ID を入れない）。
   - strict: 各工程の根拠のツールと同じ規則。04・09 は `artifact_lint._parse_crs` の SP 項目（F1 と同じ）、
-    06 は §2（見出しが無ければ全文）から `chd_sp_coverage._sp_id_re` で取る。
+    06 も `artifact_lint.crs_sp_ids`（SP 項目。CR プレフィクスで絞らない）で取る。
 - **strict（失敗にする）:** 04・06・09 の SP だけ。欄に無い SP があれば違反。
   | 工程 | 欄 |
   |---|---|

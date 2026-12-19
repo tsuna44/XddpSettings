@@ -17,10 +17,10 @@ xddp-reviewer（AIレビュアー）へ渡す前段の機械検査。検出の�
 - Mermaid ブロック基本構文: 図種別キーワードの有無・空ブロック検出・括弧/引用符の対応・
   `-->` 系エッジ記法の明白な破損（全 DOCUMENT_TYPE 共通）。
 - Markdown テーブル: ヘッダ行と本体行の列数一致（全 DOCUMENT_TYPE 共通）。
-- CRS 構造チェック: `--doc-type CRS` のときのみ実施する USDM 構造の決定的検査（L1〜L13）。
+- CRS 構造チェック: `--doc-type CRS` のときのみ実施する USDM 構造の決定的検査（L1〜L14）。
   理由の必須性・ID一意性・仕様グループ配下のSP存在・グループ名 `＜＞` 表記・「等」等の曖昧表現・
   SP本文の重複・否定表現候補・分割軸の列挙値・要求3階層の兆候（SR-a-b-c）・H7見出しの不在（L12）・
-  CR プレフィクスを欠く要求 ID の検出（L13 fail-loud）を検出する。ID 形式は形式 B（CR 名前空間先頭。
+  CR プレフィクスを欠く要求 ID の検出（L13 fail-loud）・「2.」の節の取り消し線の残り（L14 warning）を検出する。ID 形式は形式 B（CR 名前空間先頭。
   例 `CR-2026-970-UR-001`・`CR-2026-970-SR-001-001`・`CR-2026-970-SP-001-001.010`）。
   見出し体系は USDM Canonical（カテゴリ=H3 ＜＞・UR=H4・要求グループ=H5 ＜＞・SR=H6・仕様グループ=太字行・SP=リスト項目）。
   出典: AFFORDD USDM小冊子（基礎編4.5.3-4.5.5・4.2.4・3.1-3.2）・AFFORDD usdm-schema v1.1.0。
@@ -456,7 +456,7 @@ def _parse_crs(lines: list) -> dict:
 
 
 def _lint_crs(lines: list, doc_type: str) -> dict:
-    """CRS 構造チェック（L1〜L12）。`--doc-type CRS` 以外では applicable=False。"""
+    """CRS 構造チェック（L1〜L14）。`--doc-type CRS` 以外では applicable=False。"""
     result = {"applicable": False}
     if doc_type != "CRS":
         return result
@@ -576,6 +576,19 @@ def _lint_crs(lines: list, doc_type: str) -> dict:
         add("L13", "error",
             "要求 ID に CR プレフィクスがありません（形式 B: {CR}-UR/SR/SP-…。例 CR-2026-970-UR-001）",
             ident)
+
+    # L14: 「2. USDM 要求仕様」に取り消し線（~~）が残っている（やめた要素は削除する）
+    #      フェンス（``` / ~~~）の中と、行内のコードスパン（`…`）の中は見ない
+    in_fence = False
+    for raw in _extract_h2_section(lines, re.compile(r"^## 2\. ")):
+        s = raw.strip()
+        if s.startswith("```") or s.startswith("~~~"):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        if "~~" in re.sub(r"`[^`]*`", "", s):
+            add("L14", "warning", "取り消し線があります（やめた要素は取り消し線で残さず削除する）", s[:60])
 
     result["issues"] = issues
     return result
@@ -745,7 +758,7 @@ def _spo_col(header: list, prefix: str):
 def crs_sp_ids(lines: list) -> list:
     """CRS の SP-ID を出現順・重複なしで返す（SP のリスト項目から。`_parse_crs` の `sps`）。
 
-    SPO 検査 F1 と `xddp-05-arch/scripts/arch_sp_funcmap.py` が使う。
+    SPO 検査 F1・`xddp-05-arch/scripts/arch_sp_funcmap.py`・`xddp-06-design/scripts/chd_sp_coverage.py` が使う。
     """
     ids = []
     for sp in _parse_crs(lines)["sps"]:

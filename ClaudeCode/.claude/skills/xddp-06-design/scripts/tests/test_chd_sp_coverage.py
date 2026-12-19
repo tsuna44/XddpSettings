@@ -210,6 +210,17 @@ class ChdSpCoverageTestCase(unittest.TestCase):
         with self.assertRaises(SystemExit):
             args.func(args)
 
+    def test_sp_id_mentioned_in_text_is_not_expected(self):
+        """SR の説明等の本文で触れただけの SP-ID は期待する SP に数えない（SP のリスト項目だけを読む）。"""
+        text = CRS_TEXT.replace(
+            "**＜入力拒否仕様＞**",
+            "SR の説明: CR-TEST-SP-001-001.030 の扱いは別途決める。\n\n**＜入力拒否仕様＞**",
+        )
+        self.crs_path.write_text(text, encoding="utf-8")
+        result = self._run(["--repos", "svc-a"])
+        self.assertEqual(result["expected"], ["CR-TEST-SP-001-001.001", "CR-TEST-SP-001-001.002"])
+        self.assertNotIn("CR-TEST-SP-001-001.030", result["missing"])
+
 
 class FindTableStartTest(unittest.TestCase):
     def test_stops_at_lower_level_heading(self):
