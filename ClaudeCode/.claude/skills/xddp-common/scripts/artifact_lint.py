@@ -742,6 +742,38 @@ def _spo_col(header: list, prefix: str):
     return None
 
 
+def crs_sp_ids(lines: list) -> list:
+    """CRS の SP-ID を出現順・重複なしで返す（SP のリスト項目から。`_parse_crs` の `sps`）。
+
+    SPO 検査 F1 と `xddp-05-arch/scripts/arch_sp_funcmap.py` が使う。
+    """
+    ids = []
+    for sp in _parse_crs(lines)["sps"]:
+        if sp["id"] not in ids:
+            ids.append(sp["id"])
+    return ids
+
+
+def funcmap_sp_ids(lines: list):
+    """funcmap の「機能ID」列の SP-ID を (表が有ったか, 出現順・重複なしの一覧) で返す。
+
+    「機能ID」列を持つ最初の表を読む。見本の行（`{` を含むセル）は除き、バッククォートは外して読む。
+    SPO 検査 F1 と `xddp-05-arch/scripts/arch_sp_funcmap.py` が使う。
+    """
+    header, rows = _spo_find_funcmap_table(lines)
+    if header is None:
+        return False, []
+    col = _spo_col(header, "機能ID")
+    ids = []
+    for r in rows:
+        if col is None or col >= len(r) or "{" in r[col]:
+            continue
+        for i in SPO_SP_ID_RE.findall(r[col].replace("`", " ")):
+            if i not in ids:
+                ids.append(i)
+    return True, ids
+
+
 def _spo_strip_code(cell: str) -> str:
     c = cell.strip()
     if len(c) >= 2 and c.startswith("`") and c.endswith("`"):
@@ -843,13 +875,11 @@ def _lint_spo(lines: list, doc_type: str, path: Path) -> dict:
                 crs_path = _spo_find_crs(path)
                 sp_ids = []
                 if crs_path is not None and crs_path.exists():
-                    sp_ids = [sp["id"] for sp in _parse_crs(crs_path.read_text(encoding="utf-8").split("\n"))["sps"]]
+                    sp_ids = crs_sp_ids(crs_path.read_text(encoding="utf-8").split("\n"))
                 if not sp_ids:
                     add("F1", "warning", "CRS が無い、または SP を列挙できないため F1（funcmap の SP 網羅）を検査不可")
                 else:
-                    in_funcmap = set()
-                    for r in rows:
-                        in_funcmap.update(SPO_SP_ID_RE.findall(cell(r, c_id)))
+                    in_funcmap = set(funcmap_sp_ids(fm_lines)[1])
                     for sid in sp_ids:
                         if sid not in in_funcmap:
                             add("F1", "error", "funcmap に CRS の SP 項目の行がありません", sid)

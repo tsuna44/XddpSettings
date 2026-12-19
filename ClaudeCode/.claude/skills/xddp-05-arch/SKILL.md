@@ -181,7 +181,7 @@ If cross/SPO exists（= 上記の cross/DSN 生成を実行した場合）かつ
 （`ARCH_RULES` は `DETAIL_MODE` の分岐より前・ファイル冒頭で読み込み済みのためここでの再読み取りは不要。
 Step A の architect agent 呼び出しの `ALTERNATIVES_TASK` を含め、本ファイル内のどこからでも参照可能）
 
-Let `REPO_WARNINGS_MAP` = `{}`（空の辞書。key: repo名 → value: その repo の `WARNINGS` リスト。
+Let `REPO_WARNINGS_MAP` = `{}`（空の辞書。key: repo名 → value: その repo の `CHECK_NOTES` と `WARNINGS` をつないだリスト。
 Step B2 でこの辞書を参照して全 repo の警告をまとめて提示するため、for-each ループの外側で宣言し、
 ループの全イテレーションを通じて保持する）。
 
@@ -201,9 +201,14 @@ architect agent を呼び出す前に、以下の SP-ID 照合チェックを実
 
 **前提確認:** `repo` が `"cross"` の場合は SP-ID 照合チェックをスキップし、`ADDITIONAL_CONTEXT` を設定しない（cross/ SPO には funcmap が存在しない。architect agent の cross/ 代替読み込みロジックで処理する）。
 `repo` が `"cross"` 以外かつ `SPO-{CR}-funcmap.md` が存在しない場合も SP-ID 照合チェックをスキップし、`ADDITIONAL_CONTEXT` を設定しない（新規開発モード時は新規開発モード処理で正常動作する。提供されたが存在しないファイルの場合のみ agent 側でエラー停止する）。
-1. CRS §2 の SP-ID 一覧を取得する。方法: CRS ファイルを Read して §2 セクション内に絞り、テーブル行（`\|\s*SP-` のパターン — Markdown フォーマッタによる先頭スペース挿入に対応）の第 1 列から識別子を抽出・重複排除する（本文参照・変更履歴等のノイズを排除するため `SP-` プレフィックスを持つセルに限定する）
-2. `SPO-{CR}-funcmap.md` の §1 テーブルの機能ID列（1列目）から SP-ID 一覧を取得する（ヘッダ行・区切り行・テンプレートプレースホルダー行（`{機能ID}` を含む行）を除く・重複排除）
-3. Let `WARNINGS` = `[]`（この repo についての警告リスト）。2つの ID 集合を比較し、以下のケースで `WARNINGS` に追加する:
+Let `WARNINGS` = `[]`（この repo についての、architect agent に渡す乖離の警告）、`CHECK_NOTES` = `[]`（照合できなかったことの注記。人にだけ示し、architect agent には渡さない）。
+1. Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-05-arch/scripts/arch_sp_funcmap.py --crs {CR_PATH}/03_change-requirements/CRS-{CR}.md --funcmap {CR_PATH}/04_specout/{repo}/SPO-{CR}-funcmap.md`
+   → 終了コード 2 なら、`CHECK_NOTES` に「⚠️ SP-ID 照合チェックを実行できませんでした: {stderr}」を入れ、手順3 を飛ばす。
+2. stdout の JSON を使う:
+   - `crs_count` が 0: `CHECK_NOTES` に「⚠️ CRS から SP 項目を読めないため、SP-ID 照合チェックを行えませんでした」を入れ、手順3 を飛ばす。
+   - `funcmap_table` が false: `CHECK_NOTES` に「⚠️ funcmap に「機能ID」列の表が見つかりません」を入れる。手順3 は行う（`missing` が CRS の全 SP-ID なので、下の「funcmap 未収録」の警告になる）。
+   - `missing`＝CRS にあって funcmap に無い SP-ID、`extra`＝funcmap にあって CRS に無い SP-ID。
+3. 以下のケースで `WARNINGS` に追加する:
    - CRS にあって funcmap にない SP-ID が存在する場合（工程4bでの SP 追加または funcmap 未収録）:
      「⚠️ funcmap 未収録 SP 項目: {ID一覧}。funcmap は工程4a時点のスナップショットです。これらの SP 項目のシグネチャは CRS §2 を直接照合し、方式比較に組み込んでください。comparison.md「## 4. 採用方式と理由」の懸念事項と対策テーブルに記録してください。」
    - funcmap にあって CRS にない SP-ID が存在する場合（工程4bでの SP 変更・削除による旧 ID 残存）:
@@ -212,8 +217,8 @@ architect agent を呼び出す前に、以下の SP-ID 照合チェックを実
    `WARNINGS` が空でない場合:
    - その内容を `ADDITIONAL_CONTEXT` として architect agent 呼び出し時に渡す
      （agent タスク記述の `ADDITIONAL_CONTEXT:` フィールドとして追記する）。
-   - `REPO_WARNINGS_MAP[repo] = WARNINGS` を設定する（Step B2 で読み出すために永続化する）。
-   `WARNINGS` が空の場合は `ADDITIONAL_CONTEXT` を省略し、`REPO_WARNINGS_MAP` には何も追加しない。
+   `WARNINGS` が空の場合は `ADDITIONAL_CONTEXT` を省略する。
+4. （手順3 を飛ばした場合も行う）`WARNINGS` と `CHECK_NOTES` のどちらかが空でなければ、`REPO_WARNINGS_MAP[repo]` = `CHECK_NOTES` ＋ `WARNINGS` を設定する（Step B2 で読み出すために永続化する）。両方とも空なら何も追加しない。
    **このチェックの結果に関わらず、このイテレーション内でユーザーへの確認を挟まずそのまま architect agent 呼び出しに進み、次の repo のイテレーションへ移る
    （Step A 内では確認を行わない、という意味であり、Step B2 以降の人レビュー自体は別途実施される）。
    `REPO_WARNINGS_MAP` に蓄積された全 repo の警告は、Step B2（Human Review Gate）で他のレビュー結果と合わせてまとめて提示する。**

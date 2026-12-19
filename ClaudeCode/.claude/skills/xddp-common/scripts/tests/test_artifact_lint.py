@@ -1087,6 +1087,74 @@ SPO_RUNS_UNADOPTED = json.dumps({"cr": "CR-2026-970", "repo": "repoA", "runs": [
 ]})
 
 
+class SpIdReaderTestCase(unittest.TestCase):
+    """SP-ID を読む公開関数（SPO 検査 F1 と工程5 の arch_sp_funcmap.py が共有する）。"""
+
+    CRS = """## 2. USDM 要求仕様
+
+### ＜機能要求＞
+
+#### CR-T-UR-001 一つめ
+
+- **理由：** r
+
+##### ＜グループ＞
+
+- **分割軸：** 構成分割
+
+###### CR-T-SR-001-001 下位
+
+- **理由：** r
+
+**＜仕様＞**
+
+- **CR-T-SP-001-001.010**: a
+  - **After：** x
+- **CR-T-SP-001-001.020**: b
+  - **After：** y
+
+#### CR-T-UR-002 二つめ（1階層。SR を作らない）
+
+- **理由：** r
+
+**＜仕様＞**
+
+- **CR-T-SP-002-001.010**: c
+  - **After：** z
+
+## 3. 補足
+
+| ID | 備考 |
+|---|---|
+| CR-T-SP-009-009.010 | 表の行は SP ではない |
+"""
+
+    FUNCMAP = """# funcmap
+
+| 機能ID／仕様項目 | ファイルパス |
+|---|---|
+| {機能ID} | {パス} |
+| CR-T-SP-001-001.010 | a.c |
+| CR-T-SP-001-001.010 | b.c |
+| `CR-T-SP-002-001.010` | c.c |
+"""
+
+    def test_crs_sp_ids_list_items_only(self):
+        self.assertEqual(mod.crs_sp_ids(self.CRS.split("\n")),
+                         ["CR-T-SP-001-001.010", "CR-T-SP-001-001.020", "CR-T-SP-002-001.010"])
+
+    def test_crs_sp_ids_dedup(self):
+        crs = self.CRS + "\n- **CR-T-SP-001-001.010**: dup\n"
+        self.assertEqual(mod.crs_sp_ids(crs.split("\n")).count("CR-T-SP-001-001.010"), 1)
+
+    def test_funcmap_sp_ids(self):
+        self.assertEqual(mod.funcmap_sp_ids(self.FUNCMAP.split("\n")),
+                         (True, ["CR-T-SP-001-001.010", "CR-T-SP-002-001.010"]))
+
+    def test_funcmap_sp_ids_no_table(self):
+        self.assertEqual(mod.funcmap_sp_ids(["# funcmap", "", "| a | b |", "|---|---|", "| x | y |"]), (False, []))
+
+
 class SpoLintTestCase(unittest.TestCase):
     def setUp(self):
         self.tmpdir = tempfile.TemporaryDirectory()
@@ -1136,6 +1204,11 @@ class SpoLintTestCase(unittest.TestCase):
 
     def test_f1_crs_missing_warning(self):
         self.assertEqual(self._checks(self._setup(crs=None)), [("F1", "warning")])
+
+    def test_f1_backquoted_id_ok(self):
+        # 機能ID をバッククォートで囲んでも、CRS の SP がそろっていれば F1 の error を出さない
+        fm = SPO_FUNCMAP_OK.replace("| CR-2026-970-SP-001-001.001 |", "| `CR-2026-970-SP-001-001.001` |")
+        self.assertNotIn("F1", [c for c, _ in self._checks(self._setup(funcmap=fm))])
 
     def test_f2_blank_error(self):
         fm = SPO_FUNCMAP_OK.replace("| 3 |", "|  |")
