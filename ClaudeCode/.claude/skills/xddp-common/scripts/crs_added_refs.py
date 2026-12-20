@@ -178,42 +178,6 @@ class Crs:
 # CHD
 # ---------------------------------------------------------------------------
 
-def _sp_sections(lines: list, rx) -> list:
-    """§3 の `### ` の見出しのうち SP-ID を持つものの SP-ID（出現順）。"""
-    sec = mt.find_section(lines, mt.H2_NUM_RE, 2, "3")
-    if not sec:
-        return []
-    out = []
-    for s, _ in mt.sections(lines, 3):
-        if sec[0] < s < sec[1]:
-            ids = ids_in(lines[s], rx)
-            if ids:
-                out.append(ids[0])
-    return out
-
-
-def _sec4_rows(lines: list, rx) -> list:
-    """CHD §4 の行: [{"sp_id", "file", "symbol"}]。"""
-    sec = mt.find_section(lines, mt.H2_NUM_RE, 2, "4")
-    t = sec and mt.table_in(lines, *sec)
-    if not t:
-        return []
-    c_id, c_file, c_sym = mt.col(t[1], "仕様ID"), mt.col(t[1], "変更ファイル"), mt.col(t[1], "変更シンボル")
-    if c_id is None:
-        return []
-    out = []
-    for r in t[2]:
-        cells = mt.split_row(lines[r])
-
-        def cell(c):
-            return cells[c].strip().strip("`") if c is not None and c < len(cells) else ""
-
-        ids = ids_in(cell(c_id), rx)
-        if ids:
-            out.append({"sp_id": ids[0], "file": cell(c_file) or "-", "symbol": cell(c_sym) or "-"})
-    return out
-
-
 class RepoChd:
     def __init__(self, cr_path: Path, cr: str, repo: str):
         self.repo = repo
@@ -244,8 +208,8 @@ class RepoChd:
         self.sections = {}       # Path -> [SP]（§3）
         for f in self.files:
             lines = f.read_text(encoding="utf-8").split("\n")
-            self.rows.extend(_sec4_rows(lines, self.rx))
-            self.sections[f.resolve()] = _sp_sections(lines, self.rx)
+            self.rows.extend(mt.chd_sec4_rows(lines, self.rx))
+            self.sections[f.resolve()] = [x["sp_id"] for x in mt.chd_sp_sections(lines, self.rx)]
 
     def sps_any(self) -> set:
         return {x["sp_id"] for x in self.rows}
@@ -398,7 +362,7 @@ def index_add(cr_path: Path, cr: str, repo: str, ur: str, name: str, today: str)
     ur_rows = [r for r in t[2]
                if c_ur is not None and ids_in(mt.split_row(lines[r])[c_ur] if c_ur < len(mt.split_row(lines[r])) else "", rx)[:1] == [ur]]
     content = cr_path / "06_design" / repo / name
-    n_sp = len(_sp_sections(content.read_text(encoding="utf-8").split("\n"), rx)) if content.exists() else 0
+    n_sp = len(mt.chd_sp_sections(content.read_text(encoding="utf-8").split("\n"), rx)) if content.exists() else 0
     row = []
     for h in header:
         n = h.strip()
@@ -451,7 +415,7 @@ def index_recount(cr_path: Path, cr: str, repo: str, today: str) -> dict:
             files = [f for f in files if f.exists()]
             if not files or c_sp >= len(cells) or not mt.INT_RE.search(cells[c_sp]):
                 continue
-            n = sum(len(_sp_sections(f.read_text(encoding="utf-8").split("\n"), rx)) for f in files)
+            n = sum(len(mt.chd_sp_sections(f.read_text(encoding="utf-8").split("\n"), rx)) for f in files)
             new = mt.INT_RE.sub(str(n), cells[c_sp], count=1)
             if new != cells[c_sp]:
                 cells[c_sp] = new

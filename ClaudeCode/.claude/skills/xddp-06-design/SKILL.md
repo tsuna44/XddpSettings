@@ -106,6 +106,8 @@ Read `~/.claude/skills/xddp-common/procedures/load-steering-context.md`, apply "
   XDDP_DIR: {XDDP_DIR}, INCLUDE_CROSS: true（`REPO_NAME` は渡さない）
 → let `CROSS_RULEBOOK_CONTEXT`.
 
+cross/DSN があれば、cross/CHD を書く前に Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/crs_rewritten_refs.py record --cr-path {CR_PATH} --cr {CR} --consumer chd:cross --from dsn:cross --step 6a --today {TODAY}`（cross/CHD は cross/DSN から作るので、cross/DSN を作った時点の SP の本文を写す。失敗したら stderr を ⚠️ で Step F の報告に出して続ける）。
+
 Generate `{CR_PATH}/06_design/cross/CHD-{CR}-cross.md` (write directly, not via agent):
 - Read `~/.claude/skills/xddp-06-design/templates/06_change-design-document-cross-template.md` and write
   every section of the template（節の構成・表の列・「変更種別」の値〔`追加`／`変更`／`削除`〕はテンプレートのとおりにする）.
@@ -182,6 +184,8 @@ Read `~/.claude/skills/xddp-common/procedures/load-steering-context.md`, apply "
   XDDP_DIR: {XDDP_DIR}
   REPO_NAME: {repo}
 → let `RULEBOOK_CONTEXT`.
+
+designer を呼ぶ前に Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/crs_rewritten_refs.py record --cr-path {CR_PATH} --cr {CR} --consumer chd:{repo} --step 6a --today {TODAY}`（CHD を作る時点の CRS の SP の本文を記録する。失敗したら stderr を ⚠️ で Step F の報告に出して続ける）。
 
 For each entry in `BATCH_PLAN`:
 
@@ -630,6 +634,7 @@ Read `~/.claude/skills/xddp-common/procedures/propagate-crs-changes.md`, apply "
   VCS_TYPE: {VCS_TYPE}, VCS_BASE_BRANCH: {VCS_BASE_BRANCH}, VCS_AUTO_BRANCH: {VCS_AUTO_BRANCH}, VCS_BRANCH_PREFIX: {VCS_BRANCH_PREFIX},
   STEP_NUM: 6b, CAN_DEFER: true, ASK_DEFERRED: false, INCLUDE_ADDITIONS: true
   ADDITION_HINTS: {spec-writer の報告の「追加した要素」の SP ごとの根拠 `{CHD のファイル名} §X [{repo}]` から作った SP-ID → [{repo, file, section}]（cross の根拠は入れない。spec-writer を呼ばなかったとき・根拠が無いときは空）}
+  SP_ORIGINS: {spec-writer の報告の「書き換えた要素」と「追加した要素」のうち SP の ID → 根拠（書かれたまま）。spec-writer を呼ばなかったとき・根拠が無いときは空}
 → let `PROPAGATION_NOTE`.
 
 ## Step C': Generate Traceability Matrix (TM)
@@ -740,4 +745,4 @@ Next command → `/xddp-07-code {CR}`
 `PROPAGATION_NOTE_BEFORE`・`PROPAGATION_NOTE`（Step C）が空でなければ、そのまま示す。
 Step C の spec-writer の報告の「削除した要素」（消した ID・タイトル・理由、付記C に残った ID、子の無くなった SR・UR）を、なしでなければそのまま示す。
 Step C の spec-writer の報告の「追加した要素」を、なしでなければそのまま示す。
-Step C の spec-writer の報告の「書き換えた要素」がなしでなければ、書き換えた要素の ID だけを「案内しなかった書き換え: {件数} 件（{ID の一覧}。下流が出どころ）」の1行で示す（CHD から書き換えたので、CHD は既に書き換えの内容を持つ）。
+Step C の spec-writer の報告の「書き換えた要素」を、なしでなければそのまま示す（書き換えた SP の下流の場所は共通プロシージャ「## Propagate CRS Changes」が示す）。

@@ -162,6 +162,8 @@ Read `~/.claude/skills/xddp-common/procedures/load-steering-context.md`, apply "
   XDDP_DIR: {XDDP_DIR}, INCLUDE_CROSS: true（`REPO_NAME` は渡さない）
 → let `CROSS_RULEBOOK_CONTEXT`.
 
+cross/SPO があれば、cross/DSN を書く前に Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/crs_rewritten_refs.py record --cr-path {CR_PATH} --cr {CR} --consumer dsn:cross --step 5 --today {TODAY}`（DSN を作る時点の CRS の SP の本文を記録する。失敗したら stderr を ⚠️ で Step F の報告に出して続ける）。
+
 Generate `{CR_PATH}/05_architecture/cross/DSN-{CR}-cross.md` (write directly, not via agent):
 - Read `{CR_PATH}/04_specout/cross/SPO-{CR}-cross.md`
 - Read `~/.claude/skills/xddp-05-arch/templates/05_design-approach-memo-cross-template.md` and write
@@ -227,6 +229,8 @@ Let `WARNINGS` = `[]`（この repo についての、architect agent に渡す�
 - `RIPPLE_DIGESTS[repo]` = Glob `{CR_PATH}/04_specout/{repo}/ripple/*/ripple-digest.md` のうち、調査の名前が `initial`・`cross-` で始まるもの
   と `_removed/` 配下を除いたもの（前の2つは SPO の基礎として §5.0 に入っている。人が足した調査と方式の案ごとの調査を渡す）。
 - `RIPPLE_REQUEST_FILE[repo]` = `{CR_PATH}/05_architecture/{repo}/work/ripple-requests.md`。残っていれば削除する。
+
+architect agent を呼ぶ前に Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/crs_rewritten_refs.py record --cr-path {CR_PATH} --cr {CR} --consumer dsn:{repo} --step 5 --today {TODAY}`（DSN を作る時点の CRS の SP の本文を記録する。失敗したら stderr を ⚠️ で Step F の報告に出して続ける）。
 
 **Agent tool** `subagent_type=xddp-architect-agent`:
 ```
@@ -552,8 +556,8 @@ per-repo ファイルは存在せず対象外となる）、および cross/DSN-
 フィードバック抽出は採用方式・設計指針が記載されているファイルから行う。
 For each file, extract items that are not yet reflected in CRS (new constraints, NF requirements,
 interface specs, out-of-scope items). Compose a unified `DESIGN_FEEDBACK` list in the format:
-`種別: {追加UR/追加SR/追加SP/廃止SR/廃止SP} | 内容: ... | 根拠: DSN §X [cross]`
-Append `[cross]` to items from cross/DSN. Merge per-repo and cross items into one list.
+`種別: {追加UR/追加SR/追加SP/廃止SR/廃止SP} | 内容: ... | 根拠: DSN §X [{repo}]`
+Append `[{repo}]` to items from a per-repo DSN and `[cross]` to items from cross/DSN. Merge per-repo and cross items into one list.
 Do not propose 追加UR/追加SR/追加SP for an ID in `REMAINING_DROPPED_IDS` (it was deleted from the CRS; a human re-adds it with `/xddp-revise {CR} req` if needed).
 
 If the list is non-empty:
@@ -572,7 +576,8 @@ Read `~/.claude/skills/xddp-common/procedures/propagate-crs-changes.md`, apply "
   CR: {CR}, CR_PATH: {CR_PATH}, TODAY: {TODAY}, REPOS_KEYS: {REPOS_KEYS}, IS_MULTI: {IS_MULTI}, REPOS_MAP: {REPOS_MAP},
   WORKSPACE_ROOT: {WORKSPACE_ROOT}, XDDP_DIR: {XDDP_DIR}, DOCS_DIR: {DOCS_DIR},
   VCS_TYPE: {VCS_TYPE}, VCS_BASE_BRANCH: {VCS_BASE_BRANCH}, VCS_AUTO_BRANCH: {VCS_AUTO_BRANCH}, VCS_BRANCH_PREFIX: {VCS_BRANCH_PREFIX},
-  STEP_NUM: 5, CAN_DEFER: true, ASK_DEFERRED: false, INCLUDE_ADDITIONS: true
+  STEP_NUM: 5, CAN_DEFER: true, ASK_DEFERRED: false, INCLUDE_ADDITIONS: true,
+  SP_ORIGINS: {spec-writer の報告の「書き換えた要素」と「追加した要素」のうち SP の ID → 根拠（書かれたまま）。spec-writer を呼ばなかったとき・根拠が無いときは空}
 → let `PROPAGATION_NOTE`.
 
 ## Step D: Regenerate CRS Excel (UR-016)
@@ -595,7 +600,7 @@ Report: repos, adopted approach per repo, DSN files, review rounds, CRS feedback
 `PROPAGATION_NOTE_BEFORE`・`PROPAGATION_NOTE`（Step C）が空でなければ、そのまま示す。
 Step C の spec-writer の報告の「削除した要素」（消した ID・タイトル・理由、付記C に残った ID、子の無くなった SR・UR）を、なしでなければそのまま示す。
 Step C の spec-writer の報告の「追加した要素」を、なしでなければそのまま示す。
-Step C の spec-writer の報告の「書き換えた要素」がなしでなければ: Glob `{CR_PATH}/06_design/*/CHD-{CR}*.md` が1件以上あれば、そのまま示して「書き換えた要素は DSN・CHD・TSP・コードに自動では入りません。下流を直す必要があれば `/xddp-revise`・該当工程のやり直し等で直してください（既に直っていれば対応は要りません）」と添える。0件なら示さない。示さない場合は、書き換えた要素の ID だけを「案内しなかった書き換え: {件数} 件（{ID の一覧}。出どころの DSN の後の下流が無い）」の1行で示す。
+Step C の spec-writer の報告の「書き換えた要素」を、なしでなければそのまま示す（書き換えた SP の下流の場所は共通プロシージャ「## Propagate CRS Changes」が示す）。
 加えて、Step A-ripple で実行した波紋調査（repo・案・調査の名前・要約のパス）と、Step C で採用を変えた調査（`ADOPTION_CHANGES`）・
 SPO の仕上げで書き直した節（`REWRITTEN_SECTIONS`）・退避した SPO（`SPO_BACKUP`）を報告する（SPO の AI レビューは行っていない。
 `/xddp-review {CR} specout` で確認できる）。

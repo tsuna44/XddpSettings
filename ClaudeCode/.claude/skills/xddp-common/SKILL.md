@@ -304,4 +304,4 @@ CHD（変更設計書）がインデックス + UR別内容ファイルに分割
 - `hypotheses-check.md` — Hypotheses Check: 影響仮説の変わる事実から一緒に直す候補を作り、機械検査を1回行う
 - `regression-status.md` — Regression Status: 工程6 Step A3 の回帰の範囲が CHD §4・採用した波紋調査・設定より古いかの確認
 - `record-defect-case.md` — Record Defect Case: 不具合事例の下書き・人の確認・`{DOCS}/defect-cases/` への昇格
-- `propagate-crs-changes.md` — Propagate CRS Changes: CRS から消えた要素・足した SP の下流の成果物（CHD・TM・TSP・コード）への派生
+- `propagate-crs-changes.md` — Propagate CRS Changes: CRS から消えた要素・足した SP の下流の成果物（CHD・TM・TSP・コード）への派生と、書き換えた SP の下流の場所の提示

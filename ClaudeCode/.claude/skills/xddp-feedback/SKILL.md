@@ -410,6 +410,8 @@ Read `~/.claude/skills/xddp-common/procedures/propagate-crs-changes.md`, apply "
   VCS_TYPE: {VCS_TYPE}, VCS_BASE_BRANCH: {VCS_BASE_BRANCH}, VCS_AUTO_BRANCH: {VCS_AUTO_BRANCH}, VCS_BRANCH_PREFIX: {VCS_BRANCH_PREFIX},
   STEP_NUM: {FEEDBACK_STEP_NUM}, CAN_DEFER: true, ASK_DEFERRED: false, INCLUDE_ADDITIONS: true
   ADDITION_HINTS: {`DOC_TYPE` が design・code なら、spec-writer の報告の「追加した要素」の SP ごとの根拠 `{CHD のファイル名} §X [{repo}]` から作った SP-ID → [{repo, file, section}]（cross の根拠は入れない）。arch・test・spec-writer を呼ばなかったときは空}
+  SP_ORIGINS: {spec-writer の報告の「書き換えた要素」と「追加した要素」のうち SP の ID → 根拠（書かれたまま）。spec-writer を呼ばなかったとき・根拠が無いときは空}
+  （`DOC_TYPE` が `code` のときだけ）SP_ORIGIN_CODE: true
 → let `PROPAGATION_NOTE`.
 
 ## Step 5: Regenerate TM（DOC_TYPE = design / code のみ）
@@ -481,7 +483,7 @@ Read `~/.claude/skills/xddp-common/procedures/invoke-reviewer.md`, apply "## Inv
 - 更新後の CRS バージョン（Step 4 が実行された場合のみ）
 - spec-writer の報告の「削除した要素」（Step 4 が実行された場合のみ。なしでなければそのまま示す）
 - spec-writer の報告の「追加した要素」（Step 4 が実行された場合のみ。なしでなければそのまま示す）
-- spec-writer の報告の「書き換えた要素」（Step 4 が実行された場合のみ。なしでなければ）: `DOC_TYPE` が `test` なら、そのまま示して「書き換えた要素は DSN・CHD・TSP・コードに自動では入りません。下流を直す必要があれば `/xddp-revise`・該当工程のやり直し等で直してください（既に直っていれば対応は要りません）」と添える。`arch` なら、Glob `{CR_PATH}/06_design/*/CHD-{CR}*.md` が1件以上あれば同じく示して添え、0件なら示さない（示さない場合は、書き換えた要素の ID だけを「案内しなかった書き換え: {件数} 件（{ID の一覧}。出どころの DSN の後の下流が無い）」の1行で示す）。`design`・`code` なら示さず、書き換えた要素の ID だけを「案内しなかった書き換え: {件数} 件（{ID の一覧}。下流が出どころ）」の1行で示す
+- spec-writer の報告の「書き換えた要素」（Step 4 が実行された場合のみ）: なしでなければそのまま示す（書き換えた SP の下流の場所は共通プロシージャ「## Propagate CRS Changes」が示す）
 - `PROPAGATION_NOTE_BEFORE`（Step 2）・`PROPAGATION_NOTE`（Step 4）が空でなければ、そのまま示す
 - CRS レビュー結果サマリー（🔴/🟡件数、Step 7 が実行された場合のみ）
 - 🔴/🟡がある場合: `修正が必要な場合は /xddp-revise {CR} req を実行してください。`

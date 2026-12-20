@@ -174,6 +174,8 @@ Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Discover CHD Files" with
   CR_PATH: {CR_PATH}, REPO_NAME: {repo}, CR: {CR}
 → let `CHD_CONTENT_FILES`.
 
+coder を呼ぶ前に Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/crs_rewritten_refs.py record --cr-path {CR_PATH} --cr {CR} --consumer code:{repo} --from chd:{repo} --step 7 --today {TODAY}`（コードは CHD から書くので、CHD を作った時点の SP の本文を写す。失敗したら stderr を ⚠️ で Step D の報告に出して続ける）。
+
 **Agent tool** `subagent_type=xddp-coder-agent`:
 ```
 REPO_NAME: {repo}

@@ -267,7 +267,7 @@ Read `~/.claude/skills/xddp-common/procedures/regression-status.md`, apply "## R
          STEP_NUM: 4a, CAN_DEFER: true, ASK_DEFERRED: true, INCLUDE_ADDITIONS: true
        → let `PROPAGATION_NOTE`.
        `PROPAGATION_NOTE` が空でなければ、そのまま示す。
-       spec-writer の報告の「書き換えた要素」がなしでなければ: Glob `{CR_PATH}/05_architecture/*/DSN-{CR}*.md` と Glob `{CR_PATH}/06_design/*/CHD-{CR}*.md` のどちらかが1件以上あれば、そのまま示して「書き換えた要素は DSN・CHD・TSP・コードに自動では入りません。下流を直す必要があれば `/xddp-revise`・該当工程のやり直し等で直してください（既に直っていれば対応は要りません）」と添える。どちらも0件なら示さない。示さない場合は、書き換えた要素の ID だけを「案内しなかった書き換え: {件数} 件（{ID の一覧}。下流が無い）」の1行で示す（足した SP は上の手順で入る）。
+       spec-writer の報告の「書き換えた要素」を、なしでなければそのまま示す（書き換えた SP の下流の場所は共通プロシージャ「## Propagate CRS Changes」が示す）。
      - 更新しない: Run via Bash:
        `"$PY" ~/.claude/skills/xddp-common/scripts/xddp_progress.py note-add --cr-path {CR_PATH} --step 4a --text "{理由}を CRS に未反映（{TODAY}）"`
 5. 報告: `REWRITTEN_SECTIONS`・`SPO_BACKUP`・`ADOPTED_RUNS`・SPO §5.0 の行数の変化（`SPO_BACKUP` があればその §5.0 と比べる）。

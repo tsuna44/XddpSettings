@@ -6,6 +6,7 @@ CLI は持たない。表の行の分割は `chd_files.split_row` を使う（�
 呼び出し元（import する）:
   - `xddp-common/scripts/crs_dropped_refs.py`
   - `xddp-common/scripts/crs_added_refs.py`
+  - `xddp-common/scripts/crs_rewritten_refs.py`
 """
 
 import re
@@ -105,6 +106,47 @@ def col(header: list, *names):
             if name in h:
                 return k
     return None
+
+
+def _first_id(text: str, id_rx):
+    m = id_rx.search(text)
+    return m.group(0) if m else None
+
+
+def chd_sp_sections(lines: list, id_rx) -> list:
+    """CHD の内容ファイルの §3 の `### ` の見出しのうち ID を持つもの: [{"sp_id", "line"}]（出現順。line は 0 始まり）。"""
+    sec = find_section(lines, H2_NUM_RE, 2, "3")
+    if not sec:
+        return []
+    out = []
+    for s, _ in sections(lines, 3):
+        if sec[0] < s < sec[1]:
+            sp = _first_id(lines[s], id_rx)
+            if sp:
+                out.append({"sp_id": sp, "line": s})
+    return out
+
+
+def chd_sec4_rows(lines: list, id_rx) -> list:
+    """CHD の内容ファイルの §4 の表の行: [{"sp_id", "file", "symbol", "line"}]（line は 0 始まり）。"""
+    sec = find_section(lines, H2_NUM_RE, 2, "4")
+    t = sec and table_in(lines, *sec)
+    if not t:
+        return []
+    c_id, c_file, c_sym = col(t[1], "仕様ID"), col(t[1], "変更ファイル"), col(t[1], "変更シンボル")
+    if c_id is None:
+        return []
+    out = []
+    for r in t[2]:
+        cells = split_row(lines[r])
+
+        def cell(c):
+            return cells[c].strip().strip("`") if c is not None and c < len(cells) else ""
+
+        sp = _first_id(cell(c_id), id_rx)
+        if sp:
+            out.append({"sp_id": sp, "file": cell(c_file) or "-", "symbol": cell(c_sym) or "-", "line": r})
+    return out
 
 
 def bump_version(v: str):
