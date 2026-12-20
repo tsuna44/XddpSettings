@@ -1,5 +1,5 @@
 """
-md_tables.py — 成果物の Markdown の節・表の読み取りと変更履歴の行の追加（import 専用のライブラリ）
+md_tables.py — 成果物の Markdown の節・表の読み取りと変更履歴の行の追加、書き換える前のファイルの退避（import 専用のライブラリ）
 
 CLI は持たない。表の行の分割は `chd_files.split_row` を使う（セル内の `\\|` を区切りとして数えない）。
 
@@ -10,6 +10,7 @@ CLI は持たない。表の行の分割は `chd_files.split_row` を使う（�
 """
 
 import re
+import shutil
 import sys
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -202,3 +203,38 @@ def add_history(lines: list, text: str, today: str, skip=frozenset()):
                 lines[k] = f"{m.group(1)}{new_ver}{m.group(3)}"
                 break
     return insert_at
+
+
+def backup_files(cr_path: Path, record_dir: Path, files: list, today: str):
+    """files（CR フォルダからの相対パスか Path）を {record_dir}/{today}-{連番}/ へ、CR フォルダからの相対パスのまま写す。
+
+    record_dir は CR フォルダからの相対パス。(退避先〔CR フォルダからの相対パス。写したファイルが無ければ None〕,
+    無かったファイル〔渡されたままの文字列〕) を返す。CR フォルダの外のファイルは ValueError。
+    """
+    cr_path = Path(cr_path)
+    root = cr_path.resolve()
+    found, missing = [], []
+    for raw in files:
+        p = Path(raw)
+        if not p.is_absolute():
+            p = cr_path / p
+        try:
+            rel = p.resolve().relative_to(root)
+        except ValueError:
+            raise ValueError(f"CR フォルダの外のファイルは退避できません: {raw}")
+        if not p.exists():
+            missing.append(str(raw))
+            continue
+        found.append((p, rel))
+    if not found:
+        return None, missing
+    base = cr_path / record_dir
+    n = 1
+    while (base / f"{today}-{n}").exists():
+        n += 1
+    dst_dir = base / f"{today}-{n}"
+    for p, rel in found:
+        dst = dst_dir / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(p, dst)
+    return dst_dir.relative_to(cr_path).as_posix(), missing

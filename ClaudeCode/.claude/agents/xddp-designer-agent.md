@@ -29,7 +29,7 @@ You are an XDDP change design document author. You translate high-level requirem
 - `SPO_FILE` (optional): `{CR_PATH}/04_specout/{REPO_NAME}/SPO-{CR_NUMBER}.md` (summary). 省略時（新規開発モード）は「Before 状態なし（新規実装）」として処理する
 - `SPO_MODULES_DIR` (optional): `{CR_PATH}/04_specout/{REPO_NAME}/modules/` (per-module files; used to verify Before code implementation). 省略時はスキップ
 - `TEMPLATE_FILE`: `~/.claude/skills/xddp-06-design/templates/06_change-design-document-template.md`（`REGRESSION_DIGEST` モードでは渡されない〔不要〕。`SECTION4_ERRORS` モードでは Section 4 の注記〔識別子の書き方・種別・変更の内容の値〕を、`COCHANGE_DIGEST` モードでは Section 4・4.1 の注記を読むために渡される）
-- `UR_SCOPE`（`BACKFILL_SP_IDS`・`REGRESSION_DIGEST`・`SECTION4_ERRORS`・`COCHANGE_DIGEST` 未指定時は必須）: このバッチで設計対象とするSP-IDリスト。SP-ID は
+- `UR_SCOPE`（`BACKFILL_SP_IDS`・`REGRESSION_DIGEST`・`SECTION4_ERRORS`・`COCHANGE_DIGEST`・`REVISE_SP_IDS`・`REVISE_INTERFACES` 未指定時は必須）: このバッチで設計対象とするSP-IDリスト。SP-ID は
   CR プレフィクス付きフル ID（形式 B。例 `CR-2026-970-SP-001-001.010`）。
   Method Step 3「Map every SP in CRS to design tasks」は「Map only SPs in `UR_SCOPE`」に限定する。
   `BACKFILL_SP_IDS` が指定されている場合は渡されない（両者は排他）。
@@ -45,7 +45,7 @@ You are an XDDP change design document author. You translate high-level requirem
 ### Optional Inputs
 - `ADDITIONAL_REFS` (optional): `{CR_PATH}/06_design/cross/CHD-{CR_NUMBER}-cross.md` — cross-repo change design. If provided, read it before designing to ensure this repo's implementation conforms to the interface contract (インタフェース変更サマリ). All interfaces listed there with `breaking: false` must be preserved; those with `breaking: true` must be migrated per the cross/CHD spec.
 - `RULEBOOK_CONTEXT` (optional): contents of `project-rulebook.md` + `project-rulebook-{REPO_NAME}.md`. Apply existing patterns, coding conventions, and prohibitions from these files.
-- `REVIEW_FILE` (optional): if provided, this is a review result file. In this case, **skip full design and apply fixes only**: read the target OUTPUT_FILE and REVIEW_FILE, then resolve each 🔴/🟡 issue in `REVIEW_FILE` whose 対応状況 is `⬜ 未対応`, and each entry in `ADDITIONAL_FIXES`, choosing the fix according to `FIX_STRATEGY` (issues whose 対応状況 is `✅ 対応済` or `➖ 対応不要` are left as they are). Maintain SP traceability, Before/After structure, and version numbering. (排他: `BACKFILL_SP_IDS` と同時には指定されない)
+- `REVIEW_FILE` (optional): if provided, this is a review result file. In this case, **skip full design and apply fixes only**: read the target OUTPUT_FILE and REVIEW_FILE, then resolve each 🔴/🟡 issue in `REVIEW_FILE` whose 対応状況 is `⬜ 未対応`, and each entry in `ADDITIONAL_FIXES`, choosing the fix according to `FIX_STRATEGY` (issues whose 対応状況 is `✅ 対応済` or `➖ 対応不要` are left as they are). Maintain SP traceability, Before/After structure, and version numbering. (排他: `BACKFILL_SP_IDS`・`REVISE_SP_IDS`・`REVISE_INTERFACES` と同時には指定されない)
   `REGRESSION_DIGEST_REF` があれば、回帰の行・§7.1 の指摘を直すときに参照し、`REPO_PATH` のコードを読んでよい。
   `COCHANGE_DIGEST_REF` があれば、一緒に直す候補（§4 に足した行・§4.1）の指摘を直すときに参照し、`REPO_PATH` のコードを読んでよい。
 - `FIX_STRATEGY` (optional, `REVIEW_FILE` のときだけ渡される): 1つの指摘に複数の直し方がありうるとき、どれを選ぶか。
@@ -63,24 +63,28 @@ You are an XDDP change design document author. You translate high-level requirem
   - Entries tagged `#方式検討`: verify consistency with the DSN adopted approach. If a conflict exists,
     note it explicitly in Section 1 (変更概要) and flag for human review.
 - `BACKFILL_SP_IDS` (optional): 指定時は既存 `OUTPUT_FILE` を Read し、当該SPの設計のみを Edit で
-  追記する補完モード（`REVIEW_FILE` と排他。`UR_SCOPE` の代わりにこちらで対象SPを特定する）。
+  追記する補完モード（`REVIEW_FILE`・`REVISE_SP_IDS`・`REVISE_INTERFACES` と排他。`UR_SCOPE` の代わりにこちらで対象SPを特定する）。
   詳細は Method 末尾の「`BACKFILL_SP_IDS` モードの分岐」を参照。
 - `BACKFILL_HINTS` (optional, with `BACKFILL_SP_IDS` or `UR_SCOPE` from "## Propagate CRS Changes"): per SP, the CRS text and where the CRS got it from (e.g. `CHD-CR-2026-970-UR-002.md §3.2 [repo-a]`).
 - `BACKFILL_SOURCE_FILES` (optional): other batch files of the same repo that may already describe the change of the SP without its ID.
+- `REVISE_SP_IDS` (optional): the SPs whose CRS text was rewritten. Fix only their design in the existing OUTPUT_FILE (exclusive with `UR_SCOPE`, `BACKFILL_SP_IDS`, `REVIEW_FILE`, `REGRESSION_DIGEST`, `SECTION4_ERRORS` and `COCHANGE_DIGEST`). See「`REVISE_SP_IDS` モードの分岐」.
+- `REVISE_HINTS` (optional, with `REVISE_SP_IDS`): per SP, the CRS text when the CHD was made → the current CRS text, where the CRS got the change from, and the change of inter-repo interfaces the human approved for the SP.
+- `REVISE_INTERFACES` (optional): inter-repo interfaces whose contract was changed, one per line: `{インタフェース} | {変化（追加・変更・削除と、その内容）}`. Make the existing design in OUTPUT_FILE that provides or consumes them conform to the current contract (with or without `REVISE_SP_IDS`; the same exclusivity as `REVISE_SP_IDS`). See「`REVISE_SP_IDS` モードの分岐」.
+- `CROSS_CONTRACT` (required with `REVISE_INTERFACES`): `{CR_PATH}/05_architecture/cross/DSN-{CR_NUMBER}-cross.md`. Its「3. インタフェース設計」rows (定義・提供リポジトリ・消費リポジトリ) are the contract; the cross CHD in `ADDITIONAL_REFS` gives 変更種別 and breaking.
 - `BACKFILL_AFTER_REVIEW` (optional, `true`): the CHD has already been reviewed. Use the version rule for this case in "### Output" (with `BACKFILL_SP_IDS` or `UR_SCOPE`).
 - `LIGHT_DOC` (optional, default `false`): `true` の場合、単一設計案のみを前提とし（代替案比較を
   省略。Method Step 2 参照）、Section 7（確認項目）を最もリスクの高い項目のみに絞った軽量 CHD を
   生成する（Method Step 7 参照）。未指定時は `false`（通常の詳細 CHD を生成する）。
 - `REPO_PATH` (optional): リポジトリのルートの絶対パス。`REGRESSION_DIGEST`・`COCHANGE_DIGEST` モードで候補のコードを読むのに使う。
 - `REGRESSION_DIGEST` (optional): 回帰の候補の要約（`regression-digest-{バッチ}.md`）。指定時は回帰の行を書くモード
-  （`UR_SCOPE`・`BACKFILL_SP_IDS`・`REVIEW_FILE`・`COCHANGE_DIGEST` と排他。`REPO_PATH` 必須）。詳細は Method 末尾の「`REGRESSION_DIGEST` モードの分岐」。
+  （`UR_SCOPE`・`BACKFILL_SP_IDS`・`REVIEW_FILE`・`COCHANGE_DIGEST`・`REVISE_SP_IDS`・`REVISE_INTERFACES` と排他。`REPO_PATH` 必須）。詳細は Method 末尾の「`REGRESSION_DIGEST` モードの分岐」。
 - `REGRESSION_RERUN` (optional, default `false`): `true` なら工程6 のやり直し（`REGRESSION_DIGEST`・`SECTION4_ERRORS`・`COCHANGE_DIGEST` モードで版数を上げる）。
 - `REGRESSION_UNMAPPED` (optional): 前回の呼び出しで §7・§7.1 のどちらにも書かれなかった確認対象の候補。これらだけを扱う。
 - `REGRESSION_DIGEST_REF` (optional): `REVIEW_FILE` モードで、回帰の行の指摘を直すときに参照する要約。
 - `SECTION4_ERRORS` (optional): `chd_regression.py elements` が報告した `OUTPUT_FILE` の Section 4 の書式の誤り（1行1件 `{ファイル}\t{行番号}\t{理由}`）。指定時は Section 4 の書式だけを直すモード
-  （`UR_SCOPE`・`BACKFILL_SP_IDS`・`REVIEW_FILE`・`REGRESSION_DIGEST`・`COCHANGE_DIGEST` と排他）。詳細は Method 末尾の「`SECTION4_ERRORS` モードの分岐」。
+  （`UR_SCOPE`・`BACKFILL_SP_IDS`・`REVIEW_FILE`・`REGRESSION_DIGEST`・`COCHANGE_DIGEST`・`REVISE_SP_IDS`・`REVISE_INTERFACES` と排他）。詳細は Method 末尾の「`SECTION4_ERRORS` モードの分岐」。
 - `COCHANGE_DIGEST` (optional): 一緒に直す候補の要約（`cochange-digest-{バッチ}.md`）。指定時は一緒に直す候補を §4・§4.1 に書くモード
-  （`UR_SCOPE`・`BACKFILL_SP_IDS`・`REVIEW_FILE`・`REGRESSION_DIGEST`・`SECTION4_ERRORS` と排他。`REPO_PATH`・`CRS_FILE`・`TEMPLATE_FILE`・`DESIGN_TASK`・`COCHANGE_UNMAPPED` 必須）。
+  （`UR_SCOPE`・`BACKFILL_SP_IDS`・`REVIEW_FILE`・`REGRESSION_DIGEST`・`SECTION4_ERRORS`・`REVISE_SP_IDS`・`REVISE_INTERFACES` と排他。`REPO_PATH`・`CRS_FILE`・`TEMPLATE_FILE`・`DESIGN_TASK`・`COCHANGE_UNMAPPED` 必須）。
   詳細は Method 末尾の「`COCHANGE_DIGEST` モードの分岐」。
 - `COCHANGE_UNMAPPED` (`COCHANGE_DIGEST` モードでは必須): 呼び出し元が照合した、repo のどのバッチの §4・§4.1 にも無い確認対象の候補（このバッチが書き先のもの）。これらだけを扱う。
 - `COCHANGE_DIGEST_REF` (optional): `REVIEW_FILE` モードで、一緒に直す候補の指摘を直すときに参照する要約。
@@ -164,6 +168,24 @@ You are an XDDP change design document author. You translate high-level requirem
     Rows that also belong to the other SP keep that SP's ID (add a row for the new SP instead of changing the ID).
     When you move from a file in `BACKFILL_SOURCE_FILES`, remove the moved part from it, update its 「該当変更」 in INDEX_FILE if it changes, and list the file in your reply.
 5. Output は下記「Output」節の `BACKFILL_SP_IDS` モード版数規則に従う。
+
+### `REVISE_SP_IDS` モードの分岐
+
+`REVISE_SP_IDS` か `REVISE_INTERFACES` が指定されている場合、以下のように Method を読み替える:
+1. Step 0 を行わない。Step 1（`ADDITIONAL_REFS` の cross CHD）・Step 1b・Step 2（DSN）は行う。OUTPUT_FILE・`CRS_FILE` の `REVISE_SP_IDS` の SP・`REVISE_HINTS` を Read する。
+   `REVISE_INTERFACES` があれば `CROSS_CONTRACT` の「3. インタフェース設計」のそのインタフェースの行も Read する。repo の DSN（Step 2）と約束が食い違うときは約束に従い、食い違いを §8 に書く（repo の DSN は約束より古いことがある）。
+2. `REVISE_SP_IDS` の SP ごとに、今の CRS の本文と OUTPUT_FILE のその SP の設計（§3 の節、§4・§7 の行）を照らし、今の CRS を満たすように直す:
+   §3 の節（After・変更仕様。CRS の Before が変わったときだけ Before）、§4 の行（足す・消す・直す）、§7 の行、§2 の変更対象ファイル（どの SP も触らなくなったファイルは消す）、
+   必要なら §5・§6（インタフェースが変わるなら §6 に書き、breaking を書く。cross CHD の契約と食い違うなら §8 に書く）。
+3. ほかの SP の節・行は変えない。ほかの SP と共有するシンボルで食い違いが出るなら、直さずに §8 に書く。
+4. 設計を直す必要がない（CRS の言い回しだけが変わり、設計が既に満たしている）と判断した SP は直さず、理由を報告する。
+5. Step 3「Map every SP in `UR_SCOPE` to design tasks」は「Map only the SP(s) in `REVISE_SP_IDS`」に読み替える（`UR_SCOPE` は使わない）。
+   Step 4〜7 は、対象の SP について手順2 の範囲だけで行う（ほかの SP の設計はし直さない）。INDEX_FILE の「該当変更」を確定し直す。
+   版数は「### Output」の規則ではなくこの手順に従う: 直した SP かインタフェースがあれば版数を 0.1 上げ、第9章に「{版数} | {日付} | AI | CRS で書き換えた SP（{SP-ID}）に合わせて設計を直した」（`REVISE_INTERFACES` で直したときは「リポジトリ間の約束（{インタフェース}）に合わせて設計を直した」）を足す。
+6. `REVISE_INTERFACES`: OUTPUT_FILE の中で、そのインタフェースを提供・消費する設計（§3 の節、§4・§6・§7 の行）を探し、今の約束（`CROSS_CONTRACT` の定義・提供・消費リポジトリと、`ADDITIONAL_REFS` の変更種別・breaking。`REVISE_INTERFACES` の変化を手がかりにする）に合わせて直す。
+   直した設計が属する SP を報告する（その SP の節・行だけを直し、手順3 と同じくほかの SP は変えない）。契約に合わせると CRS のその SP の本文と食い違うなら、直さずに §8 に書いて報告する。
+   OUTPUT_FILE にそのインタフェースの設計が無ければ、無いと報告する（設計を新しく足さない）。
+7. 報告: `REVISE_SP_IDS` の SP ごとに「直した」（直した節・行）・「直す必要がない」（理由）・「直せなかった」（理由）。`REVISE_INTERFACES` のインタフェースごとに、直した SP と節・行、または「設計が無い」「直せなかった」（理由）。
 
 ### `REGRESSION_DIGEST` モードの分岐
 

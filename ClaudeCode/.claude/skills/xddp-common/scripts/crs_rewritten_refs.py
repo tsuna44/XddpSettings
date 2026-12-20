@@ -2,7 +2,9 @@
 crs_rewritten_refs.py — CRS で書き換えた SP の、下流（DSN・CHD・TSP・コード × repo）ごとの本文の記録と照合
 
 下流を作った時点の SP の本文を下流ごとに記録し、今の CRS（`03_change-requirements/CRS-{CR}.md`）の本文と
-照らして、書き換わった SP と下流の場所を挙げる。下流は直さない（人が直す）。共通プロシージャ
+照らして、書き換わった SP と下流の場所を挙げる。下流は直さない（直すのは人か、共通プロシージャが呼ぶエージェント）。
+AI に直させるときのために、直す前の退避（backup）、CHD の §4・§6 の行の直す前と後の差分（chd-diff）、直した SP の
+TM の行の作り直し（tm-sync）も行う。共通プロシージャ
 「## Propagate CRS Changes」（`xddp-common/procedures/propagate-crs-changes.md`）と、下流を作る工程
 （工程5・6・7・9 の Step A）が呼ぶ。
 
@@ -31,6 +33,7 @@ SP の本文: CRS「## 2.」の SP の行（`- **{SP-ID}**: タイトル`。コ�
   records.json   {"consumers": {下流: {SP: {"sha", "step", "date"}}}, "texts": {sha: [本文の生の行]}}
   deferred.json  人が今は見送った [{"consumer", "sp_id", "sha", "step", "date"}]。sha が今の本文と違えば効かない
   origins.json   プロシージャが書く根拠（origins --origins に渡す）
+  {TODAY}-{連番}/ 書き換える前のファイルの写し（backup・tm-sync。CR フォルダからの相対パスのまま）
 
 根拠のファイル（--origins）: {"<SP-ID>": ["CHD-…md §3.2 [repo-a]", "DSN §2 [cross]", …]}（文字列1つでもよい）。
   `CHD-{CR}-cross.md` → chd:cross。それ以外は先頭の CHD・DSN・TSP で種類を、末尾の `[…]` の並びで repo を決める
@@ -42,6 +45,9 @@ Usage:
   python3 crs_rewritten_refs.py record --cr-path C --cr CR --consumer X [--sp-ids SP1,SP2] [--from Y] --step S --today D
   python3 crs_rewritten_refs.py origins --cr-path C --cr CR --repos r1,r2 --origins FILE [--with-code] --step S --today D
   python3 crs_rewritten_refs.py defer --cr-path C --cr CR --consumer X --sp-ids SP1,SP2 --step S --today D
+  python3 crs_rewritten_refs.py backup --cr-path C --files F1,F2 --today D
+  python3 crs_rewritten_refs.py chd-diff --cr-path C --cr CR --repo R --backup DIR --sp-ids SP1,SP2
+  python3 crs_rewritten_refs.py tm-sync --cr-path C --cr CR --repos r1,r2 --sp-ids SP1,SP2 --today D
 
 Output（stdout に JSON 1オブジェクト）:
   scan: {"ok": true, "rewritten": [{"sp_id", "title", "current_text", "versions": [{"recorded_text", "diff",
@@ -51,6 +57,18 @@ Output（stdout に JSON 1オブジェクト）:
   origins: {"ok": true, "recorded": [{"consumer", "sp_id"}], "unparsed": [{"sp_id", "origin"}],
             "skipped_unrecorded": [{"consumer", "sp_id"}], "skipped_not_in_crs": [...]}
   defer: {"ok": true, "deferred": [{"consumer", "sp_id"}]}
+  backup: {"ok": true, "backup": 退避先|null, "missing": [...]}（F は CR フォルダからの相対パス。外は終了コード 1）
+  chd-diff: {"ok": true, "repo", "compared": [CHD の内容ファイル], "sps": {SP: {"before_rows", "after_rows",
+            "added", "removed", "dropped"}}, "sec6": [{"file", "added", "removed", "changed": [{"name", "before", "after"}]}]}
+    退避（DIR の下の、その repo の CHD の内容ファイル）と同じ名前の今のファイルを比べる（退避に無いファイルは比べない）。
+    before_rows・after_rows は §4 の行（{"chd", "change_file", "symbol", "kind", "content"}）。added・removed は
+    [変更ファイル, 変更シンボル]。dropped は removed のうち、今のその repo のどの §4 の行にも無いもの（種別・変更の内容付き）。
+    sec6 は §6 の行を名称で突き合わせた足した・消した・変わった
+  tm-sync: {"ok": true, "changed": bool, "backup": 退避先|null, "synced": [SP]}
+    TM が無ければ何もしない。§1 のその SP の行を CHD §4（全 repo）と CRS のタイトル・SR・UR から作り直す（§4 に変更の行が
+    無ければ変更ファイル `-` の1行。テストケースの列は同じ (repo, 変更ファイル) の行の値を残し、その repo の TSP に無い
+    TC 番号は外す。TSP が無ければ外さない）。§2 はその SP が直す前・直した後に触るファイルの行だけ、§3 はその SP の
+    SR の行だけ作り直す。書き換える前に TM を退避し、変更履歴に1行足して版数を 0.1 上げる
   ファイルのパスは CR フォルダからの相対パス。行番号は 1 始まり。
 
 Exit codes: 0 = 成功、1 = 入力の誤り（歯止め・下流の名前の誤りを含む）、2 = 使い方の誤り。
@@ -68,9 +86,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import chd_files  # noqa: E402
+import crs_added_refs as car  # noqa: E402
 import md_tables as mt  # noqa: E402
 from artifact_lint import CRS_SP_ITEM_NO_CR_RE, CRS_SP_ITEM_RE  # noqa: E402
-from crs_dropped_refs import InputError, id_re, read_crs_ids  # noqa: E402
+from crs_dropped_refs import InputError, id_re, ids_in, read_crs_ids  # noqa: E402
 
 RECORD_DIR = Path("03_change-requirements") / "work" / "crs-rewrites"
 RECORDS_FILE = "records.json"
@@ -516,6 +535,299 @@ def cmd_defer(args) -> None:
     _out({"ok": True, "deferred": done})
 
 
+# ---------------------------------------------------------------------------
+# 退避・CHD の差分・TM（共通プロシージャが AI に直させるときに使う）
+# ---------------------------------------------------------------------------
+
+TC_RE = re.compile(r"\bTC-\d+\b")
+TC_ROW_RE = re.compile(r"^\s*\|\s*(TC-\d+)\s*\|")
+TC_SPLIT_RE = re.compile(r"[,、\s]+")
+
+
+def cmd_backup(args) -> None:
+    cr_path = _cr_path(args)
+    try:
+        backup, missing = mt.backup_files(cr_path, RECORD_DIR, _split(args.files), args.today)
+    except ValueError as e:
+        raise InputError(str(e))
+    _out({"ok": True, "backup": backup, "missing": missing})
+
+
+def _sec4_full_rows(lines: list, rx) -> list:
+    """CHD の §4 の行: [{"sp_id", "change_file", "symbol", "kind", "content"}]。"""
+    sec = mt.find_section(lines, mt.H2_NUM_RE, 2, "4")
+    t = sec and mt.table_in(lines, *sec)
+    if not t:
+        return []
+    h = t[1]
+    c_kind, c_content = mt.col(h, "種別"), mt.col(h, "変更の内容")
+    out = []
+    for x in mt.chd_sec4_rows(lines, rx):
+        cells = mt.split_row(lines[x["line"]])
+
+        def cell(c):
+            return cells[c].strip() if c is not None and c < len(cells) else ""
+
+        out.append({"sp_id": x["sp_id"], "change_file": x["file"], "symbol": x["symbol"],
+                    "kind": cell(c_kind), "content": cell(c_content)})
+    return out
+
+
+def _sec6_rows(lines: list) -> dict:
+    """CHD の §6 の表の行: 名称 → セルの一覧（そろえた文字列）。"""
+    sec = mt.find_section(lines, mt.H2_NUM_RE, 2, "6")
+    t = sec and mt.table_in(lines, *sec)
+    if not t:
+        return {}
+    c_name = mt.col(t[1], "名称")
+    if c_name is None:
+        return {}
+    out = {}
+    for r in t[2]:
+        cells = [SPACE_RE.sub(" ", c).strip() for c in mt.split_row(lines[r])]
+        name = cells[c_name].strip("`").strip() if c_name < len(cells) else ""
+        if name and name != "-":
+            out[name] = cells
+    return out
+
+
+def _without_sp(row: dict) -> dict:
+    return {k: v for k, v in row.items() if k != "sp_id"}
+
+
+def chd_diff(cr_path: Path, cr: str, repo: str, backup: str, sp_ids: list) -> dict:
+    rx = id_re(cr)
+    bdir = cr_path / backup
+    if not bdir.is_dir():
+        raise InputError(f"退避先が見つかりません: {backup}")
+    _, files = chd_files.resolve_chd_content_files(cr_path / "06_design", repo, cr)
+    files = [Path(f) for f in files if Path(f).exists()]
+    compared = []
+    before, after, all_now = [], [], []
+    sec6 = []
+    for f in files:
+        rel = _rel(cr_path, f)
+        now = _read_lines(f)
+        rows_now = _sec4_full_rows(now, rx)
+        all_now.extend(rows_now)
+        old_p = bdir / rel
+        if not old_p.exists():
+            continue
+        compared.append(rel)
+        old = _read_lines(old_p)
+        before.extend(dict(r, chd=rel) for r in _sec4_full_rows(old, rx))
+        after.extend(dict(r, chd=rel) for r in rows_now)
+        o6, n6 = _sec6_rows(old), _sec6_rows(now)
+        added = [n6[k] for k in n6 if k not in o6]
+        removed = [o6[k] for k in o6 if k not in n6]
+        changed = [{"name": k, "before": o6[k], "after": n6[k]} for k in n6 if k in o6 and o6[k] != n6[k]]
+        if added or removed or changed:
+            sec6.append({"file": rel, "added": added, "removed": removed, "changed": changed})
+    now_pairs = {(r["change_file"], r["symbol"]) for r in all_now}
+    sps = {}
+    for sp in sp_ids:
+        b = [r for r in before if r["sp_id"] == sp]
+        a = [r for r in after if r["sp_id"] == sp]
+        bp = {(r["change_file"], r["symbol"]) for r in b}
+        ap = {(r["change_file"], r["symbol"]) for r in a}
+        removed = sorted(bp - ap)
+        dropped = []
+        for pair in removed:
+            if pair in now_pairs or pair[0] in ("", "-"):
+                continue
+            src = next(r for r in b if (r["change_file"], r["symbol"]) == pair)
+            dropped.append({"change_file": pair[0], "symbol": pair[1], "kind": src["kind"], "content": src["content"]})
+        sps[sp] = {"before_rows": [_without_sp(r) for r in b], "after_rows": [_without_sp(r) for r in a],
+                   "added": [list(x) for x in sorted(ap - bp)], "removed": [list(x) for x in removed],
+                   "dropped": dropped}
+    return {"ok": True, "repo": repo, "compared": compared, "sps": sps, "sec6": sec6}
+
+
+def cmd_chd_diff(args) -> None:
+    _out(chd_diff(_cr_path(args), args.cr, args.repo, args.backup, _split(args.sp_ids)))
+
+
+def _tsp_tcs(cr_path: Path, cr: str, repo: str):
+    """その repo の TSP にある TC 番号の集合（TSP が無ければ None）。"""
+    p = cr_path / "09_test-spec" / repo / f"TSP-{cr}.md"
+    if not p.exists():
+        return None
+    return {m.group(1) for ln in _read_lines(p) for m in [TC_ROW_RE.match(ln)] if m}
+
+
+def tm_sync(cr_path: Path, cr: str, repos: list, sp_ids: list, today: str) -> dict:
+    tm = cr_path / "03_change-requirements" / f"TM-{cr}.md"
+    if not tm.exists():
+        return {"ok": True, "changed": False, "backup": None, "synced": []}
+    crs = car.Crs(cr_path, cr)
+    rx = id_re(cr)
+    repos = [r for r in repos if r != "cross"]
+    chd_rows = {}
+    for r in repos:
+        _, files = chd_files.resolve_chd_content_files(cr_path / "06_design", r, cr)
+        chd_rows[r] = [x for f in files if Path(f).exists() for x in mt.chd_sec4_rows(_read_lines(f), rx)]
+    tcs = {r: _tsp_tcs(cr_path, cr, r) for r in repos}
+    lines = tm.read_text(encoding="utf-8").split("\n")
+    orig = list(lines)
+
+    def t1():
+        sec = mt.find_section(lines, mt.H2_NUM_RE, 2, "1")
+        t = sec and mt.table_in(lines, *sec)
+        if not t:
+            raise InputError(f"TM に「## 1.」の表がありません: {tm}")
+        return t
+
+    h = t1()[1]
+    c_sp, c_sr = mt.col(h, "SP ID"), mt.col(h, "SR ID")
+    c_repo, c_file, c_tc = mt.col(h, "リポジトリ"), mt.col(h, "変更ファイル"), mt.col(h, "テストケース")
+
+    def cell(r, c):
+        cells = mt.split_row(lines[r])
+        return cells[c].strip().strip("`") if c is not None and c < len(cells) else ""
+
+    def row_sp(r):
+        return (ids_in(cell(r, c_sp), rx)[:1] or [""])[0]
+
+    def keep_tcs(value: str, repo: str) -> str:
+        if not value or value == "-" or tcs.get(repo) is None:
+            return value or "-"
+        kept = [x for x in TC_SPLIT_RE.split(value) if x and (not TC_RE.fullmatch(x) or x in tcs[repo])]
+        return ", ".join(kept) if kept else "-"
+
+    touched_files = set()
+    synced = []
+    for sp in [s for s in crs.sps if s in sp_ids]:
+        t = t1()
+        existing = [r for r in t[2] if row_sp(r) == sp]
+        old_tc = {}
+        for r in existing:
+            f = cell(r, c_file)
+            if f not in ("", "-"):
+                touched_files.add(f)
+            old_tc[(cell(r, c_repo), f)] = cell(r, c_tc)
+        groups = {}
+        for repo in repos:
+            for x in chd_rows[repo]:
+                if x["sp_id"] == sp and x["file"] not in ("", "-"):
+                    groups.setdefault((repo, x["file"]), [])
+                    if x["symbol"] not in groups[(repo, x["file"])]:
+                        groups[(repo, x["file"])].append(x["symbol"])
+        if not groups:
+            groups = {("-", "-"): ["-"]}
+        new_rows = []
+        for (repo, f), syms in groups.items():
+            if f != "-":
+                touched_files.add(f)
+            vals = {"SP ID": sp, "仕様名": crs.sp_title.get(sp, "-"), "SR ID": crs.sp_sr.get(sp) or "-",
+                    "UR ID": crs.sp_ur.get(sp, "-"), "リポジトリ": repo, "変更ファイル": f,
+                    "変更シンボル": ", ".join(syms), "テストケース": keep_tcs(old_tc.get((repo, f), "-"), repo)}
+            row = ["-"] * len(h)
+            for key, v in vals.items():
+                c = mt.col(h, key)
+                if c is not None:
+                    row[c] = v
+            new_rows.append(mt.join_row(row))
+        if existing:
+            at = existing[0]
+            for r in sorted(existing, reverse=True):
+                del lines[r]
+        else:
+            sr = crs.sp_sr.get(sp)
+            same = [r for r in t[2] if sr and c_sr is not None and sr in ids_in(cell(r, c_sr), rx)]
+            at = (same[-1] if same else (t[2][-1] if t[2] else t[0] + 1)) + 1
+        for k, ln in enumerate(new_rows):
+            lines.insert(at + k, ln)
+        synced.append(sp)
+    if not synced:
+        return {"ok": True, "changed": False, "backup": None, "synced": []}
+
+    # §1 の全行から ファイル → SP
+    t = t1()
+    file_sps, sp_has_file = {}, {}
+    for r in t[2]:
+        sp, f = row_sp(r), cell(r, c_file)
+        if not sp:
+            continue
+        sp_has_file[sp] = sp_has_file.get(sp, False) or f not in ("", "-")
+        if f not in ("", "-"):
+            file_sps.setdefault(f, [])
+            if sp not in file_sps[f]:
+                file_sps[f].append(sp)
+
+    # §2: その SP が直す前・直した後に触るファイルの行だけ
+    sec2 = mt.find_section(lines, mt.H2_NUM_RE, 2, "2")
+    t2 = sec2 and mt.table_in(lines, *sec2)
+    if t2:
+        c_f, c_list = mt.col(t2[1], "ファイルパス"), mt.col(t2[1], "修正SP一覧", "修正SP")
+        for f in sorted(touched_files):
+            t2 = mt.table_in(lines, *mt.find_section(lines, mt.H2_NUM_RE, 2, "2"))
+            hit = [r for r in t2[2] if c_f is not None and c_f < len(mt.split_row(lines[r]))
+                   and mt.split_row(lines[r])[c_f].strip().strip("`") == f]
+            sps = file_sps.get(f, [])
+            if len(sps) >= 2:
+                if hit:
+                    cells = mt.split_row(lines[hit[0]])
+                    if c_list is not None and c_list < len(cells):
+                        cells[c_list] = ", ".join(sps)
+                        lines[hit[0]] = mt.join_row(cells)
+                    continue
+                row = [{"ファイルパス": f, "修正SP一覧": ", ".join(sps), "衝突リスク": "⚠️ 要確認"}.get(x.strip(), "-")
+                       for x in t2[1]]
+                none_rows = [r for r in t2[2] if "（なし）" in lines[r]]
+                if none_rows:
+                    lines[none_rows[0]] = mt.join_row(row)
+                else:
+                    lines.insert((t2[2][-1] if t2[2] else t2[0] + 1) + 1, mt.join_row(row))
+            else:
+                for r in sorted(hit, reverse=True):
+                    del lines[r]
+                t2 = mt.table_in(lines, *mt.find_section(lines, mt.H2_NUM_RE, 2, "2"))
+                if not t2[2]:
+                    lines.insert(t2[0] + 2, mt.join_row(["（なし）"] + ["-"] * (len(t2[1]) - 1)))
+
+    # §3: その SP の SR の行だけ
+    sec3 = mt.find_section(lines, mt.H2_NUM_RE, 2, "3")
+    t3 = sec3 and mt.table_in(lines, *sec3)
+    if t3:
+        h3 = t3[1]
+        c_sr3, c_n = mt.col(h3, "SR ID"), mt.col(h3, "対応SP数")
+        c_have, c_state = mt.col(h3, "実装ファイル有無"), mt.col(h3, "状態")
+        c_name = mt.col(h3, "SR名")
+        srs = list(dict.fromkeys(crs.sp_sr.get(sp) for sp in synced if crs.sp_sr.get(sp)))
+        for sr in srs:
+            sps = crs.sr_sps.get(sr, [])
+            n_have = len([s for s in sps if sp_has_file.get(s)])
+            vals = {"SR ID": sr, "SR名": crs.sr_title.get(sr, "-"), "対応SP数": str(len(sps)),
+                    "実装ファイル有無": "✅ あり" if n_have else "⬜ なし",
+                    "状態": "✅ 実装済み" if sps and n_have == len(sps) else "⚠️ 未実装"}
+            t3 = mt.table_in(lines, *mt.find_section(lines, mt.H2_NUM_RE, 2, "3"))
+            hit = [r for r in t3[2] if c_sr3 is not None and c_sr3 < len(mt.split_row(lines[r]))
+                   and sr in ids_in(mt.split_row(lines[r])[c_sr3], rx)]
+            if hit:
+                cells = mt.split_row(lines[hit[0]])
+                for c, key in ((c_name, "SR名"), (c_n, "対応SP数"), (c_have, "実装ファイル有無"), (c_state, "状態")):
+                    if c is not None and c < len(cells):
+                        cells[c] = vals[key]
+                lines[hit[0]] = mt.join_row(cells)
+            else:
+                at = (t3[2][-1] if t3[2] else t3[0] + 1) + 1
+                lines.insert(at, mt.join_row([vals.get(x.strip(), "-") for x in h3]))
+
+    if lines == orig:
+        return {"ok": True, "changed": False, "backup": None, "synced": synced}
+    mt.add_history(lines, f"CRS で書き換えた {'、'.join(synced)} の行を CHD に合わせて作り直した（{today}）", today)
+    try:
+        backup = mt.backup_files(cr_path, RECORD_DIR, [tm], today)[0]
+    except ValueError as e:
+        raise InputError(str(e))
+    tm.write_text("\n".join(lines), encoding="utf-8")
+    return {"ok": True, "changed": True, "backup": backup, "synced": synced}
+
+
+def cmd_tm_sync(args) -> None:
+    _out(tm_sync(_cr_path(args), args.cr, _split(args.repos), _split(args.sp_ids), args.today))
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -554,6 +866,28 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--step", required=True)
     p.add_argument("--today", required=True)
     p.set_defaults(func=cmd_defer)
+
+    p = sub.add_parser("backup")
+    p.add_argument("--cr-path", required=True)
+    p.add_argument("--files", required=True)
+    p.add_argument("--today", required=True)
+    p.set_defaults(func=cmd_backup)
+
+    p = sub.add_parser("chd-diff")
+    p.add_argument("--cr-path", required=True)
+    p.add_argument("--cr", required=True)
+    p.add_argument("--repo", required=True)
+    p.add_argument("--backup", required=True)
+    p.add_argument("--sp-ids", required=True)
+    p.set_defaults(func=cmd_chd_diff)
+
+    p = sub.add_parser("tm-sync")
+    p.add_argument("--cr-path", required=True)
+    p.add_argument("--cr", required=True)
+    p.add_argument("--repos", required=True)
+    p.add_argument("--sp-ids", required=True)
+    p.add_argument("--today", required=True)
+    p.set_defaults(func=cmd_tm_sync)
     return parser
 
 

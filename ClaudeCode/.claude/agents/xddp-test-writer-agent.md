@@ -62,15 +62,27 @@ You are an XDDP test specification author. You design comprehensive test cases t
   どちらの場合も、選んだ直し方に必要な範囲だけを直す。指摘・`ADDITIONAL_FIXES` に関係の無い箇所は直さない。
 - `ADDITIONAL_FIXES` (optional, `REVIEW_FILE` のときだけ渡される): 横展開調査で見つかった、指摘と同じ原因の箇所の一覧（1行に1件。`{ファイル} | {箇所（節名・ID 等）} | {元になった指摘の番号} | {直す内容}`）。
   `REVIEW_FILE` の指摘と同じ扱いで、`FIX_STRATEGY` に従って直す。箇所が見つからない・既に直っている件は直さず、件と理由を報告に書く。
-- `REQ_COVERAGE_FIXES` (optional): 網羅の検査（`tsp_req_coverage.py`）の結果から呼び出し元が作る一覧（1行に1件）。
+- `REQ_COVERAGE_FIXES` (optional, exclusive with `REVIEW_FILE`, `ADD_SP_IDS`, `REVISE_SP_IDS` and `REVISE_INTERFACES`): 網羅の検査（`tsp_req_coverage.py`）の結果から呼び出し元が作る一覧（1行に1件）。
   `MISSING | {テスト要求}`（例: `MISSING | REQ 4.2 対策の確認（再現テスト環境）`）: §3.5 にそのテスト要求のテストケースを足す。
   `UNKNOWN_REF | {TC番号} | {参照}`: その TC の「対応するテスト要求」を REQ にある小見出しに直す。直せなければ TC を消さずに、§5 に「質問」として書く。
   If provided, **skip full TC generation**: read OUTPUT_FILE and REQ_FILE, apply only these entries, and update §4.4. Keep TC numbering.
-- `ADD_SP_IDS` (optional): add test cases only for these SPs to the existing OUTPUT_FILE (exclusive with `REVIEW_FILE` and `REQ_COVERAGE_FIXES`).
+- `ADD_SP_IDS` (optional): add test cases only for these SPs to the existing OUTPUT_FILE (exclusive with `REVIEW_FILE`, `REQ_COVERAGE_FIXES`, `REVISE_SP_IDS` and `REVISE_INTERFACES`).
   Read the CHD §7 rows whose 対応SP番号 has the SP and add TCs to §3.1–§3.4 (new TC numbers after the existing ones in each section),
   add a row per SP to §4.1 and a column per new TC, mark ○, and recount §4.1's 網羅状況 and summary.
   Do not change existing TCs, §3.5, §4.2, §4.3 or §4.4. If a SP has no CHD §7 row, add no TC, keep its §4.1 row as ❌ 未カバー, and report it.
   Do not emit the scale warning. Add a row to「## 6. 変更履歴」.
+- `REVISE_SP_IDS` (optional): the SPs whose design was changed. Fix only their test cases in the existing OUTPUT_FILE (exclusive with `REVIEW_FILE`, `REQ_COVERAGE_FIXES`, `ADD_SP_IDS` and `REVISE_INTERFACES`).
+  Read the current CHD §3 sections and §7 rows of the SP and the TCs marked ○ in its §4.1 row.
+  - A TC that covers only these SPs: rewrite it to the current design.
+  - A TC that also covers other SPs: change only the steps and expected results for the SP. If you cannot separate them, keep the TC, add a new TC for the SP, and report it.
+  - A §7 row of the SP with no TC: add a TC (new TC number after the existing ones in the section).
+  - A TC that covers only these SPs and matches no current §7 row: delete it with its §4.1 column. Do not delete it if it appears in §3.5, §4.2 or §4.3; report it instead.
+  Recount §4.1. Do not change other TCs, §3.5, §4.2, §4.3 or §4.4. Do not emit the scale warning. Add a row to「## 6. 変更履歴」and increase the version by 0.1.
+  In your reply, list per SP the TCs you rewrote, added and deleted, and what you could not fix with the reason.
+- `REVISE_INTERFACES` (optional, only with `REPO_NAME: cross`; exclusive with `REVIEW_FILE`, `REQ_COVERAGE_FIXES`, `ADD_SP_IDS` and `REVISE_SP_IDS`): interfaces whose row in the cross CHD「## 2. インタフェース変更サマリ」was changed.
+  Fix only the TCs for these interfaces: rewrite each TC that tests a changed interface to its current row; each changed or added interface keeps at least 1 happy-path TC and 1 error TC (add TCs if needed);
+  delete a TC that tests only a deleted interface, unless it appears in §3.5, §4.2 or §4.3 (report it instead). Do not change other TCs.
+  Recount §4.1, add a row to「## 6. 変更履歴」and increase the version by 0.1. In your reply, list per interface the TCs you changed, or what you could not fix with the reason.
 
 ### Load Project Config
 
@@ -89,7 +101,7 @@ If `xddp.config.md` is not found, use the defaults above.
 
 ### Test Framework Selection
 
-If `REVIEW_FILE`, `REQ_COVERAGE_FIXES` or `ADD_SP_IDS` is provided (fix or addition only) and Section 1 of OUTPUT_FILE records a framework: do not detect; use that framework.
+If `REVIEW_FILE`, `REQ_COVERAGE_FIXES`, `ADD_SP_IDS`, `REVISE_SP_IDS` or `REVISE_INTERFACES` is provided (fix or addition only) and Section 1 of OUTPUT_FILE records a framework: do not detect; use that framework.
 Otherwise, if the effective `TEST_FRAMEWORK` is `auto` and `REPO_PATH` is provided:
 Read `~/.claude/skills/xddp-common/procedures/detect-test-framework.md`, apply "## Detect Test Framework" with:
   REPO_PATH: {REPO_PATH}

@@ -63,7 +63,6 @@ Exit codes: 0 = 成功、1 = 入力の誤り（歯止めを含む）、2 = 使�
 import argparse
 import json
 import re
-import shutil
 import sys
 from pathlib import Path
 
@@ -117,19 +116,10 @@ def _rel(cr_path: Path, p: Path) -> str:
 
 def _backup(cr_path: Path, files: list, today: str):
     """files（Path）を {today}-{連番}/ に写す。退避先（CR フォルダからの相対パス）を返す。"""
-    files = [f for f in files if f.exists()]
-    if not files:
-        return None
-    base = _record_dir(cr_path)
-    n = 1
-    while (base / f"{today}-{n}").exists():
-        n += 1
-    dst_dir = base / f"{today}-{n}"
-    for f in files:
-        dst = dst_dir / _rel(cr_path, f)
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(f, dst)
-    return dst_dir.relative_to(cr_path).as_posix()
+    try:
+        return mt.backup_files(cr_path, RECORD_DIR, [f for f in files if f.exists()], today)[0]
+    except ValueError as e:
+        raise InputError(str(e))
 
 
 # ---------------------------------------------------------------------------
@@ -686,20 +676,11 @@ def cmd_code_done(args) -> None:
 
 def cmd_backup(args) -> None:
     cr_path = _cr_path(args)
-    files, missing = [], []
-    for raw in _split(args.files):
-        p = Path(raw)
-        if not p.is_absolute():
-            p = cr_path / p
-        if not p.exists():
-            missing.append(raw)
-            continue
-        try:
-            _rel(cr_path, p)
-        except ValueError:
-            raise InputError(f"CR フォルダの外のファイルは退避できません: {raw}")
-        files.append(p)
-    _out({"ok": True, "backup": _backup(cr_path, files, args.today), "missing": missing})
+    try:
+        backup, missing = mt.backup_files(cr_path, RECORD_DIR, _split(args.files), args.today)
+    except ValueError as e:
+        raise InputError(str(e))
+    _out({"ok": True, "backup": backup, "missing": missing})
 
 
 def build_parser() -> argparse.ArgumentParser:

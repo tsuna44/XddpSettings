@@ -433,3 +433,187 @@ class OriginsTest(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def chd_with_sec6(sps, sec4, sec6_rows):
+    base = chd(sps, sec4)
+    sec6 = "\n".join(f"| 関数 | `{n}` | {c} | {b} |" for n, c, b in sec6_rows)
+    return base.replace("## 7. 確認項目", f"## 6. インタフェース設計\n\n| 種別 | 名称 | 変更内容 | breaking |\n|---|---|---|---|\n{sec6}\n\n## 7. 確認項目")
+
+
+TM_TEXT = f"""# トレーサビリティマトリクス
+
+**版数：** 1.0
+
+## 1. SP→実装ファイル 対応表
+
+| SP ID | 仕様名 | SR ID | UR ID | リポジトリ | 変更ファイル | 変更シンボル（関数・構造体・定数等） | テストケース |
+|-------|--------|-------|-------|-----------|------------|--------------------------------------|------------|
+| {SP1} | 古い名前 | {SR1} | {UR1} | repo-a | a.c | foo | TC-001, TC-009 |
+| {SP2} | 二つめの仕様 | {SR1} | {UR1} | repo-a | b.c | bar | - |
+
+## 2. SP間修正ファイル衝突チェック（CR内）
+
+| ファイルパス | 修正SP一覧 | 衝突リスク | 備考 |
+|------------|----------|----------|------|
+| （なし） | - | - | - |
+
+## 3. SR完了確認
+
+| SR ID | SR名 | 対応SP数 | 実装ファイル有無 | 状態 |
+|-------|------|---------|--------------|------|
+| {SR1} | 下位 | 3 | ✅ あり | ⚠️ 未実装 |
+
+## 4. 変更履歴
+
+| 版数 | 日付 | 変更内容 |
+|------|------|----------|
+| 1.0 | 2026-12-01 | 初版作成 |
+"""
+
+TSP_TCS = """# テスト仕様書
+
+## 3. テストケース
+
+| TC番号 | テスト項目 |
+|---|---|
+| TC-001 | a |
+| TC-002 | b |
+"""
+
+
+class BackupTest(Base):
+    def test_copies_with_relative_path_and_numbering(self):
+        self.add_chd("repo-a")
+        code, out, err = run("backup", "--cr-path", self.cp, "--files",
+                             f"06_design/repo-a/CHD-{UR1}.md,06_design/repo-a/none.md", "--today", "2026-12-20")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(out["backup"], "03_change-requirements/work/crs-rewrites/2026-12-20-1")
+        self.assertEqual(out["missing"], ["06_design/repo-a/none.md"])
+        self.assertTrue((self.cp / out["backup"] / f"06_design/repo-a/CHD-{UR1}.md").exists())
+        _, out2, _ = run("backup", "--cr-path", self.cp, "--files", f"06_design/repo-a/CHD-{UR1}.md",
+                         "--today", "2026-12-20")
+        self.assertTrue(out2["backup"].endswith("2026-12-20-2"))
+
+    def test_outside_is_error(self):
+        code, _, err = run("backup", "--cr-path", self.cp, "--files", "../x.md", "--today", "2026-12-20")
+        self.assertEqual(code, 1)
+        self.assertIn("外", err)
+
+    def test_nothing_to_copy(self):
+        _, out, _ = run("backup", "--cr-path", self.cp, "--files", "none.md", "--today", "2026-12-20")
+        self.assertIsNone(out["backup"])
+
+
+class ChdDiffTest(Base):
+    def setUp(self):
+        super().setUp()
+        self.write("06_design/repo-a/CHD-CR-T.md", index([f"CHD-{UR1}.md", f"CHD-{UR1}-2.md"]))
+        self.write(f"06_design/repo-a/CHD-{UR1}.md", chd_with_sec6(
+            [SP1, SP2], [(SP1, "a.c", "foo"), (SP1, "a.c", "shared"), (SP2, "b.c", "bar")],
+            [("api_x", "変更", "false"), ("api_y", "追加", "false")]))
+        self.write(f"06_design/repo-a/CHD-{UR1}-2.md", chd([SP3], [(SP3, "c.c", "baz")]))
+        code, out, err = run("backup", "--cr-path", self.cp, "--files", f"06_design/repo-a/CHD-{UR1}.md",
+                             "--today", "2026-12-20")
+        self.assertEqual(code, 0, err)
+        self.bk = out["backup"]
+
+    def diff(self, sps):
+        code, out, err = run("chd-diff", "--cr-path", self.cp, "--cr", CR, "--repo", "repo-a",
+                             "--backup", self.bk, "--sp-ids", ",".join(sps))
+        self.assertEqual(code, 0, err)
+        return out
+
+    def test_rows_and_dropped(self):
+        # SP1 の foo を消して qux を足す。shared は SP3（別のファイル）が持つので dropped に入らない
+        self.write(f"06_design/repo-a/CHD-{UR1}.md", chd_with_sec6(
+            [SP1, SP2], [(SP1, "a.c", "qux"), (SP2, "b.c", "bar")],
+            [("api_x", "変更（仕様: 新しい）", "true"), ("api_z", "追加", "false")]))
+        self.write(f"06_design/repo-a/CHD-{UR1}-2.md", chd([SP3], [(SP3, "c.c", "baz"), (SP3, "a.c", "shared")]))
+        out = self.diff([SP1, SP2])
+        self.assertEqual(out["compared"], [f"06_design/repo-a/CHD-{UR1}.md"])
+        s1 = out["sps"][SP1]
+        self.assertEqual(s1["added"], [["a.c", "qux"]])
+        self.assertEqual(s1["removed"], [["a.c", "foo"], ["a.c", "shared"]])
+        self.assertEqual([(d["symbol"], d["kind"], d["content"]) for d in s1["dropped"]], [("foo", "関数", "振る舞い")])
+        s2 = out["sps"][SP2]
+        self.assertEqual(len(s2["before_rows"]), 1)
+        self.assertEqual(s2["before_rows"], s2["after_rows"])
+        self.assertEqual(s2["added"], [])
+        sec6 = out["sec6"][0]
+        self.assertEqual([r[1] for r in sec6["added"]], ["`api_z`"])
+        self.assertEqual([r[1] for r in sec6["removed"]], ["`api_y`"])
+        self.assertEqual([c["name"] for c in sec6["changed"]], ["api_x"])
+
+    def test_missing_backup_dir_is_error(self):
+        code, _, _ = run("chd-diff", "--cr-path", self.cp, "--cr", CR, "--repo", "repo-a",
+                         "--backup", "nowhere", "--sp-ids", SP1)
+        self.assertEqual(code, 1)
+
+
+class TmSyncTest(Base):
+    def setUp(self):
+        super().setUp()
+        self.write("03_change-requirements/TM-CR-T.md", TM_TEXT)
+        self.write("09_test-spec/repo-a/TSP-CR-T.md", TSP_TCS)
+
+    def sync(self, sps):
+        code, out, err = run("tm-sync", "--cr-path", self.cp, "--cr", CR, "--repos", "repo-a,cross",
+                             "--sp-ids", ",".join(sps), "--today", "2026-12-20")
+        self.assertEqual(code, 0, err)
+        return out, (self.cp / "03_change-requirements/TM-CR-T.md").read_text(encoding="utf-8")
+
+    def test_rebuilds_rows_keeps_tcs_and_drops_missing(self):
+        self.add_chd("repo-a", sec4=[(SP1, "a.c", "foo"), (SP1, "b.c", "foo2"), (SP2, "b.c", "bar")])
+        out, text = self.sync([SP1])
+        self.assertTrue(out["changed"])
+        self.assertEqual(out["synced"], [SP1])
+        self.assertIn(f"| {SP1} | 一つめの仕様 | {SR1} | {UR1} | repo-a | a.c | foo | TC-001 |", text)
+        self.assertIn(f"| {SP1} | 一つめの仕様 | {SR1} | {UR1} | repo-a | b.c | foo2 | - |", text)
+        self.assertNotIn("古い名前", text)
+        self.assertNotIn("TC-009", text)
+        self.assertIn(f"| b.c | {SP1}, {SP2} | ⚠️ 要確認 | - |", text)
+        self.assertNotIn("（なし）", text)
+        self.assertIn("| 1.1 | 2026-12-20 |", text)
+        self.assertIn("**版数：** 1.1", text)
+        self.assertTrue((self.cp / out["backup"] / "03_change-requirements/TM-CR-T.md").exists())
+
+    def test_no_change_rows_gives_dash_and_clears_conflict(self):
+        tm = TM_TEXT.replace("| （なし） | - | - | - |", f"| a.c | {SP1}, {SP2} | ⚠️ 要確認 | 調整済み |").replace(
+            f"| {SP2} | 二つめの仕様 | {SR1} | {UR1} | repo-a | b.c | bar | - |",
+            f"| {SP2} | 二つめの仕様 | {SR1} | {UR1} | repo-a | a.c | bar | - |")
+        self.write("03_change-requirements/TM-CR-T.md", tm)
+        self.add_chd("repo-a", sec4=[(SP1, "-", "-"), (SP2, "a.c", "bar")])
+        _, text = self.sync([SP1])
+        self.assertIn(f"| {SP1} | 一つめの仕様 | {SR1} | {UR1} | - | - | - | - |", text)
+        self.assertNotIn("調整済み", text)
+        self.assertIn("| （なし） | - | - | - |", text)
+
+    def test_keeps_note_of_conflict_row(self):
+        tm = TM_TEXT.replace("| （なし） | - | - | - |", f"| a.c | {SP1}, {SP2} | ⚠️ 要確認 | 調整済み |").replace(
+            f"| {SP2} | 二つめの仕様 | {SR1} | {UR1} | repo-a | b.c | bar | - |",
+            f"| {SP2} | 二つめの仕様 | {SR1} | {UR1} | repo-a | a.c | bar | - |")
+        self.write("03_change-requirements/TM-CR-T.md", tm)
+        self.add_chd("repo-a", sec4=[(SP1, "a.c", "foo"), (SP2, "a.c", "bar")])
+        _, text = self.sync([SP1])
+        self.assertIn(f"| a.c | {SP1}, {SP2} | ⚠️ 要確認 | 調整済み |", text)
+
+    def test_no_tm(self):
+        (self.cp / "03_change-requirements/TM-CR-T.md").unlink()
+        code, out, _ = run("tm-sync", "--cr-path", self.cp, "--cr", CR, "--repos", "repo-a",
+                           "--sp-ids", SP1, "--today", "2026-12-20")
+        self.assertEqual(code, 0)
+        self.assertFalse(out["changed"])
+
+
+class RecordAfterFixTest(Base):
+    def test_recorded_fix_is_not_listed_again(self):
+        self.add_chd("repo-a")
+        self.record("chd:repo-a")
+        self.write("09_test-spec/repo-a/TSP-CR-T.md", TSP)
+        self.record("tsp:repo-a", "--from", "chd:repo-a")
+        self.set_crs(sp1_after="値を 20 にする")
+        self.assertIn(("chd:repo-a", SP1), self.rewritten(self.scan()))
+        self.record("chd:repo-a", "--sp-ids", SP1)
+        self.record("tsp:repo-a", "--sp-ids", SP1, "--from", "chd:repo-a")
+        self.assertEqual(self.scan()["rewritten"], [])
