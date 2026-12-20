@@ -315,11 +315,11 @@ If 非承認:
 ## Step 2: Extract items not yet reflected in CRS
 
 Let `FEEDBACK_STEP_NUM` = `5`（`DOC_TYPE` が `arch`）／`6b`（`design`・`code`）／`9`（`test`）。
-Read `~/.claude/skills/xddp-common/procedures/propagate-crs-deletions.md`, apply "## Propagate CRS Deletions" with:
+Read `~/.claude/skills/xddp-common/procedures/propagate-crs-changes.md`, apply "## Propagate CRS Changes" with:
   CR: {CR}, CR_PATH: {CR_PATH}, TODAY: {TODAY}, REPOS_KEYS: {REPOS_KEYS}, IS_MULTI: {IS_MULTI}, REPOS_MAP: {REPOS_MAP},
   WORKSPACE_ROOT: {WORKSPACE_ROOT}, XDDP_DIR: {XDDP_DIR}, DOCS_DIR: {DOCS_DIR},
   VCS_TYPE: {VCS_TYPE}, VCS_BASE_BRANCH: {VCS_BASE_BRANCH}, VCS_AUTO_BRANCH: {VCS_AUTO_BRANCH}, VCS_BRANCH_PREFIX: {VCS_BRANCH_PREFIX},
-  STEP_NUM: {FEEDBACK_STEP_NUM}, CAN_DEFER: true, ASK_DEFERRED: true
+  STEP_NUM: {FEEDBACK_STEP_NUM}, CAN_DEFER: true, ASK_DEFERRED: true, INCLUDE_ADDITIONS: false
 → let `PROPAGATION_NOTE_BEFORE`, `REMAINING_DROPPED_IDS`.
 `TARGET_FILES` のうち、この手順で消えたファイルは除く。
 
@@ -338,8 +338,8 @@ Read all TARGET_FILES（per-repo + cross）と `{CR_PATH}/03_change-requirements
 `xddp-05-arch/SKILL.md` Step C・`xddp-06-design/SKILL.md` Step C と同一の抽出ロジックを適用する。
 CRSにまだ反映されていない項目（新規制約・NF要求・I/F仕様・エラー条件・スコープ外化項目）を
 `FEEDBACK_ITEMS` として抽出する。各アイテムは:
-`種別: {追加UR/追加SR/追加SP/廃止SR/廃止SP} | 内容: ... | 根拠: {DSN/CHD} §X [{repo}][cross]`
-（`DOC_TYPE = code` の場合、根拠列は Step 1-codeで同期済みのCHD内容を指すため `CHD §X` を用いる。
+`種別: {追加UR/追加SR/追加SP/廃止SR/廃止SP} | 内容: ... | 根拠: DSN §X [{repo}][cross]`（DSN の項目）または `根拠: {CHD のファイル名} §X [{repo}]`（CHD の項目。`{CHD のファイル名}` はバッチファイルの実際の名前。例 `CHD-CR-2026-970-UR-001.md §3.2 [repo-a]`。cross/CHD の項目は `CHD-{CR}-cross.md §X [cross]`）
+（`DOC_TYPE = code` の場合、根拠列は Step 1-codeで同期済みのCHD内容を指すため CHD の項目の書式を用いる。
 Step 1-code自体でCHDが最新化されているため、抽出対象は `design` と全く同一の内容になる）
 
 どの `DOC_TYPE` でも、`REMAINING_DROPPED_IDS` の ID を 追加UR/追加SR/追加SP にしない（CRS から消えた要素。戻すなら人が `/xddp-revise {CR} req` で戻す）。
@@ -404,11 +404,12 @@ TODAY: {TODAY}
 AUTHOR_NOTE: {DOC_TYPE}成果物の人手修正内容を反映（xddp-feedback）
 ```
 
-Read `~/.claude/skills/xddp-common/procedures/propagate-crs-deletions.md`, apply "## Propagate CRS Deletions" with:
+Read `~/.claude/skills/xddp-common/procedures/propagate-crs-changes.md`, apply "## Propagate CRS Changes" with:
   CR: {CR}, CR_PATH: {CR_PATH}, TODAY: {TODAY}, REPOS_KEYS: {REPOS_KEYS}, IS_MULTI: {IS_MULTI}, REPOS_MAP: {REPOS_MAP},
   WORKSPACE_ROOT: {WORKSPACE_ROOT}, XDDP_DIR: {XDDP_DIR}, DOCS_DIR: {DOCS_DIR},
   VCS_TYPE: {VCS_TYPE}, VCS_BASE_BRANCH: {VCS_BASE_BRANCH}, VCS_AUTO_BRANCH: {VCS_AUTO_BRANCH}, VCS_BRANCH_PREFIX: {VCS_BRANCH_PREFIX},
-  STEP_NUM: {FEEDBACK_STEP_NUM}, CAN_DEFER: true, ASK_DEFERRED: false
+  STEP_NUM: {FEEDBACK_STEP_NUM}, CAN_DEFER: true, ASK_DEFERRED: false, INCLUDE_ADDITIONS: true
+  ADDITION_HINTS: {`DOC_TYPE` が design・code なら、spec-writer の報告の「追加した要素」の SP ごとの根拠 `{CHD のファイル名} §X [{repo}]` から作った SP-ID → [{repo, file, section}]（cross の根拠は入れない）。arch・test・spec-writer を呼ばなかったときは空}
 → let `PROPAGATION_NOTE`.
 
 ## Step 5: Regenerate TM（DOC_TYPE = design / code のみ）
@@ -479,6 +480,8 @@ Read `~/.claude/skills/xddp-common/procedures/invoke-reviewer.md`, apply "## Inv
   されているため必ず報告する
 - 更新後の CRS バージョン（Step 4 が実行された場合のみ）
 - spec-writer の報告の「削除した要素」（Step 4 が実行された場合のみ。なしでなければそのまま示す）
+- spec-writer の報告の「追加した要素」（Step 4 が実行された場合のみ。なしでなければそのまま示す）
+- spec-writer の報告の「書き換えた要素」（Step 4 が実行された場合のみ。なしでなければ）: `DOC_TYPE` が `test` なら、そのまま示して「書き換えた要素は DSN・CHD・TSP・コードに自動では入りません。下流を直す必要があれば `/xddp-revise`・該当工程のやり直し等で直してください（既に直っていれば対応は要りません）」と添える。`arch` なら、Glob `{CR_PATH}/06_design/*/CHD-{CR}*.md` が1件以上あれば同じく示して添え、0件なら示さない（示さない場合は、書き換えた要素の ID だけを「案内しなかった書き換え: {件数} 件（{ID の一覧}。出どころの DSN の後の下流が無い）」の1行で示す）。`design`・`code` なら示さず、書き換えた要素の ID だけを「案内しなかった書き換え: {件数} 件（{ID の一覧}。下流が出どころ）」の1行で示す
 - `PROPAGATION_NOTE_BEFORE`（Step 2）・`PROPAGATION_NOTE`（Step 4）が空でなければ、そのまま示す
 - CRS レビュー結果サマリー（🔴/🟡件数、Step 7 が実行された場合のみ）
 - 🔴/🟡がある場合: `修正が必要な場合は /xddp-revise {CR} req を実行してください。`

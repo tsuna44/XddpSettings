@@ -1138,11 +1138,11 @@ TODAY: {TODAY}
 AUTHOR_NOTE: スペックアウト結果を反映。影響範囲・SP更新。
 ```
 
-Read `~/.claude/skills/xddp-common/procedures/propagate-crs-deletions.md`, apply "## Propagate CRS Deletions" with:
+Read `~/.claude/skills/xddp-common/procedures/propagate-crs-changes.md`, apply "## Propagate CRS Changes" with:
   CR: {CR}, CR_PATH: {CR_PATH}, TODAY: {TODAY}, REPOS_KEYS: {REPOS_KEYS}, IS_MULTI: {IS_MULTI}, REPOS_MAP: {REPOS_MAP},
   WORKSPACE_ROOT: {WORKSPACE_ROOT}, XDDP_DIR: {XDDP_DIR}, DOCS_DIR: {DOCS_DIR},
   VCS_TYPE: {VCS_TYPE}, VCS_BASE_BRANCH: {VCS_BASE_BRANCH}, VCS_AUTO_BRANCH: {VCS_AUTO_BRANCH}, VCS_BRANCH_PREFIX: {VCS_BRANCH_PREFIX},
-  STEP_NUM: 4b, CAN_DEFER: true, ASK_DEFERRED: true
+  STEP_NUM: 4b, CAN_DEFER: true, ASK_DEFERRED: true, INCLUDE_ADDITIONS: true
 → let `PROPAGATION_NOTE`.
 （下流の成果物〔CHD・TM・TSP〕がまだ無ければ何もしない。工程4 を下流の成果物の後でやり直したときだけ見つかる）
 
@@ -1224,6 +1224,8 @@ Else:
 ## Step E: Report in Japanese
 Report: repos investigated, waves executed per repo, affected file count per repo, cross/ synthesis result, review rounds.
 Step B の spec-writer の報告の「削除した要素」（消した ID・タイトル・理由、付記C に残った ID、子の無くなった SR・UR）を、なしでなければそのまま示す。
+Step B の spec-writer の報告の「追加した要素」を、なしでなければそのまま示す。
+Step B の spec-writer の報告の「書き換えた要素」がなしでなければ: Glob `{CR_PATH}/05_architecture/*/DSN-{CR}*.md` と Glob `{CR_PATH}/06_design/*/CHD-{CR}*.md` のどちらかが1件以上あれば、そのまま示して「書き換えた要素は DSN・CHD・TSP・コードに自動では入りません。下流を直す必要があれば `/xddp-revise`・該当工程のやり直し等で直してください（既に直っていれば対応は要りません）」と添える。どちらも0件なら示さない。示さない場合は、書き換えた要素の ID だけを「案内しなかった書き換え: {件数} 件（{ID の一覧}。下流が無い）」の1行で示す。
 Step B の `PROPAGATION_NOTE` が空でなければ、そのまま示す。
 加えて repo ごとに次を報告する（値は `specout_bfs.py run-list --repo-dir {CR_PATH}/04_specout/{repo}` の出力・採用した各調査の
 `ripple/{名前}/discovery-log.md`・`ripple/{名前}/work/metrics.jsonl`・`ripple/{名前}/work/verify-sweep.json`・`work/ripple-summary.json`・

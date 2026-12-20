@@ -3,8 +3,8 @@ crs_dropped_refs.py — CRS から消えた UR・SR・SP の下流の成果物�
 
 下流の成果物（CHD・TM・TSP。DSN と cross CHD は本文の言及を挙げるだけ）に `{CR}-(UR|SR|SP)-…` の形で
 書かれた ID のうち、今の CRS（`03_change-requirements/CRS-{CR}.md` の「## 2.」）に無いもの（消えた ID）を
-挙げ、場所ごとに扱いを分類する。共通プロシージャ「## Propagate CRS Deletions」
-（`xddp-common/procedures/propagate-crs-deletions.md`）が呼ぶ。
+挙げ、場所ごとに扱いを分類する。共通プロシージャ「## Propagate CRS Changes」
+（`xddp-common/procedures/propagate-crs-changes.md`）が呼ぶ。
 
 見る: `05_architecture/{repo}/` 直下の DSN（言及だけ）、`06_design/{repo}/` の CHD インデックスと内容ファイル、
 `06_design/cross/` の cross CHD（言及だけ）、`03_change-requirements/TM-{CR}.md`、
@@ -60,26 +60,22 @@ import json
 import re
 import shutil
 import sys
-from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import artifact_lint  # noqa: E402
 import chd_files  # noqa: E402
+import md_tables  # noqa: E402
+from md_tables import (  # noqa: E402,F401
+    H2_NUM_RE, H3_NUM_RE, HEADING_RE, HISTORY_HEADING_RE, INT_RE, SEP_ROW_RE, VERSION_LINE_RE,
+    bump_version, col, find_section, is_sep_row, is_table_line, join_row, sections, table_in,
+)
 
 RECORD_DIR = Path("03_change-requirements") / "work" / "crs-deletions"
 CODE_TARGETS_FILE = "code-targets.json"
 KEPT_FILE = "kept.json"
 DEFERRED_FILE = "deferred.json"
-
-HEADING_RE = re.compile(r"^(#{1,6}) ")
-H2_NUM_RE = re.compile(r"^## (\d+)\.")
-H3_NUM_RE = re.compile(r"^### (\d+\.\d+)")
-SEP_ROW_RE = re.compile(r"^\|?[\s:|\-]+\|?$")
-INT_RE = re.compile(r"\d+")
-HISTORY_HEADING_RE = re.compile(r"^## \d+\. 変更履歴")
-VERSION_LINE_RE = re.compile(r"^(\*\*版数[：:]\*\*\s*)(\S+)(.*)$")
 
 
 class InputError(Exception):
@@ -104,83 +100,6 @@ def ids_in(text: str, rx) -> list:
         if m.group(0) not in out:
             out.append(m.group(0))
     return out
-
-
-def join_row(cells: list) -> str:
-    return "| " + " | ".join(c.replace("|", r"\|") for c in cells) + " |"
-
-
-def is_table_line(line: str) -> bool:
-    return line.strip().startswith("|")
-
-
-def is_sep_row(line: str) -> bool:
-    s = line.strip()
-    return s.startswith("|") and "-" in s and bool(SEP_ROW_RE.match(s))
-
-
-def sections(lines: list, level: int) -> list:
-    """(見出しの行, 次の同じか上の階層の見出しの行) の一覧。level は 2 か 3。"""
-    heads = []
-    for i, line in enumerate(lines):
-        m = HEADING_RE.match(line)
-        if m:
-            heads.append((i, len(m.group(1))))
-    out = []
-    for k, (i, lv) in enumerate(heads):
-        if lv != level:
-            continue
-        end = len(lines)
-        for j, lv2 in heads[k + 1:]:
-            if lv2 <= level:
-                end = j
-                break
-        out.append((i, end))
-    return out
-
-
-def find_section(lines: list, rx, level: int, key: str):
-    for s, e in sections(lines, level):
-        m = rx.match(lines[s])
-        if m and m.group(1) == key:
-            return s, e
-    return None
-
-
-def table_in(lines: list, start: int, end: int):
-    """[start, end) の最初の表（次の見出しより前）。(ヘッダーの行番号, ヘッダーのセル, データ行の行番号の一覧)。"""
-    i = start + 1
-    while i < end:
-        if HEADING_RE.match(lines[i]):
-            return None
-        if is_table_line(lines[i]):
-            break
-        i += 1
-    else:
-        return None
-    if i >= end:
-        return None
-    header_idx = i
-    header = chd_files.split_row(lines[i])
-    rows = []
-    j = i + 1
-    while j < end and is_table_line(lines[j]):
-        if not is_sep_row(lines[j]):
-            rows.append(j)
-        j += 1
-    return header_idx, header, rows
-
-
-def col(header: list, *names):
-    for name in names:
-        for k, h in enumerate(header):
-            if name == h.strip():
-                return k
-    for name in names:
-        for k, h in enumerate(header):
-            if name in h:
-                return k
-    return None
 
 
 def remove_ids(text: str, ids, rx) -> str:
@@ -227,16 +146,6 @@ def remove_tc(text: str, tcs) -> str:
             else:
                 out = out[:s] + out[e:]
     return out.strip()
-
-
-def bump_version(v: str):
-    try:
-        d = Decimal(v)
-    except InvalidOperation:
-        return None
-    places = len(v.split(".")[1]) if "." in v else 1
-    q = Decimal(1).scaleb(-max(places, 1))
-    return str((d + Decimal("0.1")).quantize(q))
 
 
 # ---------------------------------------------------------------------------
@@ -942,45 +851,12 @@ class Analysis:
 
     # --- 変更履歴 ------------------------------------------------------------
     def _history(self, d: Doc):
-        L = d.lines
         ids = d.edit_ids or sorted(self.selected)
-        hist = None
-        for s, e in sections(L, 2):
-            if HISTORY_HEADING_RE.match(L[s]):
-                hist = (s, e)
-        new_ver = None
-        for k, ln in enumerate(L):
-            m = VERSION_LINE_RE.match(ln)
-            if m:
-                new_ver = bump_version(m.group(2))
-                break
-        t = hist and table_in(L, *hist)
-        if t:
-            h = t[1]
-            c_ver = col(h, "版数")
-            last = [r for r in t[2] if r not in d.deleted]
-            if last and c_ver is not None:
-                cells = chd_files.split_row(L[last[-1]])
-                if c_ver < len(cells):
-                    v = bump_version(cells[c_ver].strip())
-                    if v:
-                        new_ver = v
-            row = []
-            text = f"CRS から消えた {'、'.join(ids)} の設計を削除（{self.today}）"
-            for name in h:
-                n = name.strip()
-                row.append({"版数": new_ver or "-", "日付": self.today, "変更者": "AI",
-                            "変更内容": text}.get(n, "-"))
-            insert_at = (last[-1] if last else t[0] + 1)
-            L.insert(insert_at + 1, join_row(row))
+        text = f"CRS から消えた {'、'.join(ids)} の設計を削除（{self.today}）"
+        insert_at = md_tables.add_history(d.lines, text, self.today, skip=d.deleted)
+        if insert_at is not None:
             # 行を足したので、それより後ろの消す行番号をずらす
             d.deleted = {x + 1 if x > insert_at else x for x in d.deleted}
-        if new_ver:
-            for k, ln in enumerate(L):
-                m = VERSION_LINE_RE.match(ln)
-                if m:
-                    L[k] = f"{m.group(1)}{new_ver}{m.group(3)}"
-                    break
 
     today = ""
 

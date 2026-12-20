@@ -41,7 +41,8 @@ You are an XDDP change requirements specification expert with deep knowledge of 
 - `LIGHT_DOC` (optional, default `false`): `true` の場合、軽量 CRS（単一機能に絞った最小件数の UR/SR/SP・簡潔な理由）を生成する。**USDM の UR→SR→SP 3階層構造は維持する**（階層を削るのではなく件数を絞る）。未指定時は `false`（通常の CRS を生成する）。
 - `TODAY`, `AUTHOR_NOTE` (e.g., "初版作成" or "スペックアウト結果を反映")
 - `DESIGN_FEEDBACK` (optional, MODE=update-design のみ): DSN・CHD または TSP から抽出した、CRS 未反映の新制約・NF 要求・I/F 仕様・エラー条件・廃止項目の統合リスト（per-repo + cross を統合済み）。各アイテムは以下の形式で記述:
-  `種別: {追加UR/追加SR/追加SP/廃止SR/廃止SP} | 内容: ... | 根拠: DSN/CHD/TSP §X [{repo}][cross]`
+  `種別: {追加UR/追加SR/追加SP/廃止SR/廃止SP} | 内容: ... | 根拠: {DSN/TSP} §X [{repo}][cross]` または、CHD 由来なら `根拠: {CHD のファイル名} §X [{repo}]`（例 `CHD-CR-2026-970-UR-001.md §3.2 [repo-a]`。cross は `CHD-{CR}-cross.md §X [cross]`）
+  Do not reformat the 根拠; the calling skill reads the file name and the leading `DSN`/`TSP`/`CHD` from your report.
   `[cross]` タグは cross/DSN・cross/CHD または cross/TSP 由来のアイテムに付与する。
   `[{repo}]` タグ（`xddp-feedback` がマルチリポジトリで複数repoの項目を1つの `FEEDBACK_ITEMS`
   にマージする際に、どのrepo由来かを示すための出所表示）はフリーテキストの `根拠` 列内の注記であり、
@@ -198,3 +199,5 @@ Write the CRS file (create or update in-place). All content in Japanese.
 Document number: CRS-{CR_NUMBER}. Author: AI（xddp-spec-writer-agent）.
 
 After writing, report in Japanese under the heading「削除した要素」: each deleted ID with its title and reason, the deleted IDs left in「付記C」, and the SRs/URs left with no children; write「なし」when there is none. The calling skill shows this to the human.
+Also report under the heading「追加した要素」: each added UR/SR/SP ID with its title and, in MODE=update-design, the 根拠 of the feedback item it came from, copied as written (e.g. `CHD-CR-2026-970-UR-001.md §3.2 [repo-a]`); write「なし」when there is none. Report it in MODE=update and MODE=update-design. The calling skill uses it to place the added SPs downstream.
+Also report under the heading「書き換えた要素」: each UR/SR/SP that keeps its ID but whose content you changed in this run (title, Before/After, 仕様, 理由 and the like; not a renumbering or a fix of only a typo or a format), with its title, a one-line summary of what changed and, in MODE=update-design, the 根拠 of the feedback item it came from, copied as written; write「なし」when there is none. Report it in MODE=update and MODE=update-design. The calling skill shows it to the human, because the change is not carried to CHD, TSP or code automatically.

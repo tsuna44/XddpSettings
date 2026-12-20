@@ -621,6 +621,7 @@ DESIGN_MAX_SP_PER_FILE: 10
 ```
 
 1つのUR内のSP数がこの値を超える場合、CHD生成をバッチファイルに分割する
+工程6 の後に CRS に足した SP の置き先（最後のバッチが満杯なら新しいバッチ）を決めるのにも使う。
 （`CHD-{CR}-{UR-ID}.md` → `CHD-{CR}-{UR-ID}-1.md`, `-2.md`, ...）。
 1回の `xddp-designer-agent` 呼び出しが処理するSP数の上限。
 デフォルト: `10`
@@ -701,7 +702,7 @@ VCS_TYPE: auto
 
 工程7 の始めには、repo ごとにコードを書く前のコミットを `07_coding/{repo}/work/base-commit.json` に記録する
 （`none` では記録しない）。CRS から UR・SR・SP を消したとき（工程7 より後）、その SP だけが変えたコードを
-このコミットの内容に戻す（共通プロシージャ「## Propagate CRS Deletions」）。`none` の repo は、戻す対象の一覧を示して人が戻す。
+このコミットの内容に戻す（共通プロシージャ「## Propagate CRS Changes」）。`none` の repo は、戻す対象の一覧を示して人が戻す。
 
 > ℹ️ 現時点で自動ブランチ作成・自動コミット・巻き戻しに対応しているのは Git のみです。Subversion 等
 > 他の VCS をお使いの場合は `VCS_TYPE: none` を指定してください（ブランチ・コミットは従来どおり

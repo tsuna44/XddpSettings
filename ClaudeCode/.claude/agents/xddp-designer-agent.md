@@ -65,6 +65,9 @@ You are an XDDP change design document author. You translate high-level requirem
 - `BACKFILL_SP_IDS` (optional): 指定時は既存 `OUTPUT_FILE` を Read し、当該SPの設計のみを Edit で
   追記する補完モード（`REVIEW_FILE` と排他。`UR_SCOPE` の代わりにこちらで対象SPを特定する）。
   詳細は Method 末尾の「`BACKFILL_SP_IDS` モードの分岐」を参照。
+- `BACKFILL_HINTS` (optional, with `BACKFILL_SP_IDS` or `UR_SCOPE` from "## Propagate CRS Changes"): per SP, the CRS text and where the CRS got it from (e.g. `CHD-CR-2026-970-UR-002.md §3.2 [repo-a]`).
+- `BACKFILL_SOURCE_FILES` (optional): other batch files of the same repo that may already describe the change of the SP without its ID.
+- `BACKFILL_AFTER_REVIEW` (optional, `true`): the CHD has already been reviewed. Use the version rule for this case in "### Output" (with `BACKFILL_SP_IDS` or `UR_SCOPE`).
 - `LIGHT_DOC` (optional, default `false`): `true` の場合、単一設計案のみを前提とし（代替案比較を
   省略。Method Step 2 参照）、Section 7（確認項目）を最もリスクの高い項目のみに絞った軽量 CHD を
   生成する（Method Step 7 参照）。未指定時は `false`（通常の詳細 CHD を生成する）。
@@ -108,6 +111,7 @@ You are an XDDP change design document author. You translate high-level requirem
            `DSN-{CR_NUMBER}-approach-A.md` を特定して読む。approach-A.md の採用理由・設計指針を使う。
    - `DSN_REVISION_FILE` が提供されている場合（上のどの分岐の後でも）: このファイルを読む。採用案・comparison.md と食い違う箇所は、このファイルの記述に従う。
 3. Map every SP in `UR_SCOPE` to design tasks (only SPs listed in `UR_SCOPE`; ignore other SPs in CRS — they are handled by other batch invocations).
+   If `BACKFILL_SOURCE_FILES` is given, do step 4a of「`BACKFILL_SP_IDS` モードの分岐」for each SP in `UR_SCOPE` (move the design into OUTPUT_FILE instead of writing it twice).
 4. For each changed file:
    - If `SPO_FILE` is provided: Refer to SPO (SPO_FILE and SPO_MODULES_DIR) to understand the current implementation. Capture the current interface definitions and data structures at design level for the Before spec.
    - If `SPO_FILE` is not provided (新規開発モード): Before 状態は「なし（新規実装）」として CHD を作成する。SPO_MODULES_DIR も参照しない。Before インタフェース定義は省略し、After のみを記述する。
@@ -153,7 +157,12 @@ You are an XDDP change design document author. You translate high-level requirem
    読み替える（`UR_SCOPE` は使わない）。
 4. Step 4〜7（Before/After設計・データ設計・インタフェース設計・確認項目）は当該SPのみについて実行し、
    既存 `OUTPUT_FILE` の該当セクション（第3章に新規SP節を追加、第4章・第7章に行を追加）へ
-   Edit で追記する（既存の他SPのセクション・行は変更しない）。
+   Edit で追記する（4a. の場合を除き、既存の他SPのセクション・行は変更しない）。
+4a. Before adding a section for an SP, check whether OUTPUT_FILE or `BACKFILL_SOURCE_FILES` already describe the change of that SP without its ID
+    (for example, the CRS got the SP from this CHD: the design is in another SP's section or in §4/§7 rows with a different 仕様ID).
+    If so, do not write the design twice: move or split it into a section for the SP (`### 3.N {SP-ID}：{仕様名}`) in OUTPUT_FILE, and set the SP-ID in its §4 and §7 rows.
+    Rows that also belong to the other SP keep that SP's ID (add a row for the new SP instead of changing the ID).
+    When you move from a file in `BACKFILL_SOURCE_FILES`, remove the moved part from it, update its 「該当変更」 in INDEX_FILE if it changes, and list the file in your reply.
 5. Output は下記「Output」節の `BACKFILL_SP_IDS` モード版数規則に従う。
 
 ### `REGRESSION_DIGEST` モードの分岐
@@ -221,3 +230,7 @@ approach/comparison ファイル）、CHD-{CR_NUMBER}.md（INDEX_FILE））。�
 `1.0 | {日付} | AI | Step A2 カバレッジ検証によりSP-{ID}を追記` の行を追加する。
 追記によって「該当変更」が `なし`→`あり` に変わる場合は、上記と同様に `INDEX_FILE` の該当行も
 Edit で更新する。
+
+When `BACKFILL_AFTER_REVIEW` is `true`, use this rule instead of the rule above (keeping 1.0), in both the `BACKFILL_SP_IDS` mode and a `UR_SCOPE` generation:
+- A file you create: version 1.0 (the normal first version).
+- An existing file you changed (OUTPUT_FILE or a file in `BACKFILL_SOURCE_FILES`): increase the version by 0.1 (the same as the `REVIEW_FILE` mode) and add a row「{版数} | {日付} | AI | CRS に足した SP（{SP-ID}）の設計を追加」to 第9章 (for a source file:「… の設計を {OUTPUT_FILE のファイル名} へ移した」).

@@ -539,11 +539,11 @@ Let `O` = `{CR_PATH}/04_specout/{repo}`、`PY` = `command -v python3 || command 
    document agent は起動しない）。
 4. 続けて下記の CRS へのフィードバックを行う。採用案の影響は DSN（反映モードで書かれた影響範囲）を通じて CRS に入る。
 
-Read `~/.claude/skills/xddp-common/procedures/propagate-crs-deletions.md`, apply "## Propagate CRS Deletions" with:
+Read `~/.claude/skills/xddp-common/procedures/propagate-crs-changes.md`, apply "## Propagate CRS Changes" with:
   CR: {CR}, CR_PATH: {CR_PATH}, TODAY: {TODAY}, REPOS_KEYS: {REPOS_KEYS}, IS_MULTI: {IS_MULTI}, REPOS_MAP: {REPOS_MAP},
   WORKSPACE_ROOT: {WORKSPACE_ROOT}, XDDP_DIR: {XDDP_DIR}, DOCS_DIR: {DOCS_DIR},
   VCS_TYPE: {VCS_TYPE}, VCS_BASE_BRANCH: {VCS_BASE_BRANCH}, VCS_AUTO_BRANCH: {VCS_AUTO_BRANCH}, VCS_BRANCH_PREFIX: {VCS_BRANCH_PREFIX},
-  STEP_NUM: 5, CAN_DEFER: true, ASK_DEFERRED: true
+  STEP_NUM: 5, CAN_DEFER: true, ASK_DEFERRED: true, INCLUDE_ADDITIONS: false
 → let `PROPAGATION_NOTE_BEFORE`, `REMAINING_DROPPED_IDS`.
 
 Read all per-repo DSN files: 各 {repo} の comparison.md（2案以上の場合）または approach-A.md（1案の場合）
@@ -568,11 +568,11 @@ AUTHOR_NOTE: 方式検討フィードバックを反映。採用方式に基づ�
 ```
 
 Whether or not the spec-writer ran:
-Read `~/.claude/skills/xddp-common/procedures/propagate-crs-deletions.md`, apply "## Propagate CRS Deletions" with:
+Read `~/.claude/skills/xddp-common/procedures/propagate-crs-changes.md`, apply "## Propagate CRS Changes" with:
   CR: {CR}, CR_PATH: {CR_PATH}, TODAY: {TODAY}, REPOS_KEYS: {REPOS_KEYS}, IS_MULTI: {IS_MULTI}, REPOS_MAP: {REPOS_MAP},
   WORKSPACE_ROOT: {WORKSPACE_ROOT}, XDDP_DIR: {XDDP_DIR}, DOCS_DIR: {DOCS_DIR},
   VCS_TYPE: {VCS_TYPE}, VCS_BASE_BRANCH: {VCS_BASE_BRANCH}, VCS_AUTO_BRANCH: {VCS_AUTO_BRANCH}, VCS_BRANCH_PREFIX: {VCS_BRANCH_PREFIX},
-  STEP_NUM: 5, CAN_DEFER: true, ASK_DEFERRED: false
+  STEP_NUM: 5, CAN_DEFER: true, ASK_DEFERRED: false, INCLUDE_ADDITIONS: true
 → let `PROPAGATION_NOTE`.
 
 ## Step D: Regenerate CRS Excel (UR-016)
@@ -594,6 +594,8 @@ Next command → `/xddp-06-design {CR}`
 Report: repos, adopted approach per repo, DSN files, review rounds, CRS feedback items.
 `PROPAGATION_NOTE_BEFORE`・`PROPAGATION_NOTE`（Step C）が空でなければ、そのまま示す。
 Step C の spec-writer の報告の「削除した要素」（消した ID・タイトル・理由、付記C に残った ID、子の無くなった SR・UR）を、なしでなければそのまま示す。
+Step C の spec-writer の報告の「追加した要素」を、なしでなければそのまま示す。
+Step C の spec-writer の報告の「書き換えた要素」がなしでなければ: Glob `{CR_PATH}/06_design/*/CHD-{CR}*.md` が1件以上あれば、そのまま示して「書き換えた要素は DSN・CHD・TSP・コードに自動では入りません。下流を直す必要があれば `/xddp-revise`・該当工程のやり直し等で直してください（既に直っていれば対応は要りません）」と添える。0件なら示さない。示さない場合は、書き換えた要素の ID だけを「案内しなかった書き換え: {件数} 件（{ID の一覧}。出どころの DSN の後の下流が無い）」の1行で示す。
 加えて、Step A-ripple で実行した波紋調査（repo・案・調査の名前・要約のパス）と、Step C で採用を変えた調査（`ADOPTION_CHANGES`）・
 SPO の仕上げで書き直した節（`REWRITTEN_SECTIONS`）・退避した SPO（`SPO_BACKUP`）を報告する（SPO の AI レビューは行っていない。
 `/xddp-review {CR} specout` で確認できる）。

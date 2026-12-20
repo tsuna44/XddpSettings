@@ -123,14 +123,14 @@ Update the corresponding review file for the document type:
 ## 5. Increment version
 Add 変更履歴 entry: version +0.1, today, author "人", description of changes.
 
-## 5.5. Propagate CRS Deletions (DOC_TYPE = req only)
+## 5.5. Propagate CRS Changes (DOC_TYPE = req only)
 
 If `DOC_TYPE` is `req` (whether or not elements were deleted; the script returns nothing when no downstream artifact has a deleted ID):
-Read `~/.claude/skills/xddp-common/procedures/propagate-crs-deletions.md`, apply "## Propagate CRS Deletions" with:
+Read `~/.claude/skills/xddp-common/procedures/propagate-crs-changes.md`, apply "## Propagate CRS Changes" with:
   CR: {CR}, CR_PATH: {CR_PATH}, TODAY: {TODAY}, REPOS_KEYS: {REPOS_KEYS}, IS_MULTI: {IS_MULTI}, REPOS_MAP: {REPOS_MAP},
   WORKSPACE_ROOT: {WORKSPACE_ROOT}, XDDP_DIR: {XDDP_DIR}, DOCS_DIR: {DOCS_DIR},
   VCS_TYPE: {VCS_TYPE}, VCS_BASE_BRANCH: {VCS_BASE_BRANCH}, VCS_AUTO_BRANCH: {VCS_AUTO_BRANCH}, VCS_BRANCH_PREFIX: {VCS_BRANCH_PREFIX},
-  STEP_NUM: 3, CAN_DEFER: true, ASK_DEFERRED: true
+  STEP_NUM: 3, CAN_DEFER: true, ASK_DEFERRED: true, INCLUDE_ADDITIONS: true
 → let `PROPAGATION_NOTE`.
 
 ## 6. Report in Japanese

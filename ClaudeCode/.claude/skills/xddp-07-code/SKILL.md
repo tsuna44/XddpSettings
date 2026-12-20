@@ -94,7 +94,7 @@ For each `{repo}` in `VCS_TARGET_REPOS`:
    If `STATUS` is `clean` and `head` is not null: Write `{"head": "{head}", "branch": {branch を JSON の文字列か null で}, "recorded": "{TODAY}"}` to that file.
    Otherwise do not write it, and tell the user that the commit before coding could not be recorded (`STATUS` が `dirty`/`unknown`, or no commit yet), so a later revert of SPs deleted from the CRS falls back to the branch point.
    Do not overwrite an existing file (a rerun of 工程7 keeps the commit from before the first coding).
-   （CRS から消えた SP のコードを戻す先〔共通プロシージャ「## Propagate CRS Deletions」〕に使う。コードを書く前なので、`head` は CR が変える前のコミットである）
+   （CRS から消えた SP のコードを戻す先〔共通プロシージャ「## Propagate CRS Changes」〕に使う。コードを書く前なので、`head` は CR が変える前のコミットである）
 
 **設計メモ（`{REPO_VCS_TYPE}` と `{VCS_TYPE}` の使い分け）:** 以降のコミット・status・revert 呼び出しは、
 Step -1 で解決済みの `{REPO_VCS_TYPE}` ではなく生設定値 `{VCS_TYPE}` を渡す（意図的な選択）。
@@ -103,13 +103,13 @@ Step -1 で解決済みの `{REPO_VCS_TYPE}` ではなく生設定値 `{VCS_TYPE
 `resolve_vcs_type()` に渡して再解決する方が、遠く離れたステップ間で一時変数を引き回すよりも状態管理が
 単純で取り違えの余地がない（`resolve_vcs_type()` の再解決コストは `.git` 存在確認1回のみで軽微）。
 
-## Step -0.5: Propagate CRS Deletions
+## Step -0.5: Propagate CRS Changes
 
-Read `~/.claude/skills/xddp-common/procedures/propagate-crs-deletions.md`, apply "## Propagate CRS Deletions" with:
+Read `~/.claude/skills/xddp-common/procedures/propagate-crs-changes.md`, apply "## Propagate CRS Changes" with:
   CR: {CR}, CR_PATH: {CR_PATH}, TODAY: {TODAY}, REPOS_KEYS: {REPOS_KEYS}, IS_MULTI: {IS_MULTI}, REPOS_MAP: {REPOS_MAP},
   WORKSPACE_ROOT: {WORKSPACE_ROOT}, XDDP_DIR: {XDDP_DIR}, DOCS_DIR: {DOCS_DIR},
   VCS_TYPE: {VCS_TYPE}, VCS_BASE_BRANCH: {VCS_BASE_BRANCH}, VCS_AUTO_BRANCH: {VCS_AUTO_BRANCH}, VCS_BRANCH_PREFIX: {VCS_BRANCH_PREFIX},
-  STEP_NUM: 7, CAN_DEFER: false, ASK_DEFERRED: true
+  STEP_NUM: 7, CAN_DEFER: false, ASK_DEFERRED: true, INCLUDE_ADDITIONS: true
 → let `PROPAGATION_NOTE`.
 If the procedure says to stop: stop here.
 

@@ -53,12 +53,12 @@ Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Resolve HAS_CROSS" with:
    Wait for user response. If the user does not choose to continue, stop.
    （工程9 の ✅ は `/xddp-09-test` の Step B2 人レビューゲート通過後にのみ付与される。）
 
-2.5. **CRS から消えた要素:** 消えた SP のテストを実行しないため、テストの実行・人の確認の再開より前に行う。
-   Read `~/.claude/skills/xddp-common/procedures/propagate-crs-deletions.md`, apply "## Propagate CRS Deletions" with:
+2.5. **CRS の変更（消えた要素・足した SP）:** 消えた SP のテストを実行しないため、テストの実行・人の確認の再開より前に行う。
+   Read `~/.claude/skills/xddp-common/procedures/propagate-crs-changes.md`, apply "## Propagate CRS Changes" with:
      CR: {CR}, CR_PATH: {CR_PATH}, TODAY: {TODAY}, REPOS_KEYS: {REPOS_KEYS}, IS_MULTI: {IS_MULTI}, REPOS_MAP: {REPOS_MAP},
      WORKSPACE_ROOT: {WORKSPACE_ROOT}, XDDP_DIR: {XDDP_DIR}, DOCS_DIR: {DOCS_DIR},
      VCS_TYPE: {VCS_TYPE}, VCS_BASE_BRANCH: {VCS_BASE_BRANCH}, VCS_AUTO_BRANCH: {VCS_AUTO_BRANCH}, VCS_BRANCH_PREFIX: {VCS_BRANCH_PREFIX},
-     STEP_NUM: 10a, CAN_DEFER: false, ASK_DEFERRED: true
+     STEP_NUM: 10a, CAN_DEFER: false, ASK_DEFERRED: true, INCLUDE_ADDITIONS: true
    → let `PROPAGATION_NOTE`.
    If the procedure says to stop: stop here.
 

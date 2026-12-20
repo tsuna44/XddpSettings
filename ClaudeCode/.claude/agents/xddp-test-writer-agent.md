@@ -66,6 +66,11 @@ You are an XDDP test specification author. You design comprehensive test cases t
   `MISSING | {テスト要求}`（例: `MISSING | REQ 4.2 対策の確認（再現テスト環境）`）: §3.5 にそのテスト要求のテストケースを足す。
   `UNKNOWN_REF | {TC番号} | {参照}`: その TC の「対応するテスト要求」を REQ にある小見出しに直す。直せなければ TC を消さずに、§5 に「質問」として書く。
   If provided, **skip full TC generation**: read OUTPUT_FILE and REQ_FILE, apply only these entries, and update §4.4. Keep TC numbering.
+- `ADD_SP_IDS` (optional): add test cases only for these SPs to the existing OUTPUT_FILE (exclusive with `REVIEW_FILE` and `REQ_COVERAGE_FIXES`).
+  Read the CHD §7 rows whose 対応SP番号 has the SP and add TCs to §3.1–§3.4 (new TC numbers after the existing ones in each section),
+  add a row per SP to §4.1 and a column per new TC, mark ○, and recount §4.1's 網羅状況 and summary.
+  Do not change existing TCs, §3.5, §4.2, §4.3 or §4.4. If a SP has no CHD §7 row, add no TC, keep its §4.1 row as ❌ 未カバー, and report it.
+  Do not emit the scale warning. Add a row to「## 6. 変更履歴」.
 
 ### Load Project Config
 
@@ -84,7 +89,7 @@ If `xddp.config.md` is not found, use the defaults above.
 
 ### Test Framework Selection
 
-If `REVIEW_FILE` or `REQ_COVERAGE_FIXES` is provided (fix only) and Section 1 of OUTPUT_FILE records a framework: do not detect; use that framework.
+If `REVIEW_FILE`, `REQ_COVERAGE_FIXES` or `ADD_SP_IDS` is provided (fix or addition only) and Section 1 of OUTPUT_FILE records a framework: do not detect; use that framework.
 Otherwise, if the effective `TEST_FRAMEWORK` is `auto` and `REPO_PATH` is provided:
 Read `~/.claude/skills/xddp-common/procedures/detect-test-framework.md`, apply "## Detect Test Framework" with:
   REPO_PATH: {REPO_PATH}

@@ -45,7 +45,7 @@ Output:
   merge-base: JSON `{"base": コミットID|null, "is_head": bool}`。`--base-ref` を `resolve_base_ref()` で解いた ref と
       今の HEAD の分岐点（`git merge-base`）。`is_head` は分岐点が今の HEAD と同じか。`none`・解けない・
       コミットが無いときは `{"base": null, "is_head": false}`。CRS から消えた SP のコードの戻し
-      （共通プロシージャ Propagate CRS Deletions）で、工程7 の始めのコミットの記録が無いときに使う。
+      （共通プロシージャ Propagate CRS Changes）で、工程7 の始めのコミットの記録が無いときに使う。
   branch/commit/revert: 実行内容（監査ログ）を stdout に出力し、exit code で成否を返す
   （0=成功、非0=失敗。標準出力に JSON は出力しない——他の決定的処理スクリプトと異なり、
   呼び出し元 SKILL.md は exit code のみを見て分岐するため）。

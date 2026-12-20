@@ -1,0 +1,162 @@
+"""
+md_tables.py — 成果物の Markdown の節・表の読み取りと変更履歴の行の追加（import 専用のライブラリ）
+
+CLI は持たない。表の行の分割は `chd_files.split_row` を使う（セル内の `\\|` を区切りとして数えない）。
+
+呼び出し元（import する）:
+  - `xddp-common/scripts/crs_dropped_refs.py`
+  - `xddp-common/scripts/crs_added_refs.py`
+"""
+
+import re
+import sys
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import chd_files  # noqa: E402
+
+HEADING_RE = re.compile(r"^(#{1,6}) ")
+H2_NUM_RE = re.compile(r"^## (\d+)\.")
+H3_NUM_RE = re.compile(r"^### (\d+\.\d+)")
+SEP_ROW_RE = re.compile(r"^\|?[\s:|\-]+\|?$")
+INT_RE = re.compile(r"\d+")
+HISTORY_HEADING_RE = re.compile(r"^## \d+\. 変更履歴")
+VERSION_LINE_RE = re.compile(r"^(\*\*版数[：:]\*\*\s*)(\S+)(.*)$")
+
+
+def split_row(line: str) -> list:
+    return chd_files.split_row(line)
+
+
+def join_row(cells: list) -> str:
+    return "| " + " | ".join(c.replace("|", r"\|") for c in cells) + " |"
+
+
+def is_table_line(line: str) -> bool:
+    return line.strip().startswith("|")
+
+
+def is_sep_row(line: str) -> bool:
+    s = line.strip()
+    return s.startswith("|") and "-" in s and bool(SEP_ROW_RE.match(s))
+
+
+def sections(lines: list, level: int) -> list:
+    """(見出しの行, 次の同じか上の階層の見出しの行) の一覧。level は 2 か 3。"""
+    heads = []
+    for i, line in enumerate(lines):
+        m = HEADING_RE.match(line)
+        if m:
+            heads.append((i, len(m.group(1))))
+    out = []
+    for k, (i, lv) in enumerate(heads):
+        if lv != level:
+            continue
+        end = len(lines)
+        for j, lv2 in heads[k + 1:]:
+            if lv2 <= level:
+                end = j
+                break
+        out.append((i, end))
+    return out
+
+
+def find_section(lines: list, rx, level: int, key: str):
+    for s, e in sections(lines, level):
+        m = rx.match(lines[s])
+        if m and m.group(1) == key:
+            return s, e
+    return None
+
+
+def table_in(lines: list, start: int, end: int):
+    """[start, end) の最初の表（次の見出しより前）。(ヘッダーの行番号, ヘッダーのセル, データ行の行番号の一覧)。"""
+    i = start + 1
+    while i < end:
+        if HEADING_RE.match(lines[i]):
+            return None
+        if is_table_line(lines[i]):
+            break
+        i += 1
+    else:
+        return None
+    if i >= end:
+        return None
+    header_idx = i
+    header = split_row(lines[i])
+    rows = []
+    j = i + 1
+    while j < end and is_table_line(lines[j]):
+        if not is_sep_row(lines[j]):
+            rows.append(j)
+        j += 1
+    return header_idx, header, rows
+
+
+def col(header: list, *names):
+    for name in names:
+        for k, h in enumerate(header):
+            if name == h.strip():
+                return k
+    for name in names:
+        for k, h in enumerate(header):
+            if name in h:
+                return k
+    return None
+
+
+def bump_version(v: str):
+    try:
+        d = Decimal(v)
+    except InvalidOperation:
+        return None
+    places = len(v.split(".")[1]) if "." in v else 1
+    q = Decimal(1).scaleb(-max(places, 1))
+    return str((d + Decimal("0.1")).quantize(q))
+
+
+def add_history(lines: list, text: str, today: str, skip=frozenset()):
+    """「## N. 変更履歴」の表の最後の行（skip の行を除く）の後に行を足し、版数を 0.1 上げる。
+
+    版数は表の最後の行の版数 + 0.1（読めなければ「**版数：**」の行の版数 + 0.1）。「**版数：**」の行も
+    同じ値にする。lines をその場で書き換える。足した行の1つ前の行番号を返す（表が無ければ None）。
+    呼び出し元は、それより後ろの行番号を1つずらす。
+    """
+    hist = None
+    for s, e in sections(lines, 2):
+        if HISTORY_HEADING_RE.match(lines[s]):
+            hist = (s, e)
+    new_ver = None
+    for ln in lines:
+        m = VERSION_LINE_RE.match(ln)
+        if m:
+            new_ver = bump_version(m.group(2))
+            break
+    insert_at = None
+    t = hist and table_in(lines, *hist)
+    if t:
+        h = t[1]
+        c_ver = col(h, "版数")
+        last = [r for r in t[2] if r not in skip]
+        if last and c_ver is not None:
+            cells = split_row(lines[last[-1]])
+            if c_ver < len(cells):
+                v = bump_version(cells[c_ver].strip())
+                if v:
+                    new_ver = v
+        row = []
+        for name in h:
+            n = name.strip()
+            row.append({"版数": new_ver or "-", "日付": today, "変更者": "AI",
+                        "変更内容": text}.get(n, "-"))
+        insert_at = (last[-1] if last else t[0] + 1)
+        lines.insert(insert_at + 1, join_row(row))
+    if new_ver:
+        for k, ln in enumerate(lines):
+            m = VERSION_LINE_RE.match(ln)
+            if m:
+                lines[k] = f"{m.group(1)}{new_ver}{m.group(3)}"
+                break
+    return insert_at
