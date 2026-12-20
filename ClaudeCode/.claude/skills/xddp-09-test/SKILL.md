@@ -32,6 +32,16 @@ Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Resolve HAS_CROSS" with:
 
 (`TEST_FRAMEWORK`・`TEST_FRAMEWORK_REPOS` は「## CR Resolution」の config バンドルから reuse する。)
 
+## Step -0.5: Propagate CRS Deletions
+
+Read `~/.claude/skills/xddp-common/procedures/propagate-crs-deletions.md`, apply "## Propagate CRS Deletions" with:
+  CR: {CR}, CR_PATH: {CR_PATH}, TODAY: {TODAY}, REPOS_KEYS: {REPOS_KEYS}, IS_MULTI: {IS_MULTI}, REPOS_MAP: {REPOS_MAP},
+  WORKSPACE_ROOT: {WORKSPACE_ROOT}, XDDP_DIR: {XDDP_DIR}, DOCS_DIR: {DOCS_DIR},
+  VCS_TYPE: {VCS_TYPE}, VCS_BASE_BRANCH: {VCS_BASE_BRANCH}, VCS_AUTO_BRANCH: {VCS_AUTO_BRANCH}, VCS_BRANCH_PREFIX: {VCS_BRANCH_PREFIX},
+  STEP_NUM: 9, CAN_DEFER: false, ASK_DEFERRED: true
+→ let `PROPAGATION_NOTE`.
+If the procedure says to stop: stop here.
+
 ## Step 0: Reference Past TSPs and TRSs from DOCS_DIR
 
 For each `{repo}` in `AFFECTED_REPOS`:
@@ -321,6 +331,7 @@ Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
 ## Step D: Report in Japanese
 
 Report:
+- Step -0.5 の `PROPAGATION_NOTE`（空でなければ、そのまま示す）
 - 生成した TSP ファイル一覧（per repo + cross/ if applicable）
 - AIレビューのラウンド数・残指摘の有無
 - 次のアクション案内:

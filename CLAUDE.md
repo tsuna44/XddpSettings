@@ -79,7 +79,7 @@ XDDP を使うときは以下のディレクトリ構成を想定する。
   - openpyxl: `xddp-md2excel`・`xddp-excel2md` が使う。`MD2EXCEL_PYTHON_BIN` で実行する Python を指定する
   - tree-sitter: `specout_slice.py` と、それを使う `specout_fieldtrace*.py` が使う。`SPECOUT_SLICE_PYTHON_BIN` で実行する Python を指定する
 - スクリプトのサブコマンド・引数・終了コードはスクリプトの docstring と `--help` に書く。README.md「### 決定的処理スクリプト」の表には役割と呼び出し元を書く
-- 中間ファイルを出す工程は、`{工程}/{repo}/work/` または `{工程}/{repo}/ripple/{調査}/work/` に置く（`xddp_review_brief.py` がレビューの対象から外すのは、この深さの `work/` と、工程1 の要求書作成支援の参照資料 `01_requirements/req-assist/refs/`・試行のログ〔`trials/` の下のフォルダ〕だけ）
+- 中間ファイルを出す工程は、`{工程}/{repo}/work/` または `{工程}/{repo}/ripple/{調査}/work/` に置く。CRS から消えた要素の派生の退避・記録は `03_change-requirements/work/crs-deletions/` に置く（`xddp_review_brief.py` がレビューの対象から外すのは、この深さの `work/` と、`03_change-requirements/work/`、工程1 の要求書作成支援の参照資料 `01_requirements/req-assist/refs/`・試行のログ〔`trials/` の下のフォルダ〕だけ）
 
 ## 予約名と設定ファイル
 

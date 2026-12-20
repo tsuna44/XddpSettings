@@ -539,6 +539,13 @@ Let `O` = `{CR_PATH}/04_specout/{repo}`、`PY` = `command -v python3 || command 
    document agent は起動しない）。
 4. 続けて下記の CRS へのフィードバックを行う。採用案の影響は DSN（反映モードで書かれた影響範囲）を通じて CRS に入る。
 
+Read `~/.claude/skills/xddp-common/procedures/propagate-crs-deletions.md`, apply "## Propagate CRS Deletions" with:
+  CR: {CR}, CR_PATH: {CR_PATH}, TODAY: {TODAY}, REPOS_KEYS: {REPOS_KEYS}, IS_MULTI: {IS_MULTI}, REPOS_MAP: {REPOS_MAP},
+  WORKSPACE_ROOT: {WORKSPACE_ROOT}, XDDP_DIR: {XDDP_DIR}, DOCS_DIR: {DOCS_DIR},
+  VCS_TYPE: {VCS_TYPE}, VCS_BASE_BRANCH: {VCS_BASE_BRANCH}, VCS_AUTO_BRANCH: {VCS_AUTO_BRANCH}, VCS_BRANCH_PREFIX: {VCS_BRANCH_PREFIX},
+  STEP_NUM: 5, CAN_DEFER: true, ASK_DEFERRED: true
+→ let `PROPAGATION_NOTE_BEFORE`, `REMAINING_DROPPED_IDS`.
+
 Read all per-repo DSN files: 各 {repo} の comparison.md（2案以上の場合）または approach-A.md（1案の場合）
 （存在する場合のみ。`STEP_CROSS_ONLY` = `true` かつ `HAS_CROSS` = true の Step -1 の経路では Step A が未実行のため
 per-repo ファイルは存在せず対象外となる）、および cross/DSN-{CR}-cross.md（if exists）。
@@ -547,6 +554,7 @@ For each file, extract items that are not yet reflected in CRS (new constraints,
 interface specs, out-of-scope items). Compose a unified `DESIGN_FEEDBACK` list in the format:
 `種別: {追加UR/追加SR/追加SP/廃止SR/廃止SP} | 内容: ... | 根拠: DSN §X [cross]`
 Append `[cross]` to items from cross/DSN. Merge per-repo and cross items into one list.
+Do not propose 追加UR/追加SR/追加SP for an ID in `REMAINING_DROPPED_IDS` (it was deleted from the CRS; a human re-adds it with `/xddp-revise {CR} req` if needed).
 
 If the list is non-empty:
 **Agent tool** `subagent_type=xddp-spec-writer-agent`:
@@ -558,6 +566,14 @@ DESIGN_FEEDBACK: (the composed list from above)
 TODAY: {TODAY}
 AUTHOR_NOTE: 方式検討フィードバックを反映。採用方式に基づく要求・仕様の追加／削除／変更。
 ```
+
+Whether or not the spec-writer ran:
+Read `~/.claude/skills/xddp-common/procedures/propagate-crs-deletions.md`, apply "## Propagate CRS Deletions" with:
+  CR: {CR}, CR_PATH: {CR_PATH}, TODAY: {TODAY}, REPOS_KEYS: {REPOS_KEYS}, IS_MULTI: {IS_MULTI}, REPOS_MAP: {REPOS_MAP},
+  WORKSPACE_ROOT: {WORKSPACE_ROOT}, XDDP_DIR: {XDDP_DIR}, DOCS_DIR: {DOCS_DIR},
+  VCS_TYPE: {VCS_TYPE}, VCS_BASE_BRANCH: {VCS_BASE_BRANCH}, VCS_AUTO_BRANCH: {VCS_AUTO_BRANCH}, VCS_BRANCH_PREFIX: {VCS_BRANCH_PREFIX},
+  STEP_NUM: 5, CAN_DEFER: true, ASK_DEFERRED: false
+→ let `PROPAGATION_NOTE`.
 
 ## Step D: Regenerate CRS Excel (UR-016)
 
@@ -576,6 +592,7 @@ Next command → `/xddp-06-design {CR}`
 ## Step F: Report in Japanese
 
 Report: repos, adopted approach per repo, DSN files, review rounds, CRS feedback items.
+`PROPAGATION_NOTE_BEFORE`・`PROPAGATION_NOTE`（Step C）が空でなければ、そのまま示す。
 Step C の spec-writer の報告の「削除した要素」（消した ID・タイトル・理由、付記C に残った ID、子の無くなった SR・UR）を、なしでなければそのまま示す。
 加えて、Step A-ripple で実行した波紋調査（repo・案・調査の名前・要約のパス）と、Step C で採用を変えた調査（`ADOPTION_CHANGES`）・
 SPO の仕上げで書き直した節（`REWRITTEN_SECTIONS`）・退避した SPO（`SPO_BACKUP`）を報告する（SPO の AI レビューは行っていない。

@@ -596,6 +596,13 @@ Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
 Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
   CR_PATH: {CR_PATH}, STEP_NUM: 6b, STATE: 🔄 進行中, DETAIL_STEP: `Step C: CRSフィードバック中`
 
+Read `~/.claude/skills/xddp-common/procedures/propagate-crs-deletions.md`, apply "## Propagate CRS Deletions" with:
+  CR: {CR}, CR_PATH: {CR_PATH}, TODAY: {TODAY}, REPOS_KEYS: {REPOS_KEYS}, IS_MULTI: {IS_MULTI}, REPOS_MAP: {REPOS_MAP},
+  WORKSPACE_ROOT: {WORKSPACE_ROOT}, XDDP_DIR: {XDDP_DIR}, DOCS_DIR: {DOCS_DIR},
+  VCS_TYPE: {VCS_TYPE}, VCS_BASE_BRANCH: {VCS_BASE_BRANCH}, VCS_AUTO_BRANCH: {VCS_AUTO_BRANCH}, VCS_BRANCH_PREFIX: {VCS_BRANCH_PREFIX},
+  STEP_NUM: 6b, CAN_DEFER: true, ASK_DEFERRED: true
+→ let `PROPAGATION_NOTE_BEFORE`, `REMAINING_DROPPED_IDS`.
+
 For each `{repo}` in `AFFECTED_REPOS`: Read `~/.claude/skills/xddp-common/SKILL.md`, apply
 "## Discover CHD Files" with `CR_PATH: {CR_PATH}, REPO_NAME: {repo}, CR: {CR}` → let `CHD_CONTENT_FILES`,
 then Read all files in `CHD_CONTENT_FILES`. Also read cross/CHD (if exists).
@@ -603,6 +610,7 @@ For each file, extract items that are not yet reflected in CRS (new constraints,
 error conditions, out-of-scope items). Compose a unified `DESIGN_FEEDBACK` list in the format:
 `種別: {追加UR/追加SR/追加SP/廃止SR/廃止SP} | 内容: ... | 根拠: CHD §X [cross]`
 Append `[cross]` to items from cross/CHD. Merge per-repo and cross items into one list.
+Do not propose 追加UR/追加SR/追加SP for an ID in `REMAINING_DROPPED_IDS` (it was deleted from the CRS; a human re-adds it with `/xddp-revise {CR} req` if needed).
 
 If the list is non-empty:
 **Agent tool** `subagent_type=xddp-spec-writer-agent`:
@@ -614,6 +622,14 @@ DESIGN_FEEDBACK: (the composed list from above)
 TODAY: {TODAY}
 AUTHOR_NOTE: 設計フィードバックを反映。SP・影響範囲更新。
 ```
+
+Whether or not the spec-writer ran:
+Read `~/.claude/skills/xddp-common/procedures/propagate-crs-deletions.md`, apply "## Propagate CRS Deletions" with:
+  CR: {CR}, CR_PATH: {CR_PATH}, TODAY: {TODAY}, REPOS_KEYS: {REPOS_KEYS}, IS_MULTI: {IS_MULTI}, REPOS_MAP: {REPOS_MAP},
+  WORKSPACE_ROOT: {WORKSPACE_ROOT}, XDDP_DIR: {XDDP_DIR}, DOCS_DIR: {DOCS_DIR},
+  VCS_TYPE: {VCS_TYPE}, VCS_BASE_BRANCH: {VCS_BASE_BRANCH}, VCS_AUTO_BRANCH: {VCS_AUTO_BRANCH}, VCS_BRANCH_PREFIX: {VCS_BRANCH_PREFIX},
+  STEP_NUM: 6b, CAN_DEFER: true, ASK_DEFERRED: false
+→ let `PROPAGATION_NOTE`.
 
 ## Step C': Generate Traceability Matrix (TM)
 
@@ -720,4 +736,5 @@ Next command → `/xddp-07-code {CR}`
 ## Step F: Report in Japanese
 
 報告には `COCHANGE_NOTE`（Step A2.5。一緒に直す候補の件数・⚠️ の行）と `REGRESSION_NOTE`（Step A3）を含める。
+`PROPAGATION_NOTE_BEFORE`・`PROPAGATION_NOTE`（Step C）が空でなければ、そのまま示す。
 Step C の spec-writer の報告の「削除した要素」（消した ID・タイトル・理由、付記C に残った ID、子の無くなった SR・UR）を、なしでなければそのまま示す。

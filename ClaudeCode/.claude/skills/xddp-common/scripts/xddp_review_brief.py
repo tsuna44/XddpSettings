@@ -7,7 +7,7 @@ grep未対応パターン・要確認/推定注記・確信度 MEDIUM）を機�
 3セクションからなる1ページのブリーフを生成する。意味判定（どれが本当に重要か）はしない。
 機械的な語彙一致による surface（可視化）とランク付けに留め、最終判断は人に委ねる。
 `{工程ディレクトリ}/{repo}/work/` 配下（中間ファイル。`{repo}` 階層を持たない工程の `{工程}/work/` は
-対象外）・波紋調査ごとの `{工程ディレクトリ}/{repo}/ripple/{調査}/work/` 配下・取り除いた調査の
+対象外。ただし `03_change-requirements/work/`〔CRS から消えた要素の派生の退避・記録〕は中間ファイル）・波紋調査ごとの `{工程ディレクトリ}/{repo}/ripple/{調査}/work/` 配下・取り除いた調査の
 `{工程ディレクトリ}/{repo}/ripple/_removed/` 配下と、CR 直下の計測ファイル（`.phase-metrics-*.json`・
 `metrics.jsonl`）は人のレビュー対象外として①③から除外する。②には中間ファイル（これらの配下）の件数のみを示す。
 工程1 の要求書作成支援の参照資料（`01_requirements/req-assist/refs/` 配下）と試行のフォルダの中
@@ -62,6 +62,8 @@ ASSIST_DIR_PARTS = ("01_requirements", "req-assist")
 ASSIST_REFS_DIR_NAME = "refs"
 ASSIST_TRIALS_DIR_NAME = "trials"
 ASSIST_SUMMARY_LABEL = "参照資料・試行のログ（レビュー対象外）"
+# {repo} 階層を持たないが中間ファイルを置く工程の work/（CRS から消えた要素の派生の退避・記録）
+FLAT_WORK_DIRS = ("03_change-requirements",)
 
 
 def _err(msg: str) -> None:
@@ -99,8 +101,10 @@ def _is_work_file(rel: str) -> bool:
     {工程ディレクトリ}/{repo}/work/・{工程ディレクトリ}/{repo}/ripple/{調査}/work/・
     {工程ディレクトリ}/{repo}/ripple/_removed/。
     位置で判定し、リポジトリ名が work の場合（{工程}/work/...）を誤除外しない。
-    {repo} 階層を持たない工程の {工程}/work/ は対象外。"""
+    {repo} 階層を持たない工程の {工程}/work/ は対象外（FLAT_WORK_DIRS の工程だけは中間ファイル）。"""
     parts = Path(rel).parts
+    if len(parts) > 2 and parts[0] in FLAT_WORK_DIRS and parts[1] == WORK_DIR_NAME:
+        return True
     if len(parts) > WORK_DIR_DEPTH + 1 and parts[WORK_DIR_DEPTH] == WORK_DIR_NAME:
         return True
     if len(parts) > WORK_DIR_DEPTH + 2 and parts[WORK_DIR_DEPTH] == RIPPLE_DIR_NAME:

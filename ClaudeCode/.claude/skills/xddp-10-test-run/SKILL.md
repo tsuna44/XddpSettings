@@ -53,6 +53,15 @@ Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Resolve HAS_CROSS" with:
    Wait for user response. If the user does not choose to continue, stop.
    （工程9 の ✅ は `/xddp-09-test` の Step B2 人レビューゲート通過後にのみ付与される。）
 
+2.5. **CRS から消えた要素:** 消えた SP のテストを実行しないため、テストの実行・人の確認の再開より前に行う。
+   Read `~/.claude/skills/xddp-common/procedures/propagate-crs-deletions.md`, apply "## Propagate CRS Deletions" with:
+     CR: {CR}, CR_PATH: {CR_PATH}, TODAY: {TODAY}, REPOS_KEYS: {REPOS_KEYS}, IS_MULTI: {IS_MULTI}, REPOS_MAP: {REPOS_MAP},
+     WORKSPACE_ROOT: {WORKSPACE_ROOT}, XDDP_DIR: {XDDP_DIR}, DOCS_DIR: {DOCS_DIR},
+     VCS_TYPE: {VCS_TYPE}, VCS_BASE_BRANCH: {VCS_BASE_BRANCH}, VCS_AUTO_BRANCH: {VCS_AUTO_BRANCH}, VCS_BRANCH_PREFIX: {VCS_BRANCH_PREFIX},
+     STEP_NUM: 10a, CAN_DEFER: false, ASK_DEFERRED: true
+   → let `PROPAGATION_NOTE`.
+   If the procedure says to stop: stop here.
+
 3. **人の確認の再開:** progress.md の工程10a が `⏸ 中断` で、詳細ステップが `人の確認待ち` で始まる場合:
    詳細ステップが `未実施を含む` を含めば `INCLUDE_NOT_RUN` = true（Step A2 にそのまま渡す）、含まなければ false。
    Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-10-test-run/scripts/trs_human.py pending --cr-path {CR_PATH} --cr {CR}`（`INCLUDE_NOT_RUN` なら `--include-not-run` を付ける）→ `PENDING`.
@@ -403,3 +412,4 @@ Tell the user:
 
 ## Step D: Report in Japanese
 Summary: TC counts per repo, coverage %, NG count, next command.
+Step -1 の 2.5. の `PROPAGATION_NOTE` が空でなければ、そのまま示す。

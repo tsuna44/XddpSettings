@@ -328,6 +328,55 @@ class GitStatusTestCase(RepoTestCaseBase):
             result = mod.git_status(self.repo)
         self.assertEqual(result, "unknown")
 
+    def test_ignore_path_excludes_xddp_dir(self):
+        _write(self.repo, "xddp/CR-1/progress.md", "x")
+        self.assertEqual(mod.git_status(self.repo), "dirty")
+        self.assertEqual(mod.git_status(self.repo, [str(self.repo / "xddp")]), "clean")
+        _write(self.repo, "a.txt", "changed")
+        self.assertEqual(mod.git_status(self.repo, [str(self.repo / "xddp")]), "dirty")
+
+    def test_cli_status_ignore_path(self):
+        _write(self.repo, "xddp/CR-1/progress.md", "x")
+        parser = mod.build_parser()
+        args = parser.parse_args(["status", "--repo", str(self.repo), "--vcs-type", "git",
+                                  "--ignore-path", str(self.repo / "xddp")])
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            args.func(args)
+        self.assertEqual(buf.getvalue().strip(), "clean")
+
+
+class GitMergeBaseTestCase(RepoTestCaseBase):
+    def _cli(self, *argv):
+        parser = mod.build_parser()
+        args = parser.parse_args(["merge-base", "--repo", str(self.repo), *argv])
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            args.func(args)
+        return json.loads(buf.getvalue())
+
+    def test_branch_point(self):
+        base = _git(self.repo, "rev-parse", "HEAD").stdout.strip()
+        _git(self.repo, "switch", "-q", "-c", "xddp/CR-1")
+        _write(self.repo, "b.txt", "2")
+        _commit_all(self.repo, "cr change")
+        self.assertEqual(self._cli("--base-ref", "main"), {"base": base, "is_head": False})
+        self.assertEqual(self._cli("--base-ref", "auto"), {"base": base, "is_head": False})
+
+    def test_is_head_when_on_base_branch(self):
+        head = _git(self.repo, "rev-parse", "HEAD").stdout.strip()
+        self.assertEqual(self._cli("--base-ref", "main"), {"base": head, "is_head": True})
+
+    def test_unknown_ref_and_none(self):
+        self.assertEqual(self._cli("--base-ref", "no-such-branch"), {"base": None, "is_head": False})
+        self.assertEqual(self._cli("--base-ref", "main", "--vcs-type", "none"),
+                         {"base": None, "is_head": False})
+
+    def test_no_commit(self):
+        with tempfile.TemporaryDirectory() as d:
+            repo = _init_repo(Path(d))
+            self.assertEqual(mod.git_merge_base(repo, "auto"), {"base": None, "is_head": False})
+
 
 class GitBinaryMissingTestCase(unittest.TestCase):
     def test_branch_missing_git_binary(self):

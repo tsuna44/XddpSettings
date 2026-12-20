@@ -26,6 +26,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "xddp-common" / "scripts"))
 
 import artifact_lint  # noqa: E402
+import chd_files  # noqa: E402
 
 
 def _sp_id_re(cr: str) -> "re.Pattern":
@@ -39,9 +40,14 @@ def _sp_id_re(cr: str) -> "re.Pattern":
     return re.compile(rf"{re.escape(cr)}-SP-\d+-\d+\.\d+")
 
 
-CHD_INDEX_TABLE_HEADING = "## 2. UR別ファイル一覧"
-TM_HEADING = "## 4. トレーサビリティマトリクス"
-MD_LINK_RE = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
+# CHD の内容ファイルの解決と表の行の分割は xddp-common/scripts/chd_files.py にある。
+# chd_regression.py・chd_cochange.py・tools/harness/smoke_full.py がこのモジュールの名前で使うので残す。
+CHD_INDEX_TABLE_HEADING = chd_files.CHD_INDEX_TABLE_HEADING
+TM_HEADING = chd_files.TM_HEADING
+MD_LINK_RE = chd_files.MD_LINK_RE
+_split_row = chd_files.split_row
+_find_table_start = chd_files.find_table_start
+resolve_chd_content_files = chd_files.resolve_chd_content_files
 
 
 def _err(msg: str) -> None:
@@ -53,69 +59,11 @@ def _split(raw: str) -> list:
     return [s.strip() for s in raw.split(",") if s.strip()]
 
 
-def _split_row(line: str) -> list:
-    r"""Markdown テーブル行をセルへ分割する。
-
-    GFM ではセル内の `|` を `\|` でエスケープできる。CHD のトレーサビリティマトリクスの
-    `仕様名` 列には CRS の SP タイトル由来のコード断片（C のビット OR・正規表現の選択）が
-    入りうるため、この形は実際に現れる。エスケープを区切りとして数えると以降の列が
-    ずれ、`cells[2]`（変更ファイル）を別セルから拾って CRS×CHD の網羅照合が無音で誤る
-    （PLAN-20260808 §3.6b）。
-    """
-    if "|" not in line:
-        return []
-    return [p.strip().replace(r"\|", "|") for p in re.split(r"(?<!\\)\|", line)[1:-1]]
-
-
 def extract_expected_sp_ids(crs_path: Path, cr: str) -> list:
     """CRS の SP（リスト項目）の ID を返す。SPO 検査 F1・工程5 と同じ読み方（artifact_lint.crs_sp_ids）。"""
     if not crs_path.exists():
         _err(f"CRS ファイルが見つかりません: {crs_path}")
     return sorted(artifact_lint.crs_sp_ids(crs_path.read_text(encoding="utf-8").split("\n")))
-
-
-def _find_table_start(lines: list, heading: str):
-    """heading 行の直後から、最初に `|` で始まる行（テーブル行）のインデックスを返す。
-    heading とテーブルの間にガイダンス引用文・空行が挟まる場合にも対応する
-    （テンプレートが見出し直後に説明用の blockquote を含む構成のため、固定オフセットでは
-    誤検出する。次の見出し〔`## `・`### ` 等の階層によらない〕に達してもテーブルが見つからない場合は None を返す。
-    下位の節〔§4.1・§7.1〕の表を上位の節の表として読まないため）。"""
-    for i, line in enumerate(lines):
-        if line.strip() == heading:
-            j = i + 1
-            while j < len(lines):
-                s = lines[j].strip()
-                if s.startswith("|"):
-                    return j
-                if re.match(r"#{1,6} ", s):
-                    return None
-                j += 1
-            return None
-    return None
-
-
-def resolve_chd_content_files(design_dir: Path, repo: str, cr: str):
-    if repo == "cross":
-        f = design_dir / "cross" / f"CHD-{cr}-cross.md"
-        if not f.exists():
-            return None, []
-        return f, [f]
-    index_file = design_dir / repo / f"CHD-{cr}.md"
-    if not index_file.exists():
-        return index_file, []
-    lines = index_file.read_text(encoding="utf-8").split("\n")
-    start = _find_table_start(lines, CHD_INDEX_TABLE_HEADING)
-    content_files = []
-    if start is not None:
-        i = start
-        while i < len(lines) and lines[i].strip().startswith("|"):
-            cells = _split_row(lines[i])
-            for cell in cells:
-                for m in MD_LINK_RE.finditer(cell):
-                    target = m.group(1).strip()
-                    content_files.append((index_file.parent / target).resolve())
-            i += 1
-    return index_file, content_files
 
 
 def extract_covered_sp_ids(content_file: Path, cr: str) -> list:

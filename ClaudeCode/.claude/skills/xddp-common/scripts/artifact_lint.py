@@ -767,6 +767,29 @@ def crs_sp_ids(lines: list) -> list:
     return ids
 
 
+def crs_ids(lines: list) -> dict:
+    """CRS の UR・SR・SP の ID（それぞれ出現順・重複なし）と CR プレフィクスを欠く ID を返す。
+
+    `{"ur": [...], "sr": [...], "sp": [...], "cr_missing": [...]}`。`_parse_crs` と同じ読み方。
+    `crs_dropped_refs.py`（CRS から消えた要素の下流への残りの一覧）が使う。
+    """
+    data = _parse_crs(lines)
+
+    def uniq(items):
+        out = []
+        for i in items:
+            if i not in out:
+                out.append(i)
+        return out
+
+    return {
+        "ur": uniq(u["id"] for u in data["urs"]),
+        "sr": uniq(s["id"] for s in data["srs"]),
+        "sp": uniq(s["id"] for s in data["sps"]),
+        "cr_missing": uniq(data["cr_missing"]),
+    }
+
+
 def funcmap_sp_ids(lines: list):
     """funcmap の「機能ID」列の SP-ID を (表が有ったか, 出現順・重複なしの一覧) で返す。
 

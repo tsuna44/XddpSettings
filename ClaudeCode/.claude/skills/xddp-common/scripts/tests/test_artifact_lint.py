@@ -1173,6 +1173,17 @@ class SpIdReaderTestCase(unittest.TestCase):
         crs = self.CRS + "\n- **CR-T-SP-001-001.010**: dup\n"
         self.assertEqual(mod.crs_sp_ids(crs.split("\n")).count("CR-T-SP-001-001.010"), 1)
 
+    def test_crs_ids(self):
+        got = mod.crs_ids(self.CRS.split("\n"))
+        self.assertEqual(got["ur"], ["CR-T-UR-001", "CR-T-UR-002"])
+        self.assertEqual(got["sp"], ["CR-T-SP-001-001.010", "CR-T-SP-001-001.020", "CR-T-SP-002-001.010"])
+        self.assertEqual(got["cr_missing"], [])
+        self.assertTrue(all(s.startswith("CR-T-SR-") for s in got["sr"]))
+
+    def test_crs_ids_cr_missing(self):
+        crs = self.CRS + "\n- **SP-003-001.010**: no prefix\n"
+        self.assertEqual(mod.crs_ids(crs.split("\n"))["cr_missing"], ["SP-003-001.010"])
+
     def test_funcmap_sp_ids(self):
         self.assertEqual(mod.funcmap_sp_ids(self.FUNCMAP.split("\n")),
                          (True, ["CR-T-SP-001-001.010", "CR-T-SP-002-001.010"]))

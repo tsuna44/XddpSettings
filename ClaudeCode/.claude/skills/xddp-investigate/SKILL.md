@@ -260,7 +260,14 @@ Read `~/.claude/skills/xddp-common/procedures/regression-status.md`, apply "## R
        続けて Read `~/.claude/skills/xddp-common/procedures/regenerate-crs-excel.md`, apply "## Regenerate CRS Excel" with:
          CR_PATH: {CR_PATH}, CR: {CR}
        spec-writer の報告の「削除した要素」がなしでなければ、そのまま示す。
-       CHD・TSP 等は自動では更新していないと伝える。
+       Read `~/.claude/skills/xddp-common/procedures/propagate-crs-deletions.md`, apply "## Propagate CRS Deletions" with:
+         CR: {CR}, CR_PATH: {CR_PATH}, TODAY: {TODAY}, REPOS_KEYS: {REPOS_KEYS}, IS_MULTI: {IS_MULTI}, REPOS_MAP: {REPOS_MAP},
+         WORKSPACE_ROOT: {WORKSPACE_ROOT}, XDDP_DIR: {XDDP_DIR}, DOCS_DIR: {DOCS_DIR},
+         VCS_TYPE: {VCS_TYPE}, VCS_BASE_BRANCH: {VCS_BASE_BRANCH}, VCS_AUTO_BRANCH: {VCS_AUTO_BRANCH}, VCS_BRANCH_PREFIX: {VCS_BRANCH_PREFIX},
+         STEP_NUM: 4a, CAN_DEFER: true, ASK_DEFERRED: true
+       → let `PROPAGATION_NOTE`.
+       `PROPAGATION_NOTE` が空でなければ、そのまま示す。
+       足した・書き換えた要素は CHD・TSP 等に自動では入らないと伝える。
      - 更新しない: Run via Bash:
        `"$PY" ~/.claude/skills/xddp-common/scripts/xddp_progress.py note-add --cr-path {CR_PATH} --step 4a --text "{理由}を CRS に未反映（{TODAY}）"`
 5. 報告: `REWRITTEN_SECTIONS`・`SPO_BACKUP`・`ADOPTED_RUNS`・SPO §5.0 の行数の変化（`SPO_BACKUP` があればその §5.0 と比べる）。

@@ -363,6 +363,29 @@ class ReviewBriefTestCase(unittest.TestCase):
             with self.subTest(rel=rel):
                 self.assertEqual(mod._is_assist_material(rel), expected)
 
+    def test_crs_work_dir_is_work_file(self):
+        cases = {
+            "03_change-requirements/work/crs-deletions/kept.json": True,
+            "03_change-requirements/work/crs-deletions/2026-12-20-1/06_design/repoA/CHD-X.md": True,
+            "03_change-requirements/CRS-X.md": False,
+            "03_change-requirements/TM-X.md": False,
+            "03_change-requirements/work": False,
+            "02_analysis/work/x.md": False,  # {repo} 階層の無い他の工程の work/ は外さない
+        }
+        for rel, expected in cases.items():
+            with self.subTest(rel=rel):
+                self.assertEqual(mod._is_work_file(rel), expected)
+
+    def test_crs_work_dir_excluded_from_ranking(self):
+        self._write("03_change-requirements/work/crs-deletions/2026-12-20-1/03_change-requirements/TM-X.md",
+                    "要確認\n")
+        self._write("03_change-requirements/CRS-X.md", "本文\n")
+        result, brief_text = self._generate()
+        sec3 = self._section(brief_text, "## ③")
+        self.assertIn("03_change-requirements/CRS-X.md", sec3)
+        self.assertNotIn("crs-deletions", sec3)
+        self.assertNotIn("crs-deletions", " ".join(t["file"] for t in result["top"]))
+
     def test_req_assist_work_is_work_file(self):
         self.assertTrue(mod._is_work_file("01_requirements/req-assist/work/baseline-changes.json"))
 

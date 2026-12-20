@@ -88,12 +88,30 @@ For each `{repo}` in `VCS_TARGET_REPOS`:
    スクリプト側で無視されるため従来と同一の判定になる）
    If exit code = 0: Tell the user `"✅ 作業ブランチ \`{BRANCH_NAME}\` に切り替えました"`。
 
+5. If `REPO_VCS_TYPE` is not `none` and `{CR_PATH}/07_coding/{repo}/work/base-commit.json` does not exist:
+   Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_vcs.py status --repo {REPOS_MAP[repo]} --vcs-type {REPO_VCS_TYPE} --ignore-path {WORKSPACE_ROOT}/{XDDP_DIR} --ignore-path {WORKSPACE_ROOT}/{DOCS_DIR}` → `STATUS`,
+   and `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_vcs.py head --repo {REPOS_MAP[repo]} --vcs-type {REPO_VCS_TYPE}` → `head`, `branch`.
+   If `STATUS` is `clean` and `head` is not null: Write `{"head": "{head}", "branch": {branch を JSON の文字列か null で}, "recorded": "{TODAY}"}` to that file.
+   Otherwise do not write it, and tell the user that the commit before coding could not be recorded (`STATUS` が `dirty`/`unknown`, or no commit yet), so a later revert of SPs deleted from the CRS falls back to the branch point.
+   Do not overwrite an existing file (a rerun of 工程7 keeps the commit from before the first coding).
+   （CRS から消えた SP のコードを戻す先〔共通プロシージャ「## Propagate CRS Deletions」〕に使う。コードを書く前なので、`head` は CR が変える前のコミットである）
+
 **設計メモ（`{REPO_VCS_TYPE}` と `{VCS_TYPE}` の使い分け）:** 以降のコミット・status・revert 呼び出しは、
 Step -1 で解決済みの `{REPO_VCS_TYPE}` ではなく生設定値 `{VCS_TYPE}` を渡す（意図的な選択）。
 `{REPO_VCS_TYPE}` は Step -1 実行時点の一時変数であり、`/xddp-07-code {CR}` が設計エラー差し戻し後に
 再実行される（Step -1 から再度実行される）運用を考えると、後続ステップで `{VCS_TYPE}` を毎回
 `resolve_vcs_type()` に渡して再解決する方が、遠く離れたステップ間で一時変数を引き回すよりも状態管理が
 単純で取り違えの余地がない（`resolve_vcs_type()` の再解決コストは `.git` 存在確認1回のみで軽微）。
+
+## Step -0.5: Propagate CRS Deletions
+
+Read `~/.claude/skills/xddp-common/procedures/propagate-crs-deletions.md`, apply "## Propagate CRS Deletions" with:
+  CR: {CR}, CR_PATH: {CR_PATH}, TODAY: {TODAY}, REPOS_KEYS: {REPOS_KEYS}, IS_MULTI: {IS_MULTI}, REPOS_MAP: {REPOS_MAP},
+  WORKSPACE_ROOT: {WORKSPACE_ROOT}, XDDP_DIR: {XDDP_DIR}, DOCS_DIR: {DOCS_DIR},
+  VCS_TYPE: {VCS_TYPE}, VCS_BASE_BRANCH: {VCS_BASE_BRANCH}, VCS_AUTO_BRANCH: {VCS_AUTO_BRANCH}, VCS_BRANCH_PREFIX: {VCS_BRANCH_PREFIX},
+  STEP_NUM: 7, CAN_DEFER: false, ASK_DEFERRED: true
+→ let `PROPAGATION_NOTE`.
+If the procedure says to stop: stop here.
 
 ## Step 0: Determine Implementation Order and Check for Circular Dependencies
 
@@ -322,3 +340,5 @@ stderr）を直接引用する）:
   instruct manual review.
 
 ## Step D: Report in Japanese
+
+Step -0.5 の `PROPAGATION_NOTE` が空でなければ、そのまま示す。

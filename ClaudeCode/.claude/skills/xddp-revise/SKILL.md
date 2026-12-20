@@ -33,8 +33,9 @@ If NOT IS_MULTI and arch/design/test/specout is selected and REPO_NAME is empty:
   set REPO_NAME = REPOS_KEYS[0].
 
 (xddp.config.md lookup done in xddp-common/SKILL.md「## CR Resolution」; reuse WORKSPACE_ROOT, XDDP_DIR,
-REPOS_KEYS, IS_MULTI.)
+DOCS_DIR, REPOS_KEYS, REPOS_MAP, IS_MULTI, VCS_TYPE, VCS_BASE_BRANCH, VCS_AUTO_BRANCH, VCS_BRANCH_PREFIX.)
 Let `CR_PATH` = `{WORKSPACE_ROOT}/{XDDP_DIR}/{CR}`.
+Let `TODAY` = today's date.
 
 ## 1. Resolve target file
 | DOC_TYPE | File |
@@ -122,7 +123,19 @@ Update the corresponding review file for the document type:
 ## 5. Increment version
 Add 変更履歴 entry: version +0.1, today, author "人", description of changes.
 
+## 5.5. Propagate CRS Deletions (DOC_TYPE = req only)
+
+If `DOC_TYPE` is `req` (whether or not elements were deleted; the script returns nothing when no downstream artifact has a deleted ID):
+Read `~/.claude/skills/xddp-common/procedures/propagate-crs-deletions.md`, apply "## Propagate CRS Deletions" with:
+  CR: {CR}, CR_PATH: {CR_PATH}, TODAY: {TODAY}, REPOS_KEYS: {REPOS_KEYS}, IS_MULTI: {IS_MULTI}, REPOS_MAP: {REPOS_MAP},
+  WORKSPACE_ROOT: {WORKSPACE_ROOT}, XDDP_DIR: {XDDP_DIR}, DOCS_DIR: {DOCS_DIR},
+  VCS_TYPE: {VCS_TYPE}, VCS_BASE_BRANCH: {VCS_BASE_BRANCH}, VCS_AUTO_BRANCH: {VCS_AUTO_BRANCH}, VCS_BRANCH_PREFIX: {VCS_BRANCH_PREFIX},
+  STEP_NUM: 3, CAN_DEFER: true, ASK_DEFERRED: true
+→ let `PROPAGATION_NOTE`.
+
 ## 6. Report in Japanese
+
+`PROPAGATION_NOTE`（「## 5.5.」）が空でなければ、そのまま示す。
 
 DOC_TYPE が `design` で REPO_NAME が `cross` でない場合、報告の末尾で次を行う（`{repo}` = REPO_NAME）:
   Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_progress.py show --cr-path {CR_PATH} --step 6a` → `state`。`⬜ 未着手` なら行わない。

@@ -314,6 +314,15 @@ If 非承認:
 
 ## Step 2: Extract items not yet reflected in CRS
 
+Let `FEEDBACK_STEP_NUM` = `5`（`DOC_TYPE` が `arch`）／`6b`（`design`・`code`）／`9`（`test`）。
+Read `~/.claude/skills/xddp-common/procedures/propagate-crs-deletions.md`, apply "## Propagate CRS Deletions" with:
+  CR: {CR}, CR_PATH: {CR_PATH}, TODAY: {TODAY}, REPOS_KEYS: {REPOS_KEYS}, IS_MULTI: {IS_MULTI}, REPOS_MAP: {REPOS_MAP},
+  WORKSPACE_ROOT: {WORKSPACE_ROOT}, XDDP_DIR: {XDDP_DIR}, DOCS_DIR: {DOCS_DIR},
+  VCS_TYPE: {VCS_TYPE}, VCS_BASE_BRANCH: {VCS_BASE_BRANCH}, VCS_AUTO_BRANCH: {VCS_AUTO_BRANCH}, VCS_BRANCH_PREFIX: {VCS_BRANCH_PREFIX},
+  STEP_NUM: {FEEDBACK_STEP_NUM}, CAN_DEFER: true, ASK_DEFERRED: true
+→ let `PROPAGATION_NOTE_BEFORE`, `REMAINING_DROPPED_IDS`.
+`TARGET_FILES` のうち、この手順で消えたファイルは除く。
+
 Read all TARGET_FILES（per-repo + cross）と `{CR_PATH}/03_change-requirements/CRS-{CR}.md`。
 `DOC_TYPE = code` の場合、`TARGET_FILES` は Step 1-code-e で確定した `TARGET_FILES`（cross は
 含まない。Step 1-code-a参照）を用いる。
@@ -333,6 +342,8 @@ CRSにまだ反映されていない項目（新規制約・NF要求・I/F仕様
 （`DOC_TYPE = code` の場合、根拠列は Step 1-codeで同期済みのCHD内容を指すため `CHD §X` を用いる。
 Step 1-code自体でCHDが最新化されているため、抽出対象は `design` と全く同一の内容になる）
 
+どの `DOC_TYPE` でも、`REMAINING_DROPPED_IDS` の ID を 追加UR/追加SR/追加SP にしない（CRS から消えた要素。戻すなら人が `/xddp-revise {CR} req` で戻す）。
+
 **DOC_TYPE = test の場合（対象範囲を以下に限定する）:**
 TSPの前提条件・期待値の記述から、**CRS（SP一覧）に明記されていない仕様レベルの要求・制約**
 （＝CRSに新規SP/SRとして計上できるもの）が読み取れる場合のみ対象とする。
@@ -351,7 +362,7 @@ TSP §3.5（要求書のテスト要求）の TC は対象外とする（REQ の
 
 `FEEDBACK_ITEMS` が空の場合（`DOC_TYPE` で分岐する）:
 - `DOC_TYPE` が `arch` または `test` の場合: 「反映すべき未反映項目は見つかりませんでした」と
-  報告してコマンド全体を終了する。
+  報告してコマンド全体を終了する（`PROPAGATION_NOTE_BEFORE` が空でなければ、それも示す）。
 - `DOC_TYPE` が `design` または `code` の場合: 「CRSへ反映すべきテキスト形式の未反映項目は
   見つかりませんでした。CHD→TM再生成・CRS Section 3.1 の更新のみ実行します」と報告した上で、
   Step 3・Step 4・Step 6・Step 7 をスキップし Step 5 へ直接進む（Step 5 見出し「再生成・更新」と
@@ -374,7 +385,7 @@ Ask: "以下の項目を CRS へ反映します。よろしいですか？（反
 
 除外指定があれば `FEEDBACK_ITEMS` から該当項目を除く。残りが空になった場合
 （Step 2 の空判定と同一の理由・同一の分岐）:
-- `DOC_TYPE` が `arch` または `test` の場合: 反映処理をスキップしコマンド全体を終了する。
+- `DOC_TYPE` が `arch` または `test` の場合: 反映処理をスキップしコマンド全体を終了する（`PROPAGATION_NOTE_BEFORE` が空でなければ、それを示す）。
 - `DOC_TYPE` が `design` または `code` の場合: 「CRSへ反映するテキスト形式の項目はすべて除外
   されました。CHD→TM再生成・CRS Section 3.1 の更新のみ実行します」と報告した上で、Step 4・
   Step 6・Step 7 をスキップし Step 5 へ直接進む（Step 2 側の早期終了分岐と同種の状態メッセージを
@@ -392,6 +403,13 @@ DESIGN_FEEDBACK: {確認後の FEEDBACK_ITEMS}
 TODAY: {TODAY}
 AUTHOR_NOTE: {DOC_TYPE}成果物の人手修正内容を反映（xddp-feedback）
 ```
+
+Read `~/.claude/skills/xddp-common/procedures/propagate-crs-deletions.md`, apply "## Propagate CRS Deletions" with:
+  CR: {CR}, CR_PATH: {CR_PATH}, TODAY: {TODAY}, REPOS_KEYS: {REPOS_KEYS}, IS_MULTI: {IS_MULTI}, REPOS_MAP: {REPOS_MAP},
+  WORKSPACE_ROOT: {WORKSPACE_ROOT}, XDDP_DIR: {XDDP_DIR}, DOCS_DIR: {DOCS_DIR},
+  VCS_TYPE: {VCS_TYPE}, VCS_BASE_BRANCH: {VCS_BASE_BRANCH}, VCS_AUTO_BRANCH: {VCS_AUTO_BRANCH}, VCS_BRANCH_PREFIX: {VCS_BRANCH_PREFIX},
+  STEP_NUM: {FEEDBACK_STEP_NUM}, CAN_DEFER: true, ASK_DEFERRED: false
+→ let `PROPAGATION_NOTE`.
 
 ## Step 5: Regenerate TM（DOC_TYPE = design / code のみ）
 
@@ -461,6 +479,7 @@ Read `~/.claude/skills/xddp-common/procedures/invoke-reviewer.md`, apply "## Inv
   されているため必ず報告する
 - 更新後の CRS バージョン（Step 4 が実行された場合のみ）
 - spec-writer の報告の「削除した要素」（Step 4 が実行された場合のみ。なしでなければそのまま示す）
+- `PROPAGATION_NOTE_BEFORE`（Step 2）・`PROPAGATION_NOTE`（Step 4）が空でなければ、そのまま示す
 - CRS レビュー結果サマリー（🔴/🟡件数、Step 7 が実行された場合のみ）
 - 🔴/🟡がある場合: `修正が必要な場合は /xddp-revise {CR} req を実行してください。`
 - `DOC_TYPE = code` または `design` の場合: 対象の repo（`AFFECTED_REPOS` のうち cross 以外）ごとに、報告の末尾で次を行う:

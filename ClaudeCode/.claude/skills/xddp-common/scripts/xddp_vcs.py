@@ -17,16 +17,18 @@ Usage:
       --base-ref BASE_REF [--ignore-path PATH ...]
   python3 xddp_vcs.py commit MESSAGE --repo REPO [--vcs-type {auto,git,none}]
   python3 xddp_vcs.py revert --repo REPO [--vcs-type {auto,git,none}] [--untracked]
-  python3 xddp_vcs.py status --repo REPO [--vcs-type {auto,git,none}]
+  python3 xddp_vcs.py status --repo REPO [--vcs-type {auto,git,none}] [--ignore-path PATH ...]
   python3 xddp_vcs.py changed-files --repo REPO [--vcs-type {auto,git,none}]
       [--since REV] [--ignore-path PATH ...]
   python3 xddp_vcs.py head --repo REPO [--vcs-type {auto,git,none}] [--is-ancestor-of-head REV]
   python3 xddp_vcs.py other-ref-files --repo REPO [--vcs-type {auto,git,none}]
       --since REV [--ignore-path PATH ...]
+  python3 xddp_vcs.py merge-base --repo REPO [--vcs-type {auto,git,none}] --base-ref BASE_REF
 
 Output:
   detect: VCS 種別文字列（`git`/`none`）を stdout に出力。
-  status: `clean`/`dirty`/`unknown` のいずれかを stdout に出力。
+  status: `clean`/`dirty`/`unknown` のいずれかを stdout に出力。`--ignore-path` は `branch` の dirty 判定と
+      同じ除外（repo の中に置いた XDDP の成果物ディレクトリ等）。
   changed-files: JSON `{"known": bool, "files": [...]}`（repo のルートからの相対パス。重複なし・昇順）。
       git は作業ツリーの変更（`status --porcelain --untracked-files=all`。名前の変更は新しい名前）。
       `--since REV` を付けると、REV と今の作業ツリーの差（`diff --name-only REV`。コミット済みと未コミットの
@@ -40,6 +42,10 @@ Output:
       `refs/stash`）からたどれ、REV からも今の HEAD からもたどれないコミットで変わったファイル
       （`log --all --diff-merges=first-parent ^REV ^HEAD`。reflog は含まない）。`none` は空。
       REV が無いときは終了コード 2、git が失敗したときは終了コード 1（stderr）。
+  merge-base: JSON `{"base": コミットID|null, "is_head": bool}`。`--base-ref` を `resolve_base_ref()` で解いた ref と
+      今の HEAD の分岐点（`git merge-base`）。`is_head` は分岐点が今の HEAD と同じか。`none`・解けない・
+      コミットが無いときは `{"base": null, "is_head": false}`。CRS から消えた SP のコードの戻し
+      （共通プロシージャ Propagate CRS Deletions）で、工程7 の始めのコミットの記録が無いときに使う。
   branch/commit/revert: 実行内容（監査ログ）を stdout に出力し、exit code で成否を返す
   （0=成功、非0=失敗。標準出力に JSON は出力しない——他の決定的処理スクリプトと異なり、
   呼び出し元 SKILL.md は exit code のみを見て分岐するため）。
@@ -221,10 +227,11 @@ def git_revert(repo: Path, untracked: bool) -> int:
         return 1
 
 
-def git_status(repo: Path) -> str:
-    """'clean' / 'dirty' / 'unknown' のいずれかを返す。"""
+def git_status(repo: Path, ignore_paths=None) -> str:
+    """'clean' / 'dirty' / 'unknown' のいずれかを返す。ignore_paths は dirty 判定から外すパス。"""
     try:
-        result = _run_git(["status", "--short"], repo)
+        spec = resolve_ignore_pathspecs(repo, ignore_paths) if ignore_paths else []
+        result = _run_git(["status", "--short", *(["--", ".", *spec] if spec else [])], repo)
     except FileNotFoundError:
         return "unknown"
     if result.returncode != 0:
@@ -278,6 +285,22 @@ def git_head(repo: Path, ancestor_rev=None) -> dict:
             ok = _run_git(["merge-base", "--is-ancestor", ancestor_rev, "HEAD"], repo).returncode == 0
         out["is_ancestor"] = ok
     return out
+
+
+def git_merge_base(repo: Path, base_ref: str) -> dict:
+    none = {"base": None, "is_head": False}
+    r = _run_git(["rev-parse", "--verify", "-q", "HEAD"], repo)
+    head = r.stdout.strip() if r.returncode == 0 else ""
+    if not head:
+        return none
+    ref = resolve_base_ref(repo, base_ref)
+    if not _rev_exists(repo, ref):
+        return none
+    m = _run_git(["merge-base", ref, "HEAD"], repo)
+    base = m.stdout.strip() if m.returncode == 0 else ""
+    if not base:
+        return none
+    return {"base": base, "is_head": base == head}
 
 
 def git_other_ref_files(repo: Path, since: str, ignore_paths: list) -> tuple:
@@ -336,7 +359,7 @@ def cmd_revert(args: argparse.Namespace) -> None:
 
 def cmd_status(args: argparse.Namespace) -> None:
     vcs_type = resolve_vcs_type(args)
-    status = git_status(Path(args.repo)) if vcs_type == "git" else "clean"
+    status = git_status(Path(args.repo), args.ignore_path) if vcs_type == "git" else "clean"
     print(status)
 
 
@@ -367,6 +390,17 @@ def cmd_head(args: argparse.Namespace) -> None:
         return
     try:
         _print_json(git_head(Path(args.repo), args.is_ancestor_of_head))
+    except FileNotFoundError:
+        print(GIT_NOT_FOUND_MESSAGE, file=sys.stderr)
+        sys.exit(1)
+
+
+def cmd_merge_base(args: argparse.Namespace) -> None:
+    if resolve_vcs_type(args) != "git":
+        _print_json({"base": None, "is_head": False})
+        return
+    try:
+        _print_json(git_merge_base(Path(args.repo), args.base_ref))
     except FileNotFoundError:
         print(GIT_NOT_FOUND_MESSAGE, file=sys.stderr)
         sys.exit(1)
@@ -412,6 +446,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_revert.set_defaults(func=cmd_revert)
 
     p_status = sub.add_parser("status", parents=[common])
+    p_status.add_argument("--ignore-path", action="append", default=[])
     p_status.set_defaults(func=cmd_status)
 
     p_changed = sub.add_parser("changed-files", parents=[common])
@@ -427,6 +462,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_other.add_argument("--since", required=True)
     p_other.add_argument("--ignore-path", action="append", default=[])
     p_other.set_defaults(func=cmd_other_ref_files)
+
+    p_merge_base = sub.add_parser("merge-base", parents=[common])
+    p_merge_base.add_argument("--base-ref", required=True)
+    p_merge_base.set_defaults(func=cmd_merge_base)
 
     return parser
 

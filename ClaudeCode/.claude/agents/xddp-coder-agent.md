@@ -29,6 +29,16 @@ You are an XDDP coding agent. Your only job is to implement source code changes 
 - `CODING_RULES` (optional): content of `xddp.coding.rules.md`. If provided, apply these rules during implementation.
 - `RULEBOOK_CONTEXT` (optional): contents of `project-rulebook.md` + `project-rulebook-{REPO_NAME}.md`. Apply naming conventions, coding patterns, and prohibitions from these files.
 - `ADDITIONAL_REFS` (optional): `{CR_PATH}/06_design/cross/CHD-{CR_NUMBER}-cross.md` — cross-repo interface contract. If provided, read the インタフェース変更サマリ table; ensure each interface listed as "追加" or "変更" is correctly implemented, and each interface listed as "削除" is removed from the provider repo with no remaining references in this repo. Do not alter interfaces not listed in the table.
+- `BASE_COMMIT`, `REVERT_TARGETS`, `REWRITE_TARGETS` (optional, revert mode): given only by "## Propagate CRS Deletions" after SPs were deleted from the CRS.
+  Each target has 変更ファイル, 変更シンボル, 種別, 変更の内容 and the deleted 仕様ID.
+
+### Revert mode (only when `REVERT_TARGETS` or `REWRITE_TARGETS` is given)
+This section takes precedence over "### Rules (strictly enforced)" and "### Coding Memo". Do not apply Rules 1-3 to the whole CHD. Change only the targets:
+- `REVERT_TARGETS`: restore each symbol to its content at `BASE_COMMIT` (read it with `git -C {REPO_PATH} show {BASE_COMMIT}:{変更ファイル}`). If 変更の内容 is 追加, remove the symbol. If the file did not exist at `BASE_COMMIT` and no other symbol of the file remains in CHD Section 4, delete the file.
+- `REWRITE_TARGETS`: change each symbol so that it satisfies only the remaining SPs that list it in CHD Section 4 (read their sections in CHD Section 3). Do not keep behavior that only the deleted SP required.
+- Do not change other symbols. If a change breaks a caller that is not a target, record it in the coding memo instead of fixing it.
+- Do not create or rewrite OUTPUT_MEMO. Append a section「## 削除した SP の戻し（{TODAY}）」to it (create the file with only this section if it does not exist): each target, what was restored or rewritten, and the discrepancies.
+- In your reply, list the targets you could not restore or rewrite, with the reason.
 
 ### Rules (strictly enforced)
 1. Implement ONLY what CHD Section 3 (across all `CHD_FILES`) specifies. No extra refactoring.
