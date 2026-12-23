@@ -1,7 +1,8 @@
 """
 artifact_lint.py — 成果物の機械検査（フロントマター必須キー・Mermaid基本構文・Markdownテーブル列数・CRS構造）CLI
 
-xddp-reviewer（AIレビュアー）へ渡す前段の機械検査。検出のみを行い、レビューを停止させない
+xddp-reviewer（AIレビュアー）へ渡す前段の機械検査。検出のみを行い、レビューを停止させない。
+例外は SPO の cross SPO 未作成の検査（--cross-gate。既定 stop）で、未作成なら終了コード 3 で停止を求める
 （`xddp-common/SKILL.md`「## Invoke Reviewer」から呼び出され、結果 JSON は `LINT_RESULTS` として
 レビュアーに渡される）。
 
@@ -54,9 +55,18 @@ xddp-reviewer（AIレビュアー）へ渡す前段の機械検査。検出の�
 Usage:
   python3 artifact_lint.py --file TARGET_FILE --doc-type DOCUMENT_TYPE
   python3 artifact_lint.py --files f1,f2,... --doc-type DOCUMENT_TYPE
+  python3 artifact_lint.py --file SPO_FILE --doc-type SPO [--cross-gate {stop,warn,off}]
+
+--cross-gate（`--file` と `--doc-type SPO` の組だけ。既定 stop）: cross SPO が未作成のまま SPO のレビューを始めないための検査。
+  結果は `cross_gate`（status・mode・cr・cross_row・expected）。off は検査しない（cross を作る前の SPO の仕上げ用）。
+  - `missing`: 複数リポジトリの CR で cross SPO が無く、progress.md の cross 行が `⏭️`（作らないと判断）でもない。
+    stop は終了コード 3、warn は 0。
+  - `stale`: cross SPO はあるが、cross 行が `✅` でない（前回の実行の残りの疑い）。どのモードでも止めない。
+  - `ok`・`not_applicable`（単一リポジトリ、cross SPO 自身、`04_specout/{repo}/SPO-{CR}.md` の形でないファイル）。
 
 Output: 成功時は stdout に JSON 1オブジェクト（{"ok": true, ...}）。
-        失敗時（ファイル不在等）は exit code 非0 + stderr にメッセージ。
+        失敗時（ファイル不在等）は exit code 1 + stderr にメッセージ。
+        cross_gate が missing で stop のときは、stdout に {"ok": false, ...} の JSON、stderr にメッセージを出して exit code 3。
 """
 
 import argparse
@@ -68,6 +78,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import docs_layout  # noqa: E402
 import impact_hypotheses  # noqa: E402
+
+EXIT_CROSS_MISSING = 3
+STEP4A_TABLE_HEADING = "## 工程4a スペックアウト進捗（リポジトリ別）"   # xddp-04-specout/SKILL.md Step 0.6 が書く
 
 BASE_FRONTMATTER_KEYS = ["version", "last-updated-cr", "last-verified-cr", "source", "has_insights"]
 
@@ -1181,6 +1194,43 @@ def lint_file(path: Path, doc_type: str) -> dict:
     }
 
 
+def _step4a_cross_row(progress: Path) -> tuple:
+    """progress.md の工程4a のリポジトリ別の表の (表があるか, cross 行の状態)。表が複数あれば最後の表。cross 行が無ければ None。"""
+    if not progress.is_file():
+        return False, None
+    lines = progress.read_text(encoding="utf-8").split("\n")
+    starts = [i for i, ln in enumerate(lines) if ln.strip() == STEP4A_TABLE_HEADING]
+    if not starts:
+        return False, None
+    for ln in lines[starts[-1] + 1:]:
+        if ln.startswith("## "):
+            break
+        cells = [c.strip() for c in ln.strip().strip("|").split("|")]
+        if cells[0] == "cross":
+            return True, cells[2] if len(cells) > 2 else ""
+    return True, None
+
+
+def _cross_gate(path: Path, mode: str) -> dict:
+    """cross SPO が未作成のまま SPO のレビューを始めようとしていないかを、ファイルの有無と progress.md だけで判定する。"""
+    path = path.resolve()
+    repo_dir, specout = path.parent, path.parent.parent
+    cr = specout.parent.name
+    result = {"status": "not_applicable", "mode": mode, "cr": cr, "cross_row": None, "expected": None}
+    if specout.name != "04_specout" or repo_dir.name == "cross" or path.name != f"SPO-{cr}.md":
+        return result
+    expected = specout / "cross" / f"SPO-{cr}-cross.md"
+    has_table, row = _step4a_cross_row(specout.parent / "progress.md")
+    result.update({"cross_row": row, "expected": str(expected)})
+    if expected.is_file():
+        result["status"] = "ok" if not has_table or (row or "").startswith("✅") else "stale"
+    elif has_table:
+        result["status"] = "ok" if (row or "").startswith("⏭") else "missing"
+    elif len([p for p in specout.glob(f"*/SPO-{cr}.md") if p.parent.name != "cross"]) >= 2:
+        result["status"] = "missing"
+    return result
+
+
 def cmd_run(args) -> None:
     if args.files:
         paths = [Path(p.strip()) for p in args.files.split(",") if p.strip()]
@@ -1188,7 +1238,15 @@ def cmd_run(args) -> None:
         print(json.dumps({"ok": True, "results": results}, ensure_ascii=False))
     else:
         result = lint_file(Path(args.file), args.doc_type)
-        print(json.dumps({"ok": True, **result}, ensure_ascii=False))
+        mode = args.cross_gate or "stop"
+        if args.doc_type == "SPO" and mode != "off":
+            result["cross_gate"] = _cross_gate(Path(args.file), mode)
+        blocked = mode == "stop" and result.get("cross_gate", {}).get("status") == "missing"
+        print(json.dumps({"ok": not blocked, **result}, ensure_ascii=False))
+        if blocked:
+            print(f"cross SPO が未作成です（{result['cross_gate']['expected']}）。Step A-cross が完了していないため、"
+                  "SPO のレビューを始めないでください。", file=sys.stderr)
+            sys.exit(EXIT_CROSS_MISSING)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -1197,6 +1255,8 @@ def build_parser() -> argparse.ArgumentParser:
     group.add_argument("--file")
     group.add_argument("--files")
     parser.add_argument("--doc-type", required=True)
+    parser.add_argument("--cross-gate", choices=["stop", "warn", "off"],
+                        help="SPO の cross SPO 未作成の検査（--file と --doc-type SPO の組だけ。既定 stop）")
     parser.set_defaults(func=cmd_run)
     return parser
 
@@ -1204,6 +1264,8 @@ def build_parser() -> argparse.ArgumentParser:
 def main() -> None:
     parser = build_parser()
     args = parser.parse_args()
+    if args.files and args.cross_gate in ("stop", "warn"):
+        parser.error("--cross-gate は --file と併用してください")
     try:
         args.func(args)
     except SystemExit:

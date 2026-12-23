@@ -77,9 +77,9 @@ Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Resolve Affected Repos" 
 → let `AFFECTED_REPOS`.
 `HAS_CROSS` = `IS_MULTI`.
 （本工程はこの時点で cross 成果物がまだ存在しないため、他工程のような「cross 成果物ファイルの
-存在チェック」ではなく IS_MULTI による仮決定を用いる。Discovery 完了後、リポジトリ間依存が
-見つからなければ `## Step A-cross` の `If no inter-repo dependencies found` 行で
-`HAS_CROSS = false` に降格する。xddp-common「## Resolve HAS_CROSS」の対象外 —
+存在チェック」ではなく IS_MULTI による仮決定を用いる。Discovery 完了後、リポジトリ間の依存が
+見つからなければ `## Step A-cross` の「リポジトリ間の依存が見つからなかった場合」の手順で
+`HAS_CROSS = false` に降格する（人が前回の cross SPO をこのまま使うと答えた場合を除く）。xddp-common「## Resolve HAS_CROSS」の対象外 —
 詳細は同プロシージャの「適用外」注記を参照）
 
 (REPOS: in xddp.config.md lists only repositories potentially affected by this CR.
@@ -167,7 +167,7 @@ XDDP_HISTORY_EOF
 
 Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
   CR_PATH: {CR_PATH}, STEP_NUM: 4a, STATE: 🔄 進行中, DETAIL_STEP: `Step A: Discovery（探索）中`
-If `IS_MULTI`, append a per-repo progress table for step 4a:
+If `IS_MULTI`, write a per-repo progress table for step 4a（同じ見出しの表が既にあれば、すべて取り除いてから 1 つだけ書く。表を重複させない）:
 ```markdown
 ## 工程4a スペックアウト進捗（リポジトリ別）
 | リポジトリ | Discovery | Document | 完了日 |
@@ -831,7 +831,18 @@ Write の前に既存の `SPO-{CR}-cross.md` を確認し、「## 追加探索�
 節があれば、その節（見出しから末尾まで）を改変せずに新しいファイルの末尾（Section 12 より後）へ引き継ぐ
 （Step A-cross-propagate の監査記録であり、再実行で消してはならない）。
 
-If no inter-repo dependencies found → skip cross/ SPO creation; set `HAS_CROSS = false`.
+リポジトリ間の依存が見つからなかった場合は、cross/ SPO を作らず、次を行ってこの節を終える
+（下の cross-propagation-targets.json の書き出しと、末尾の `✅ 完了` への更新は行わない）:
+1. `{CR_PATH}/04_specout/cross/work/cross-propagation-targets.json` が残っていれば削除する（古い識別結果を後続ステップに読ませない）。
+2. 前回の実行で作った `{CR_PATH}/04_specout/cross/SPO-{CR}-cross.md` が残っている場合は、「今回の判定ではリポジトリ間の依存を検出しませんでした。
+   前回の cross SPO を外しますか（`cross/work/` に退避します）、このまま使いますか」と人に尋ね、**回答を待つ**。
+   工程5 以降の cross 成果物（`05_architecture/cross/`・`06_design/cross/`・`08_code-review/VERIFY-{CR}-cross.md`・`09_test-spec/cross/`・`10_test-results/cross/`）が
+   あれば一覧を添え、「外す場合も、これらは自動では外しません。残すと工程6〜10 と `/xddp-close` は cross ありとして進み、工程11 は cross の仕様書を更新しません」と伝える:
+   - 外す: `{CR_PATH}/04_specout/cross/work/removed-{YYYYMMDDHHMMSS}/` へ、cross SPO と `cross/review/04_specout-cross-review.md`（あれば）を
+     移動して、手順 3 へ進む（削除しない。cross SPO の末尾の伝播の監査記録も退避先に残る）。
+   - このまま使う: 人が cross を必要と判断したものとして扱う。`HAS_CROSS` = true のまま、
+     Update progress table: `| cross | — | ✅ 完了 | {TODAY} |` を行い、この節を終える（手順 3 は行わない）。
+3. set `HAS_CROSS = false`。Update progress table: `| cross | — | ⏭️ 作成なし（リポジトリ間の依存を検出せず） | {TODAY} |`
 Otherwise（cross/ SPO を実際に作成した場合）、`SPECOUT_CROSS_PROPAGATE = true` かつ上記
 Section 4「共有インタフェース一覧」で1件以上識別した場合に限り、その識別項目を
 `{CR_PATH}/04_specout/cross/work/cross-propagation-targets.json` へ以下のスキーマの JSON 配列として
@@ -979,6 +990,26 @@ Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
   CR_PATH: {CR_PATH}, STEP_NUM: 4a, STATE: 🔄 進行中, DETAIL_STEP: `Step A-cross-propagate: 完了（対象 {len(DOC_REPOS)} リポジトリ）`
 
 ## Step A2: SPO Review Loop
+
+**手順 1: SPO §8 のクロスリポジトリ資料リンクを確定する（常に実行。最初に行う）:** Step A の探索・A-cross・A-cross-propagate がどの経路で終わっても、この手順を通る。`AFFECTED_REPOS` の各 `{repo}` の `{CR_PATH}/04_specout/{repo}/SPO-{CR}.md` について、
+見出し行 `**クロスリポジトリ資料（2リポジトリ以上の場合）:**` の**次の 1 行だけ**を、次のとおりに揃える（Edit でその 1 行を置き換える。他の行・表には触らない）:
+
+| 条件 | 行の内容 |
+|---|---|
+| `HAS_CROSS` = true かつ `{CR_PATH}/04_specout/cross/SPO-{CR}-cross.md` が存在する | `[../cross/SPO-{CR}-cross.md](../cross/SPO-{CR}-cross.md)` |
+| `HAS_CROSS` = false かつ `IS_MULTI` = false | `なし（単一リポジトリのため）` |
+| `HAS_CROSS` = false かつ `IS_MULTI` = true（A-cross が「依存なし」と判断して降格した） | `なし（リポジトリ間の依存を検出しなかったため作成していない）` |
+| `HAS_CROSS` = true だが cross SPO が存在しない | 変えない（次の手順 2 で停止する） |
+
+見出し行が無い SPO（人が削った場合など）は、この SPO については何もしない。行がすでに目的の内容なら何もしない（再実行しても変わらない）。
+再実行で `HAS_CROSS` の結果が変わった場合（前回「なし」・今回リンク、またはその逆）も、上の表のとおりに直す。
+
+**手順 2: cross SPO の存在確認:** `HAS_CROSS` = true かつ `{CR_PATH}/04_specout/cross/SPO-{CR}-cross.md` が存在しない場合、
+repo の SPO レビューに進まず停止する（cross が必要な CR なのに、Step A-cross・A-cross-propagate が実行されていない状態）。
+Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
+  CR_PATH: {CR_PATH}, STEP_NUM: 4a, STATE: 🔄 進行中, DETAIL_STEP: `Step A2: cross SPO 未作成のため停止`
+そのうえで「cross SPO（`cross/SPO-{CR}-cross.md`）がありません。Step A-cross が実行されていません。`/xddp-04-specout {CR}` を再実行してください
+（再実行は A-cross から cross SPO を作ります）」と伝えて停止する。
 
 Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
   CR_PATH: {CR_PATH}, STEP_NUM: 4a, STATE: 🔄 進行中, DETAIL_STEP: `Step A2: SPOレビュー中`

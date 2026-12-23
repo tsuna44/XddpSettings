@@ -21,7 +21,8 @@ Let `CR_PATH` = `{WORKSPACE_ROOT}/{XDDP_DIR}/{CR}`.
 Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Resolve Affected Repos" with:
   REPOS_KEYS: {REPOS_KEYS}, IS_MULTI: {IS_MULTI}, CR_PATH: {CR_PATH}, FILTER_BY_SPO: false
 → let `AFFECTED_REPOS`.
-Let `HAS_CROSS` = (IS_MULTI and any cross/ files exist under `{CR_PATH}/`).
+Let `HAS_CROSS` = (IS_MULTI and any cross/ files exist under `{CR_PATH}/`, excluding `cross/work/`).
+（`cross/work/` は中間ファイルと退避した cross SPO の置き場で、成果物ではない）
 （本工程はクローズ時の棚卸しのため、特定1ファイルではなく cross/ 配下の存在を広く問う。
 xddp-common「## Resolve HAS_CROSS」の対象外 — 詳細は同プロシージャの「適用外」注記を参照）
 

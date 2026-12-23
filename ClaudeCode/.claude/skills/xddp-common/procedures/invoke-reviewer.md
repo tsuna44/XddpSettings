@@ -19,6 +19,8 @@
 - `PROGRESS_CR_PATH`（任意）: metrics.jsonl の出力先 CR フォルダパス
 - `PROGRESS_STEP_NUM`（任意）: 記録するステップ番号
 - `METRICS_TARGET`（任意）: `record --target` にそのまま渡す識別子文字列
+- `CROSS_GATE`（任意。`DOCUMENT_TYPE` = `SPO` のときだけ使う。`stop` か `warn`。default: `stop`）: cross SPO が未作成のときに
+  レビューを止めるか、警告して続けるか。`/xddp-review` だけが `warn` を渡す
 
 **Process:**
 1. Run via Bash:
@@ -26,11 +28,19 @@
    PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/artifact_lint.py \
      （TARGET_FILES が指定されている場合）--files {TARGET_FILES をカンマ区切りで展開} \
      （TARGET_FILE が指定されている場合）--file {TARGET_FILE} \
-     --doc-type {DOCUMENT_TYPE}
+     --doc-type {DOCUMENT_TYPE} \
+     （DOCUMENT_TYPE が SPO の場合のみ）--cross-gate {CROSS_GATE}
    ```
    → 結果 JSON を `LINT_RESULTS` とする。スクリプトが見つからない場合は setup.sh 実行を案内して停止する。
-   スクリプトが見つかったが実行時エラーとなった場合（不正なパス・想定外のファイル内容での例外等）は
-   stderr を表示して停止する。
+   **終了コード 3、または JSON の `ok` が `false`（cross SPO が未作成）の場合は、手順 2 に進まず（レビュアーを起動せず）停止する。** stderr を表示し、
+   「Step A-cross が完了していません。`/xddp-04-specout {cross_gate.cr}` を再実行してください」と伝える。
+   その他の実行時エラー（不正なパス・想定外のファイル内容での例外等）は、stderr を表示して停止する。
+   `LINT_RESULTS.cross_gate` の `status` が `missing` で、終了コードが 0 の場合（`CROSS_GATE` = `warn`）は、
+   「⚠️ cross SPO がまだ作られていません（progress.md の cross 行: {cross_gate.cross_row}）。cross が必要な CR では、先に `/xddp-04-specout {cross_gate.cr}` を実行してください」と
+   表示して、手順 2 へ進む。
+   `status` が `stale` の場合は、「⚠️ cross SPO はありますが、今回の実行で更新された記録がありません（progress.md の cross 行: {cross_gate.cross_row}）。
+   前回の内容のままの可能性があります。Step A-cross を実行したか確認してください」と表示して、手順 2 へ進む。
+   （`cross_row` が null のときは「なし」と表示する）
 2. **Agent tool** `subagent_type=xddp-reviewer`（`run_in_background: false`）:
    ```
    DOCUMENT_TYPE: {DOCUMENT_TYPE}

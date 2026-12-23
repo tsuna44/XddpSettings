@@ -95,6 +95,8 @@ display them under the overall step status:
   工程7（コーディング）:   repo-a ✅  repo-b ⏳  cross/検証 ⏳
 ```
 
+cross 行の状態が `⏭️` で始まる場合（cross を作らないと判断した CR）は、`cross ⏭️` と表示する。
+
 If no per-repo tables exist (single-repo or steps not yet run), skip this section.
 
 ## 6. Artifact checklist

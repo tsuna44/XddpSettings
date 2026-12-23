@@ -3,7 +3,7 @@ import json
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -1595,6 +1595,122 @@ class SpoLintTestCase(unittest.TestCase):
     def test_s5_empty_warning(self):
         s = SPO_SUMMARY_OK.replace("対象外（code-knowledge 未整備）", "")
         self.assertIn(("S5", "warning"), self._checks(self._setup(summary=s)))
+
+
+class CrossGateTestCase(unittest.TestCase):
+    CR = "CR-2026-970"
+
+    def setUp(self):
+        self.tmpdir = tempfile.TemporaryDirectory()
+        self.cr = Path(self.tmpdir.name) / self.CR
+        self.spo = self._spo("repoA")
+        self._spo("repoB")
+
+    def tearDown(self):
+        self.tmpdir.cleanup()
+
+    def _spo(self, repo, name=None):
+        d = self.cr / "04_specout" / repo
+        d.mkdir(parents=True, exist_ok=True)
+        p = d / (name or f"SPO-{self.CR}.md")
+        p.write_text("# SPO\n", encoding="utf-8")
+        return p
+
+    def _cross(self):
+        return self._spo("cross", f"SPO-{self.CR}-cross.md")
+
+    def _table(self, row):
+        rows = ["| repoA | ✅ 完了 | ✅ 完了 | - |"] + ([f"| cross | — | {row} | - |"] if row is not None else [])
+        return "\n".join([mod.STEP4A_TABLE_HEADING, "| リポジトリ | Discovery | Document | 完了日 |", "|---|---|---|---|", *rows, "", ""])
+
+    def _progress(self, *rows):
+        (self.cr / "progress.md").write_text("# 進捗\n\n" + "".join(self._table(r) for r in rows), encoding="utf-8")
+
+    def _main(self, *extra, target=None, doc_type="SPO"):
+        argv = ["artifact_lint.py", *(target or ["--file", str(self.spo)]), "--doc-type", doc_type, *extra]
+        out, err, code, old = io.StringIO(), io.StringIO(), 0, sys.argv
+        sys.argv = argv
+        try:
+            with redirect_stdout(out), redirect_stderr(err):
+                mod.main()
+        except SystemExit as e:
+            code = e.code
+        finally:
+            sys.argv = old
+        return code, json.loads(out.getvalue()) if out.getvalue() else None, err.getvalue()
+
+    def _assert_gate(self, status, *extra, code=0, target=None):
+        c, r, err = self._main(*extra, target=target)
+        self.assertEqual((c, r["ok"], r["cross_gate"]["status"]), (code, code == 0, status))
+        self.assertEqual("cross SPO が未作成" in err, code == 3)
+        return r["cross_gate"]
+
+    def test_missing_stops_by_default(self):
+        for row in ("⏳ 未着手", "🔄 進行中", "✅ 完了"):
+            with self.subTest(row=row):
+                self._progress(row)
+                for extra in ((), ("--cross-gate", "stop")):
+                    gate = self._assert_gate("missing", *extra, code=3)
+                    self.assertEqual((gate["cr"], gate["cross_row"]), (self.CR, row))
+
+    def test_missing_warn_continues(self):
+        self._progress("⏳ 未着手")
+        self._assert_gate("missing", "--cross-gate", "warn")
+
+    def test_not_checked(self):
+        self._progress("⏳ 未着手")
+        for kw in ({"extra": ("--cross-gate", "off")}, {"doc_type": "CRS"}, {"target": ["--files", str(self.spo)]}):
+            with self.subTest(kw=kw):
+                extra = kw.pop("extra", ())
+                code, r, _ = self._main(*extra, **kw)
+                self.assertEqual((code, r["ok"]), (0, True))
+                self.assertNotIn("cross_gate", json.dumps(r))
+
+    def test_cross_exists(self):
+        self._cross()
+        self._assert_gate("ok")          # 表が無い
+        self._progress("✅ 完了")
+        self._assert_gate("ok")
+
+    def test_stale_never_stops(self):
+        self._cross()
+        for row in ("⏳ 未着手", "🔄 進行中", "⏭️ 作成なし", None):
+            with self.subTest(row=row):
+                self._progress(row)
+                self._assert_gate("stale")
+                self._assert_gate("stale", "--cross-gate", "warn")
+
+    def test_decided_not_to_create(self):
+        self._progress("⏭️ 作成なし（リポジトリ間の依存を検出せず）")
+        self._assert_gate("ok")
+
+    def test_no_table_counts_repos(self):
+        self._assert_gate("missing", code=3)
+        (self.cr / "progress.md").write_text("# 進捗\n", encoding="utf-8")
+        self._assert_gate("missing", code=3)
+        (self.cr / "04_specout" / "repoB" / f"SPO-{self.CR}.md").unlink()
+        self._assert_gate("not_applicable")
+
+    def test_not_applicable_targets(self):
+        self._progress("⏳ 未着手")
+        outside = Path(self.tmpdir.name) / f"SPO-{self.CR}.md"
+        outside.write_text("# SPO\n", encoding="utf-8")
+        for p in (self._cross(), outside, self._spo("repoA", f"SPO-{self.CR}-hypotheses.md")):
+            with self.subTest(p=p):
+                self._assert_gate("not_applicable", target=["--file", str(p)])
+
+    def test_last_table_wins(self):
+        self._progress("⏳ 未着手", "⏭️ 作成なし")
+        self._assert_gate("ok")
+        self._progress("⏭️ 作成なし", "⏳ 未着手")
+        self._assert_gate("missing", code=3)
+
+    def test_table_without_cross_row(self):
+        self._progress(None)
+        self.assertIsNone(self._assert_gate("missing", code=3)["cross_row"])
+
+    def test_files_with_gate_is_usage_error(self):
+        self.assertEqual(self._main("--cross-gate", "stop", target=["--files", str(self.spo)])[0], 2)
 
 
 if __name__ == "__main__":

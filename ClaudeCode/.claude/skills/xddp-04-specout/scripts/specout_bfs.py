@@ -7987,7 +7987,10 @@ def _assemble_summary(spo_text: str, summary, data: dict, args, ctx: dict) -> tu
     if not merged:
         merged = [["1", "—", "なし", "—"]]
     _put("9", _replace_table(lines, r"^##\s+9\.", _table_lines(["#", "種別", "内容", "対応方針"], merged)))
-    return "\n".join(lines), written, missing
+    # 下調べ agent がテンプレートのまま残した資料名（§5.8 hypotheses・§6 funcmap・§8 cross）の {CR番号} を実 CR 番号にする
+    text = re.sub(r"SPO-\{CR番号\}-(hypotheses|funcmap|cross)\.md", lambda m: f"SPO-{args.cr}-{m.group(1)}.md",
+                  "\n".join(lines))
+    return text, written, missing
 
 
 # -- assemble-spo: document agent の入力 ------------------------------------------------------

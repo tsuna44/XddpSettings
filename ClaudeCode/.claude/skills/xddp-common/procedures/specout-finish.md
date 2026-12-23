@@ -194,7 +194,8 @@ Wait for completion. 返答は1行（`OK: SPO サマリー・funcmap を書い�
 原因を人へ提示して止まる（再開は「### 途中で止まった場合」の手順6 の項）。lint はその後に実行しない
 （前回の funcmap が残っていると lint の F0 は出ないため、返答で先に止める）。`OK:` で始まれば（または agent を起動しなかった場合は）
 続けて Run via Bash:
-`"$PY" ~/.claude/skills/xddp-common/scripts/artifact_lint.py --file {OUT}/SPO-{CR}.md --doc-type SPO`
+`"$PY" ~/.claude/skills/xddp-common/scripts/artifact_lint.py --file {OUT}/SPO-{CR}.md --doc-type SPO --cross-gate off`
+（`--cross-gate off`: この時点では cross SPO をまだ作っていないことがあるため、未作成の検査を切る）
 → 出力の `spo.issues` のうち `check` が `F3` の件数（`確認要` を含む funcmap の行の数）を `k` とする。
 `check` が `F0`（funcmap が無い・表が見つからない）の項目があれば、agent が funcmap を書き終えていないため、
 その内容を人へ提示して止まる（再開は「### 途中で止まった場合」の手順6 の項）。

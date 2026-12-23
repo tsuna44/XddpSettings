@@ -6132,6 +6132,29 @@ class AssembleSummaryTest(_DocBase):
         self.assertFalse((self.work / "module-drafts").exists())
         self.assertFalse((self.out / "modules").exists())
 
+    def test_document_names_get_cr_number(self):
+        self._prepare()
+        path = self.out / "SPO-CR-2026-970.md"
+        text = path.read_text(encoding="utf-8")
+        for kind in ("hypotheses", "funcmap", "cross"):   # 下調べ agent がテンプレートのまま残した状態
+            self.assertIn(f"SPO-CR-2026-970-{kind}.md", text)
+            text = text.replace(f"SPO-CR-2026-970-{kind}.md", f"SPO-{{CR番号}}-{kind}.md")
+        path.write_text(text + "\n<!-- 書式: SPO-{CR番号}.md -->\n", encoding="utf-8")
+        self._run(self._assemble_argv())
+        first = self._spo()
+        self.assertIn("`SPO-CR-2026-970-hypotheses.md`", first)
+        self.assertIn("[SPO-CR-2026-970-funcmap.md](SPO-CR-2026-970-funcmap.md)", first)
+        link = "[../cross/SPO-CR-2026-970-cross.md](../cross/SPO-CR-2026-970-cross.md)"
+        self.assertIn(link, first)
+        self.assertNotIn("SPO-{CR番号}-", first)
+        self.assertIn("<!-- 書式: SPO-{CR番号}.md -->", first)   # 資料名以外は変えない
+        self._run(self._assemble_argv())
+        self.assertEqual(self._section("## 8.", "## 9."), first[first.index("## 8."):first.index("## 9.")])
+        # 「なし」に確定した行は、仕上げ直しても残る
+        path.write_text(self._spo().replace(link, "なし（単一リポジトリのため）"), encoding="utf-8")
+        self._run(self._assemble_argv())
+        self.assertIn("なし（単一リポジトリのため）", self._section("## 8.", "## 9."))
+
     def test_prelim_spo_becomes_confirmed_once(self):
         self._prepare()
         self._run(self._assemble_argv())
