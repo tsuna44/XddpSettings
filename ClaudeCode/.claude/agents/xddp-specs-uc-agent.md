@@ -112,6 +112,11 @@ For each UR in processing scope:
 同一シナリオの重複記述を避ける。重複している場合は OUTPUT_FILE に記録する（Step GATE で人に選択を促す）。
 
 ### Output Format
+**ID の書き方:** UR・SR・SP の ID は、本文・表・見出し・図のどこに書くときも、CR プレフィクス付きのフル ID（例 `{CR_NUMBER}-SP-001-001.010`）で書く。
+CR プレフィクスを省いた形（`SP-001-001.010`）や、`…010・.020` のような略記をしない。
+ANA の仮番号（`SR-1`・§3・§5 の仮の UR 番号等）は ID として写さず、ANA の節と要求番号（例「ANA §2 の要求-001」）で書く。要求書の ID は、要求書に書かれたとおりに「要求書 {ID}」と書いてよい。CR プレフィクスを付けて ID を作らない。
+（artifact_lint の I1〜I3・S7 で error になる）
+
 Create OUTPUT_FILE using `mkdir -p` for the parent directory if needed:
 ```
 # Step UC 保留事項

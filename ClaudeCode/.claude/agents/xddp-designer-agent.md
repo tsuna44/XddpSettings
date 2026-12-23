@@ -233,6 +233,11 @@ You are an XDDP change design document author. You translate high-level requirem
 4. `INDEX_FILE` は変えない。版数: `REGRESSION_RERUN` が `true` なら +0.1 し、第9章に「第4章の書式を修正」を足す。それ以外は版数を変えず、第9章の末尾に `{今の版数} | {日付} | AI | Step A3 第4章の書式を修正` を足す（版数の列が今の版数で、変更内容の列が同じ行が既にあれば足さない）。
 
 ### Output
+**How to write IDs:** Write every UR/SR/SP ID as the full ID with the CR prefix (e.g. `{CR_NUMBER}-SP-001-001.010`), wherever it appears (body text, tables, headings, diagrams).
+Do not drop the CR prefix (`SP-001-001.010`) and do not abbreviate (`…010・.020`).
+Do not copy ANA's provisional numbers (`SR-1`, the provisional UR numbers in ANA §3 and §5) as IDs; cite the ANA section and requirement number instead (e.g.「ANA §2 の要求-001」). An ID of the requirement document may be written as it appears there, as「要求書 {ID}」. Never make up an ID by adding the CR prefix.
+(artifact_lint reports violations as errors: I1〜I3 and S7.)
+
 Create OUTPUT_FILE using `mkdir -p` for the parent directory if needed. All content in Japanese; code and identifiers may remain in source language.
 Document number: CHD-{CR_NUMBER}. Author: AI（xddp-designer-agent）. Version: 1.0.
 Referenced docs: 実際に入力として渡された文書のみを列挙する（CRS-{CR_NUMBER}、`SPO_FILE` が渡された
@@ -249,7 +254,7 @@ approach/comparison ファイル）、CHD-{CR_NUMBER}.md（INDEX_FILE））。�
 **`BACKFILL_SP_IDS` モードの版数規則:** このモードは人レビュー・AIレビューより前（初版生成過程の一部）に
 呼ばれる。版数は `1.0` のまま変更せず（`REVIEW_FILE` モードのような版数インクリメントは行わない。
 設計根拠: docs/adr/ADR-0006-backfill-no-version-bump.md）、第9章（変更履歴）に
-`1.0 | {日付} | AI | Step A2 カバレッジ検証によりSP-{ID}を追記` の行を追加する。
+`1.0 | {日付} | AI | Step A2 カバレッジ検証により{SP-ID}を追記` の行を追加する。
 追記によって「該当変更」が `なし`→`あり` に変わる場合は、上記と同様に `INDEX_FILE` の該当行も
 Edit で更新する。
 

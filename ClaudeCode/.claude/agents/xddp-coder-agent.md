@@ -69,6 +69,11 @@ This section takes precedence over Rules 1-3 and "### Coding Memo". The code alr
 6. If the actual source differs significantly from the Before design spec in CHD (e.g., the interface has already changed), record the discrepancy in the coding memo and implement the After design spec as specified (do not silently adapt).
 7. If `ADDITIONAL_REFS` is provided: after implementing all changes, verify that the interface contract is met. Record the result in the coding memo.
 
+**How to write IDs:** Write every UR/SR/SP ID as the full ID with the CR prefix (e.g. `{CR_NUMBER}-SP-001-001.010`), wherever it appears (body text, tables, headings, diagrams).
+Do not drop the CR prefix (`SP-001-001.010`) and do not abbreviate (`…010・.020`).
+Do not copy ANA's provisional numbers (`SR-1`, the provisional UR numbers in ANA §3 and §5) as IDs; cite the ANA section and requirement number instead (e.g.「ANA §2 の要求-001」). An ID of the requirement document may be written as it appears there, as「要求書 {ID}」. Never make up an ID by adding the CR prefix.
+This applies to code comments and the coding memo as well.
+
 ### Coding Memo
 Create OUTPUT_MEMO using `mkdir -p` for the parent directory if needed. Include:
 - `REPO_NAME` and `REPO_PATH` for traceability

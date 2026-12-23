@@ -56,6 +56,10 @@ You are an XDDP change requirements specification expert with deep knowledge of 
 - **Never emit an ID without the CR prefix** (e.g. bare `UR-001`). CR-prefix-less IDs are rejected by `artifact_lint --doc-type CRS` as an L13 error (fail-loud) and are silently dropped by downstream parsers, so they must not appear.
 - Non-functional requirements (performance, security, reliability, etc.) use the same `{CR_NUMBER}-UR/SR/SP` numbering scheme as functional requirements. No special NF prefix is used. Assign the next available sequential local number continuing from functional URs (e.g., if functional URs end at `{CR_NUMBER}-UR-005`, the first non-functional UR is `{CR_NUMBER}-UR-006`).
 - When adding new items in MODE=update, use the next available local number in sequence (zero-padded to 3 digits), still prefixed with `{CR_NUMBER}-`.
+- **How to write IDs:** Write every UR/SR/SP ID as the full ID with the CR prefix (e.g. `{CR_NUMBER}-SP-001-001.010`), wherever it appears (body text, tables, headings, diagrams).
+  Do not drop the CR prefix (`SP-001-001.010`) and do not abbreviate (`…010・.020`).
+  Do not copy ANA's provisional numbers (`SR-1`, the provisional UR numbers in ANA §3 and §5) as IDs; cite the ANA section and requirement number instead (e.g.「ANA §2 の要求-001」). An ID of the requirement document may be written as it appears there, as「要求書 {ID}」. Never make up an ID by adding the CR prefix.
+  (artifact_lint reports violations as errors: I1〜I3 and S7.)
 
 ### USDM Writing Rules
 - Every UR must be expressed as: what the user wants to achieve (not how). 「〜したい」form.
@@ -117,7 +121,7 @@ You are an XDDP change requirements specification expert with deep knowledge of 
 - Delete the rows of the deleted IDs from「3.1 要求〜仕様 対応表」.
 - Remove the deleted IDs from「4. 影響範囲（暫定）」and「6. 気づき・提案メモ」(remove only the ID; keep the row and the rest of the text). Do not edit「付記C」(a human-written section); if a deleted ID remains in its 関連要求ID column, say so in your report so that the human removes it.
 - Delete a「5. 未決事項」row only when it is about the deleted items alone (this is an exception to "### Status Rules (all modes)"). If the row also concerns an item that remains, keep the row and remove only the deleted IDs.
-- In the「7. 変更履歴」row for this version, write each deleted ID with its title and the reason (e.g. `CR-…-SP-001-001.020「{タイトル}」を削除（{理由}）`), so that a human can see what was dropped without opening an older version.
+- In the「7. 変更履歴」row for this version, write each deleted ID with its title and the reason (e.g. `{CR_NUMBER}-SP-001-001.020「{タイトル}」を削除（{理由}）`), so that a human can see what was dropped without opening an older version.
 - To correct the content of an item, rewrite it in place and keep its ID. Deleting is only for an item that is dropped.
 
 ### Test Requirements in REQ (all modes)

@@ -157,7 +157,12 @@ Coverage goal: achieve `TEST_COVERAGE_TARGET`（C0 or C1）coverage across the T
 Mark each TC automatable (○) or manual (✕) based on whether it can be written as a unit test, and set 実施者 per the rule above.
 
 **Scale warning**: If total TC count > `TEST_CASE_MAX_COUNT`, emit:
-> ⚠️ テストケース数が{N}件に達しました。CR分割を検討してください（UR-035）。
+> ⚠️ テストケース数が{N}件に達しました。CR分割を検討してください。
+
+**How to write IDs:** Write every UR/SR/SP ID as the full ID with the CR prefix (e.g. `{CR_NUMBER}-SP-001-001.010`), wherever it appears (body text, tables, headings, diagrams).
+Do not drop the CR prefix (`SP-001-001.010`) and do not abbreviate (`…010・.020`).
+Do not copy ANA's provisional numbers (`SR-1`, the provisional UR numbers in ANA §3 and §5) as IDs; cite the ANA section and requirement number instead (e.g.「ANA §2 の要求-001」). An ID of the requirement document may be written as it appears there, as「要求書 {ID}」. Never make up an ID by adding the CR prefix.
+(artifact_lint reports violations as errors: I1〜I3 and S7.)
 
 ### Coverage Matrices (Section 4)
 

@@ -1,5 +1,5 @@
 """
-artifact_lint.py — 成果物の機械検査（フロントマター必須キー・Mermaid基本構文・Markdownテーブル列数・CRS構造）CLI
+artifact_lint.py — 成果物の機械検査（フロントマター必須キー・Mermaid基本構文・Markdownテーブル列数・CRS構造・ID の書き方）CLI
 
 xddp-reviewer（AIレビュアー）へ渡す前段の機械検査。検出のみを行い、レビューを停止させない。
 例外は SPO の cross SPO 未作成の検査（--cross-gate。既定 stop）で、未作成なら終了コード 3 で停止を求める
@@ -41,13 +41,19 @@ xddp-reviewer（AIレビュアー）へ渡す前段の機械検査。検出の�
   `Class.method`・`Class::method` の末尾の順に照合する。S1〜S5＝§4.1・§4.2（`graph LR`・プレースホルダー残存なし）・§5.5 の
   「テスト可能性」・§5.6・§5.7 の存在と記入（該当なしの明記）。S6＝§5.8（影響仮説）の存在と記入
   （プレースホルダーの行が残っていない。表のデータ行・spo-section の要約の行〔SPO_SUMMARY_PREFIX〕・「影響仮説は作っていない」の
-  いずれかがある。warning）。S7＝SPO 本文・`SPO-{CR}-hypotheses.md`・`work/prelim-index.md` の SP-ID が CRS の ID
-  （フル ID か、`-SP-…` の末尾）に解決できる（後の 2 つは `>` の行を見ない。error。CRS が無ければ warning）。
+  いずれかがある。warning）。S7＝同じディレクトリの `SPO-{CR}-hypotheses.md`・`work/prelim-index.md` に、下の I1〜I3 を
+  当てる（`>` の行は見ない。error。SPO 本文は `ids` が見る。CRS が無いときの warning は `ids` だけが出す）。
   cross/ では F1〜F4・S6・S7 を、採用した波紋調査が無い repo
   （SPO と同じディレクトリの `ripple/runs.json` に `"adopted": true` の調査が無い。ファイルが無い・読めない場合を含む。
   §5.1 は下調べの台帳から作るため識別子を持たない）では F4 を
   対象外（`checks_skipped`）とし、
   funcmap 不在・CRS から SP を列挙できない場合は警告 1 件にとどめる（他の検査は行う）。
+- ID の書き方（`ids`）: `--doc-type` が CRS・SPO（cross を含む）・DSN・CHD・TSP・SPEC のときのみ実施する。
+  I1＝CR プレフィクスの無い UR・SR・SP の ID（`SP-001-001.010`、CR の部分だけを省いた `-SR-001-001`）。I2＝番号の略記
+  （`…010・.020`）。I3＝当該 CR のプレフィクスが付いているが、CRS に無い ID。いずれも error。CRS のファイルが無い・ID が
+  0 件なら I3 は warning 1 件、CR のフォルダ（`03_change-requirements/` を持つ、いちばん近い親）が無ければ I3 は `checks_skipped`。
+  見ないもの: Mermaid 以外のコードブロック、L13 が見る構造上の位置（I1）、「変更履歴」の節と CRS の変更履歴に出る ID（I3。消した ID は
+  `crs_dropped_refs.py` が受け持つ）、要求書（`01_requirements/` 直下の `.md`）に出る ID（I1・I3）、他の CR の ID（I3）。
 
 完全な YAML パーサ・Mermaid パーサの再実装はしない（標準ライブラリのみという制約、および
 「構文が明白に壊れた図/フロントマターが人レビューまで流れる」大半のケースを止めることが目的のため）。
@@ -686,7 +692,7 @@ def _lint_ana(lines: list, doc_type: str) -> dict:
     return result
 
 
-# ── SPO 機械検査（F1〜F4: funcmap、S1〜S6: サマリーの必須セクション、S7: SP-ID の解決）──
+# ── SPO 機械検査（F1〜F4: funcmap、S1〜S6: サマリーの必須セクション、S7: 影響仮説・下調べ索引の ID）──
 SPO_PLACEHOLDER_RE = re.compile(r"\{[^{}]+\}")
 SPO_DFD_PLACEHOLDER = "{SIDE_EFFECTS_DFD_PLACEHOLDER}"
 SPO_COUNT_RE = re.compile(r"^(\d+)(\(確認済\))?$")
@@ -694,9 +700,6 @@ SPO_NEW_COUNT_RE = re.compile(r"^0\((新|済)\)$")
 # 「未測定」（第0波の直接呼び出し元を機械算出していない）。LLM が似た記号を混ぜても同じ扱いにする。
 SPO_UNMEASURED_MARKS = {"—", "―", "–", "-", "ー"}
 SPO_SP_ID_RE = re.compile(r"\S+-SP-\d\S*")
-# S7: 本文中の SP-ID（CR プレフィクスの有無を問わず `SP-` 以降）。番号の桁数・段数を仮定しない
-# （CRS_SP_ITEM_RE の `SP-\d\S*` と同じ方針）。境界は ASCII に限る（\w は日本語の文字も含むため）。
-SPO_SP_REF_RE = re.compile(r"(?<![A-Za-z0-9_])(SP-\d+(?:[-.]\d+)*)(?![0-9])")
 # funcmap の名前列で、メソッド等の修飾名とみなす区切り
 SPO_QUALIFIER_RE = re.compile(r"::|\.")
 # §5.1 で、関数に属さない参照をファイル単位でまとめた行の識別子
@@ -866,26 +869,6 @@ def _spo_lookup(keys: list, mapping: dict):
     return next((k for k in keys if k in mapping), None)
 
 
-def _spo_unresolved_sp_ids(lines: list, valid_ids: list, skip_quotes: bool) -> list:
-    """lines 中の SP-ID のうち、CRS の ID に解決できないものを出現順・重複なしで返す。
-
-    解決: `SP-…` の部分が CRS のフル ID と一致するか、フル ID が `-SP-…` で終わること
-    （1 つの CRS の中では CR の部分が共通なので、末尾は一意に決まる）。
-    skip_quotes が真なら `>` で始まる行（テンプレートから写った注記）を検査しない。
-    """
-    bad = []
-    for line in lines:
-        if skip_quotes and line.lstrip().startswith(">"):
-            continue
-        for m in SPO_SP_REF_RE.finditer(line):
-            tail = m.group(1)
-            if tail in bad:
-                continue
-            if not any(cid == tail or cid.endswith("-" + tail) for cid in valid_ids):
-                bad.append(tail)
-    return bad
-
-
 def _spo_parse_counts(text: str) -> dict:
     """funcmap-counts ファイルの先頭テーブル（初期シンボル／直接呼び出し元数）を {シンボル: 数} にする。"""
     header, rows = _spo_table(text.split("\n"))
@@ -935,8 +918,8 @@ def _lint_spo(lines: list, doc_type: str, path: Path) -> dict:
     F1〜F4 は同ディレクトリの funcmap（`SPO-{CR}-funcmap.md`）・`work/SPO-{CR}-funcmap-counts.md`・
     `{CR_PATH}/03_change-requirements/CRS-{CR}.md` を決定的に求めて突き合わせる。
     F2・F4 は funcmap の名前列を、完全一致 → 種別の注記を除いた名前 → `Class.method` の末尾の順に照合する。
-    S7 は SPO 本文・同ディレクトリの `SPO-{CR}-hypotheses.md`・`work/prelim-index.md` の SP-ID が
-    CRS の ID に解決できるかを見る（後の 2 つは `>` の行を見ない。ファイルが無ければ見ない）。
+    S7 は同ディレクトリの `SPO-{CR}-hypotheses.md`・`work/prelim-index.md` に `ids` と同じ I1〜I3 を当てる
+    （`>` の行は見ない。ファイルが無ければ見ない。SPO 本文は `ids` が見る）。
     cross/（パスに `/cross/` を含む）では F1〜F4・S6・S7 を `checks_skipped` に返し S1〜S5 のみ行う。
     採用した波紋調査が無い repo（同ディレクトリの `ripple/runs.json` に採用した調査が無い。ファイルが無い場合を含む）
     では F4 だけを `checks_skipped` に返す。
@@ -1151,31 +1134,153 @@ def _lint_spo(lines: list, doc_type: str, path: Path) -> dict:
                                          f"「{impact_hypotheses.NO_HYPOTHESES_TEXT}」のいずれもありません"
                                          "（impact_hypotheses.py spo-section → assemble-spo を実行してください）")
 
-    # ── S7（SP-ID の解決）──
+    # ── S7（影響仮説・下調べ索引の ID の書き方）──
     if is_cross:
-        skipped.append({"check": "S7", "applicable": False, "reason": "cross/ は repo ごとの SP 参照を持たない"})
+        skipped.append({"check": "S7", "applicable": False, "reason": "cross/ は影響仮説・下調べ索引を作らない"})
     else:
-        crs_path = _spo_find_crs(path)
-        valid_ids = []
-        if crs_path is not None and crs_path.exists():
-            valid_ids = crs_sp_ids(crs_path.read_text(encoding="utf-8").split("\n"))
-        if not valid_ids:
-            add("S7", "warning", "CRS が無い、または SP を列挙できないため SP-ID の解決を検査不可")
-        else:
-            targets = [(path.name, lines, False)]
-            m7 = re.match(r"^SPO-(.+)\.md$", path.name)
-            if m7:
-                for extra in (path.parent / f"SPO-{m7.group(1)}-hypotheses.md", path.parent / "work" / "prelim-index.md"):
-                    if extra.exists():
-                        targets.append((extra.name, extra.read_text(encoding="utf-8").split("\n"), True))
-            for fname, tlines, skip_quotes in targets:
-                for tail in _spo_unresolved_sp_ids(tlines, valid_ids, skip_quotes):
-                    add("S7", "error", f"CRS に無い SP-ID「{tail}」（{fname}）。CRS の ID を写し間違えたか、"
-                                       "SPO を作った後に CRS の SP が削除・振り直しされた可能性があります", tail)
+        ctx = _id_context(path)
+        m7 = re.match(r"^SPO-(.+)\.md$", path.name)
+        extras = [path.parent / "work" / "prelim-index.md"]
+        if m7:
+            extras.insert(0, path.parent / f"SPO-{m7.group(1)}-hypotheses.md")
+        for extra in extras:
+            if extra.exists():
+                for kind, ident, message in _id_form_issues(_read_lines(extra), ctx, skip_quotes=True):
+                    add("S7", "error", f"{extra.name}: [{kind}] {message}", ident)
 
     result["issues"] = issues
     result["checks_skipped"] = skipped
     return result
+
+
+# ── ID の書き方の検査（I1 短縮形・I2 略記・I3 当該 CR の ID の実在）──
+ID_DOC_TYPES = {"CRS", "SPO", "DSN", "CHD", "TSP", "SPEC"}
+# 番号の桁数・段数と CR の形は仮定しない。境界は ASCII に限る（\w は日本語の文字も含むため）。
+_ID_BODY = r"(?:UR|SR|SP)-\d+(?:[-.]\d+)*"
+ID_SHORT_RE = re.compile(rf"(?<![A-Za-z0-9_.-])({_ID_BODY})(?![0-9])")
+# CR の部分だけを省いた形（`・-SR-001-001`）。CR の部分がどの文字で終わるかを仮定しないため、
+# 「前がこの文字でない」ではなく、行頭か区切りの直後だけに当てる（`{CR番号}-UR-001` に当てない）。
+ID_CR_OMITTED_RE = re.compile(rf"(?:^|(?<=[\s`*・、,，／/〜~（(「|：:]))(-{_ID_BODY})(?![0-9])")
+ID_ABBREV_RE = re.compile(rf"{_ID_BODY}((?:[`*]*\s*[・、,，／/〜~]\s*[`*]*\.\d+)+)")
+ID_CHECK_TEXT = {     # 検査名 → (何に当たったか, 直し方)
+    "I1": ("CR プレフィクスの無い ID", "CRS の ID ならフル ID で書く。ANA の仮番号なら ANA の節と要求番号で書く。"
+                                       "要求書の ID なら要求書に書かれたとおりに「要求書 {ID}」と書く。CR プレフィクスを付けて ID を作らない"),
+    "I2": ("ID の略記", "2 つ目以降の ID も CR プレフィクス付きのフル ID で書く"),
+    "I3": ("CRS に無い ID", "CRS の ID を写し間違えたか、CRS の ID でないもの（ANA の仮番号等）に CR プレフィクスを付けています"),
+}
+CODE_FENCE_RE = re.compile(r"^\s*(`{3,})")
+
+
+def _read_lines(path: Path) -> list:
+    return path.read_text(encoding="utf-8").split("\n")
+
+
+def _id_scan_lines(lines: list):
+    """検査する行を (行番号, 行, 変更履歴の節の中か) で返す。Mermaid 以外のコードブロックは返さない。"""
+    fence = ""            # 開いているコードブロックの囲み（閉じていれば空）
+    scan_block = False    # 開いているコードブロックの中を見るか（Mermaid だけ）
+    in_history = False
+    for n, line in enumerate(lines, 1):
+        m = CODE_FENCE_RE.match(line)
+        if fence:
+            if m and len(m.group(1)) >= len(fence) and not line.strip().strip("`"):
+                fence = ""
+            elif scan_block:
+                yield n, line, in_history
+            continue
+        if m:
+            fence, scan_block = m.group(1), bool(MERMAID_FENCE_RE.match(line.strip()))
+            continue
+        if line.startswith("## "):
+            in_history = "変更履歴" in line
+        yield n, line, in_history
+
+
+def _id_context(path: Path) -> dict:
+    """path の成果物の ID を照らす材料を集める。
+
+    `cr`: CR 番号（`03_change-requirements/` を持つ、いちばん近い親の名前。無ければ None）。
+    `full_re`: 当該 CR のフル ID の正規表現。`crs_ids`: CRS の UR・SR・SP の ID（CRS を読めない・0 件なら空）。
+    `crs_history`: CRS の変更履歴の節に出る当該 CR の ID。`req_ids`: 要求書に出る ID。
+    """
+    ctx = {"cr": None, "full_re": None, "crs_ids": set(), "crs_history": set(), "req_ids": set()}
+    cr_dir = next((d for d in path.resolve().parents if (d / "03_change-requirements").is_dir()), None)
+    if cr_dir is None:
+        return ctx
+    ctx["cr"] = cr_dir.name
+    # 左の境界は、別の CR の名前の末尾が当該 CR の名前と同じときに、その CR の ID を拾わないため
+    full_re = re.compile(rf"(?<![A-Za-z0-9_.-]){re.escape(cr_dir.name)}-{_ID_BODY}(?![0-9])")
+    ctx["full_re"] = full_re
+    try:
+        crs_lines = _read_lines(cr_dir / "03_change-requirements" / f"CRS-{cr_dir.name}.md")
+    except (OSError, UnicodeDecodeError):
+        crs_lines = []
+    ids = crs_ids(crs_lines)
+    ctx["crs_ids"] = {i for kind in ("ur", "sr", "sp") for i in ids[kind]}
+    ctx["crs_history"] = {i for _, line, hist in _id_scan_lines(crs_lines) if hist for i in full_re.findall(line)}
+    for req in sorted((cr_dir / "01_requirements").glob("*.md")):
+        try:
+            req_lines = _read_lines(req)
+        except (OSError, UnicodeDecodeError):
+            continue
+        for line in req_lines:
+            for rx in (ID_SHORT_RE, ID_CR_OMITTED_RE, full_re):
+                ctx["req_ids"].update(rx.findall(line))
+    return ctx
+
+
+def _is_l13_position(line: str) -> bool:
+    """CRS の L13 が見る、構造上の位置の CR プレフィクスの欠落か（I1 と二重に出さないため）。"""
+    ur, sr = CRS_H4_RE.match(line), CRS_H6_RE.match(line)
+    return bool((ur and CRS_UR_NO_CR_RE.match(ur.group(1).strip()))
+                or (sr and CRS_SR_NO_CR_RE.match(sr.group(1).strip()))
+                or CRS_SP_ITEM_NO_CR_RE.match(line))
+
+
+def _id_form_issues(lines: list, ctx: dict, skip_quotes: bool = False, is_crs: bool = False) -> list:
+    """I1〜I3 に当たるものを (検査名, ID, メッセージ) で返す。同じ検査の同じ ID は 1 件にまとめ、メッセージに全ての行番号を書く。
+
+    skip_quotes が真なら `>` で始まる行（テンプレートから写った注記）を見ない。
+    """
+    found = {}            # (検査名, ID) → 出現した行番号（出現順）
+
+    def add(kind, ident, n):
+        rows = found.setdefault((kind, ident), [])
+        if n not in rows:
+            rows.append(n)
+
+    for n, line, in_history in _id_scan_lines(lines):
+        if skip_quotes and line.lstrip().startswith(">"):
+            continue
+        if not (is_crs and _is_l13_position(line)):
+            for ident in ID_SHORT_RE.findall(line) + ID_CR_OMITTED_RE.findall(line):
+                if ident not in ctx["req_ids"]:
+                    add("I1", ident, n)
+        for m in ID_ABBREV_RE.finditer(line):
+            add("I2", m.group(0), n)
+        if ctx["crs_ids"] and not in_history:
+            for ident in ctx["full_re"].findall(line):
+                if ident not in ctx["crs_ids"] and ident not in ctx["crs_history"] and ident not in ctx["req_ids"]:
+                    add("I3", ident, n)
+    return [(kind, ident, "{}「{}」（{}）。{}".format(ID_CHECK_TEXT[kind][0], ident,
+                                                   "・".join(f"L{n}" for n in rows), ID_CHECK_TEXT[kind][1]))
+            for (kind, ident), rows in found.items()]
+
+
+def _lint_ids(lines: list, doc_type: str, path: Path) -> dict:
+    """UR・SR・SP の ID の書き方の検査（I1〜I3）。`ID_DOC_TYPES` 以外では applicable=False。"""
+    if doc_type not in ID_DOC_TYPES:
+        return {"applicable": False}
+    ctx = _id_context(path)
+    issues = [{"check": kind, "level": "error", "id": ident, "message": message}
+              for kind, ident, message in _id_form_issues(lines, ctx, is_crs=doc_type == "CRS")]
+    skipped = []
+    if ctx["cr"] is None:
+        skipped.append({"check": "I3", "applicable": False, "reason": "CR のフォルダの下に無い成果物"})
+    elif not ctx["crs_ids"]:
+        issues.append({"check": "I3", "level": "warning", "id": "",
+                       "message": "CRS が無い、または ID を列挙できないため I3 を検査不可"})
+    return {"applicable": True, "issues": issues, "checks_skipped": skipped}
 
 
 def lint_file(path: Path, doc_type: str) -> dict:
@@ -1191,6 +1296,7 @@ def lint_file(path: Path, doc_type: str) -> dict:
         "crs": _lint_crs(lines, doc_type),
         "ana": _lint_ana(lines, doc_type),
         "spo": _lint_spo(lines, doc_type, path),
+        "ids": _lint_ids(lines, doc_type, path),
     }
 
 

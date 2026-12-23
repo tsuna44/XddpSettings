@@ -75,10 +75,14 @@ For NGs caused by implementation bugs:
 
 Instead, record the impact in each NG's table in TRS Section 3 (NG details):
 - 「変更設計書への影響」の行: CHD に影響があれば `あり（{CHD のセクション・項目名}: {修正内容の要旨}）`、無ければ `なし`。
-- 「変更要求仕様書への影響」の行: CRS に影響があれば `あり（{SP番号}: {修正内容の要旨}）`、無ければ `なし`。
+- 「変更要求仕様書への影響」の行: CRS に影響があれば `あり（{SP-ID}: {修正内容の要旨}）`、無ければ `なし`。
 - 括弧の中に `／` を書かない（`／` を含む値はテンプレートのままとみなされ、読む側が飛ばす）。
 
 The orchestrator (xddp-10-test-run skill) will present this information to the user and
 guide them through the formal change flow via `/xddp-revise`.
+
+**ID の書き方:** UR・SR・SP の ID は、本文・表・見出し・図のどこに書くときも、CR プレフィクス付きのフル ID（例 `{CR_NUMBER}-SP-001-001.010`）で書く。
+CR プレフィクスを省いた形（`SP-001-001.010`）や、`…010・.020` のような略記をしない。
+ANA の仮番号（`SR-1`・§3・§5 の仮の UR 番号等）は ID として写さず、ANA の節と要求番号（例「ANA §2 の要求-001」）で書く。要求書の ID は、要求書に書かれたとおりに「要求書 {ID}」と書いてよい。CR プレフィクスを付けて ID を作らない。
 
 ### All content in Japanese. Code and test output may remain in source language.

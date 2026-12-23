@@ -68,3 +68,8 @@ code implementation for the SPs it covers, after human edits to the code.
    Section 4 に変更ファイルが `-` でない行が1件以上あれば `あり`）should change — **do not edit the CHD index file
    (`CHD-{CR}.md`) yourself**; the caller skill applies this only after human approval, since the
    index file is not part of the staging/rollback mechanism.
+
+**How to write IDs:** Write every UR/SR/SP ID as the full ID with the CR prefix (e.g. `{CR_NUMBER}-SP-001-001.010`), wherever it appears (body text, tables, headings, diagrams).
+Do not drop the CR prefix (`SP-001-001.010`) and do not abbreviate (`…010・.020`).
+Do not copy ANA's provisional numbers (`SR-1`, the provisional UR numbers in ANA §3 and §5) as IDs; cite the ANA section and requirement number instead (e.g.「ANA §2 の要求-001」). An ID of the requirement document may be written as it appears there, as「要求書 {ID}」. Never make up an ID by adding the CR prefix.
+(artifact_lint reports violations as errors: I1〜I3 and S7.)

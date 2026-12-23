@@ -1240,7 +1240,7 @@ class SpoLintTestCase(unittest.TestCase):
         self.assertIn(("F1", "error"), self._checks(self._setup(funcmap=fm)))
 
     def test_f1_crs_missing_warning(self):
-        self.assertEqual(self._checks(self._setup(crs=None)), [("F1", "warning"), ("S7", "warning")])
+        self.assertEqual(self._checks(self._setup(crs=None)), [("F1", "warning")])
 
     def test_f1_backquoted_id_ok(self):
         # 機能ID をバッククォートで囲んでも、CRS の SP がそろっていれば F1 の error を出さない
@@ -1488,58 +1488,76 @@ class SpoLintTestCase(unittest.TestCase):
         fm = self._fm_row("Other.save_preset", "3", "変更必要").replace("| src/a.c |", "| src/z.c |")
         self.assertEqual(self._checks(self._setup(funcmap=fm)), [])
 
-    # -- S7（SP-ID の解決） ------------------------------------------------------------------
+    # -- S7（影響仮説・下調べ索引の ID）と、SPO 本文の ids ------------------------------------
 
     def _s7(self, spo):
         return [i for i in self._run(spo)["spo"]["issues"] if i["check"] == "S7"]
 
+    def _ids(self, spo):
+        return [(i["check"], i["level"], i["id"]) for i in self._run(spo)["ids"]["issues"]]
+
     def _summary_with(self, text):
         return SPO_SUMMARY_OK.replace("## 6. 機能ソースコード対応表", text + "\n\n## 6. 機能ソースコード対応表")
 
-    def test_s7_full_and_short_resolvable_ids_pass(self):
-        spo = self._setup(summary=self._summary_with("CR-2026-970-SP-001-001.001 と `SP-001-001.001`、SP-001-001.001。"))
+    def test_ids_body_full_id_passes_short_id_is_i1_not_s7(self):
+        spo = self._setup(summary=self._summary_with("CR-2026-970-SP-001-001.001 は書ける"))
+        self.assertEqual(self._ids(spo), [])
+        spo = self._setup(summary=self._summary_with("`SP-001-001.001`、SP-001-001.001。"))
+        self.assertEqual(self._ids(spo), [("I1", "error", "SP-001-001.001")])
         self.assertEqual(self._s7(spo), [])
 
-    def test_s7_unresolvable_ids_are_errors(self):
-        spo = self._setup(summary=self._summary_with("SP-001.001 と CR-2026-970-SP-001-001.001〜SP-002.001"))
-        issues = self._s7(spo)
-        self.assertEqual([(i["level"], i["id"]) for i in issues], [("error", "SP-001.001"), ("error", "SP-002.001")])
-        self.assertIn("SPO-CR-2026-970.md", issues[0]["message"])
+    def test_ids_body_unresolvable_ids_are_errors(self):
+        spo = self._setup(summary=self._summary_with("SP-001.001 と CR-2026-970-SP-001-001.001〜CR-2026-970-SP-002.001"))
+        self.assertEqual(self._ids(spo), [("I1", "error", "SP-001.001"), ("I3", "error", "CR-2026-970-SP-002.001")])
 
     def test_s7_checks_hypotheses_and_prelim_index(self):
         spo = self._setup()
-        (spo.parent / "SPO-CR-2026-970-hypotheses.md").write_text("| H-001 | CRS SP-001.001 |\n", encoding="utf-8")
-        (spo.parent / "work" / "prelim-index.md").write_text("| a.c | SP-009-001.001 |\n", encoding="utf-8")
+        (spo.parent / "SPO-CR-2026-970-hypotheses.md").write_text(
+            "| H-001 | CRS SP-001.001 | CR-2026-970-SP-001-001.001・.020 |\n", encoding="utf-8")
+        (spo.parent / "work" / "prelim-index.md").write_text("| a.c | CR-2026-970-SP-009-001.001 |\n", encoding="utf-8")
         issues = self._s7(spo)
-        self.assertEqual([i["id"] for i in issues], ["SP-001.001", "SP-009-001.001"])
-        self.assertIn("SPO-CR-2026-970-hypotheses.md", issues[0]["message"])
-        self.assertIn("prelim-index.md", issues[1]["message"])
+        self.assertEqual([i["id"] for i in issues],
+                         ["SP-001.001", "SP-001-001.001・.020", "CR-2026-970-SP-009-001.001"])
+        self.assertEqual({i["level"] for i in issues}, {"error"})
+        for issue, head in zip(issues, ("SPO-CR-2026-970-hypotheses.md: [I1]", "SPO-CR-2026-970-hypotheses.md: [I2]",
+                                        "prelim-index.md: [I3]")):
+            self.assertTrue(issue["message"].startswith(head), issue["message"])
+        self.assertEqual(self._ids(spo), [])
 
-    def test_s7_quote_lines_skipped_only_in_hypotheses_and_prelim_index(self):
-        spo = self._setup(summary=self._summary_with("> 例: CR-001-SP-001-001.009"))
-        self.assertEqual([i["id"] for i in self._s7(spo)], ["SP-001-001.009"])
+    def test_s7_mermaid_block(self):
         spo = self._setup()
         (spo.parent / "SPO-CR-2026-970-hypotheses.md").write_text(
-            "> 由来の例: CRS CR-001-SP-001-001.009\n\n| H-001 | CRS CR-001-SP-001-001.009 |\n", encoding="utf-8")
+            "```mermaid\ngraph LR\n  A[SP-001-001.001]\n```\n\n```\nSP-009-009.009\n```\n", encoding="utf-8")
+        self.assertEqual([i["id"] for i in self._s7(spo)], ["SP-001-001.001"])
+
+    def test_quote_lines_skipped_only_in_hypotheses_and_prelim_index(self):
+        spo = self._setup(summary=self._summary_with("> 例: CR-2026-970-SP-001-001.009"))
+        self.assertEqual(self._ids(spo), [("I3", "error", "CR-2026-970-SP-001-001.009")])
+        spo = self._setup()
+        (spo.parent / "SPO-CR-2026-970-hypotheses.md").write_text(
+            "> 由来の例: CR-2026-970-SP-001-001.008\n\n| H-001 | CR-2026-970-SP-001-001.009 |\n", encoding="utf-8")
         (spo.parent / "work" / "prelim-index.md").write_text("> 例 SP-007-007.007\n", encoding="utf-8")
-        self.assertEqual([i["id"] for i in self._s7(spo)], ["SP-001-001.009"])
+        self.assertEqual([i["id"] for i in self._s7(spo)], ["CR-2026-970-SP-001-001.009"])
 
-    def test_s7_number_shapes(self):
+    def test_ids_number_shapes(self):
         crs = CRS_CLEAN + "- **CR-2026-970-SP-0001.0010**: 足す\n"
-        spo = self._setup(crs=crs, summary=self._summary_with("SP-0001.0010 と SP-001-001.0010 と SP-001-001.001."))
-        self.assertEqual([i["id"] for i in self._s7(spo)], ["SP-001-001.0010"])
+        spo = self._setup(crs=crs, summary=self._summary_with(
+            "CR-2026-970-SP-0001.0010 と CR-2026-970-SP-001-001.0010 と CR-2026-970-SP-001-001.001."))
+        self.assertEqual(self._ids(spo), [("I3", "error", "CR-2026-970-SP-001-001.0010")])
 
-    def test_s7_ascii_boundary(self):
-        spo = self._setup(summary=self._summary_with("根拠はSP-002.010。XSP-002.010 は対象外"))
-        self.assertEqual([i["id"] for i in self._s7(spo)], ["SP-002.010"])
+    def test_ids_ascii_boundary(self):
+        spo = self._setup(summary=self._summary_with("根拠はSP-002.010。XSP-003.010・TSP-001・v1.SP-1 は対象外"))
+        self.assertEqual(self._ids(spo), [("I1", "error", "SP-002.010")])
 
-    def test_s7_runs_without_funcmap(self):
+    def test_ids_runs_without_funcmap(self):
         spo = self._setup(funcmap=None, summary=self._summary_with("SP-002.010"))
-        self.assertEqual([(i["level"], i["id"]) for i in self._s7(spo)], [("error", "SP-002.010")])
+        self.assertEqual(self._ids(spo), [("I1", "error", "SP-002.010")])
 
-    def test_s7_crs_missing_warning(self):
+    def test_crs_missing_warning_once(self):
         spo = self._setup(crs=None, funcmap=None, summary=self._summary_with("SP-002.010"))
-        self.assertEqual([i["level"] for i in self._s7(spo)], ["warning"])
+        (spo.parent / "work" / "prelim-index.md").write_text("| a.c | SP-001.001 |\n", encoding="utf-8")
+        self.assertEqual(self._ids(spo), [("I1", "error", "SP-002.010"), ("I3", "warning", "")])
+        self.assertEqual([(i["level"], i["id"]) for i in self._s7(spo)], [("error", "SP-001.001")])
 
     def test_s7_template_notes_do_not_trigger(self):
         tdir = Path(__file__).resolve().parents[3] / "xddp-04-specout" / "templates"
@@ -1595,6 +1613,163 @@ class SpoLintTestCase(unittest.TestCase):
     def test_s5_empty_warning(self):
         s = SPO_SUMMARY_OK.replace("対象外（code-knowledge 未整備）", "")
         self.assertIn(("S5", "warning"), self._checks(self._setup(summary=s)))
+
+
+class IdsTestCase(unittest.TestCase):
+    CR = "CR-2026-970"
+    SKILLS = Path(__file__).resolve().parents[3]
+
+    def setUp(self):
+        self.tmpdir = tempfile.TemporaryDirectory()
+        self.cr = self._cr_dir(self.CR)
+
+    def tearDown(self):
+        self.tmpdir.cleanup()
+
+    def _cr_dir(self, name, crs=CRS_CLEAN):
+        d = Path(self.tmpdir.name) / "xddp" / name
+        (d / "03_change-requirements").mkdir(parents=True)
+        (d / "01_requirements" / "req-assist").mkdir(parents=True)
+        if crs is not None:
+            self._write(d / "03_change-requirements" / f"CRS-{name}.md", crs.replace("CR-2026-970", name))
+        return d
+
+    def _write(self, path, text):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def _ids(self, path, doc_type):
+        r = mod.lint_file(path, doc_type)["ids"]
+        self.assertTrue(r["applicable"])
+        return [(i["check"], i["level"], i["id"]) for i in r["issues"]]
+
+    def _errs(self, path, doc_type):
+        return [(c, i) for c, level, i in self._ids(path, doc_type) if level == "error"]
+
+    def _crs(self, body="", history=""):
+        path = self.cr / "03_change-requirements" / f"CRS-{self.CR}.md"
+        return self._write(path, CRS_CLEAN + f"\n## 5. 未決事項\n\n{body}\n\n## 7. 変更履歴\n\n{history}\n")
+
+    def _chd(self, body):
+        return self._write(self.cr / "06_design" / "repoA" / f"CHD-{self.CR}.md", "# CHD\n\n" + body + "\n")
+
+    def test_i1_body_and_history(self):
+        got = self._errs(self._crs("根拠: SR-001-001・SP-001-001.020", "| 1.1 | SP-001-003.010 を足した |"), "CRS")
+        self.assertEqual(got, [("I1", "SR-001-001"), ("I1", "SP-001-001.020"), ("I1", "SP-001-003.010")])
+
+    def test_i1_does_not_repeat_l13(self):
+        crs = CRS_CLEAN + "- **SP-001-001.002**: 足す\n\n###### SR-001-002 直す\n\n#### UR-002 使いたい\n"
+        r = mod.lint_file(self._write(self.cr / "03_change-requirements" / f"CRS-{self.CR}.md", crs), "CRS")
+        self.assertIn("L13", [i["check"] for i in r["crs"]["issues"]])
+        self.assertEqual(r["ids"]["issues"], [])
+
+    def test_i1_full_ids_and_placeholders_pass(self):
+        self.assertEqual(self._errs(self._chd(
+            "CR-2026-970-SP-001-001.001・`CR-2026-970-UR-001`・{CR番号}-UR-001・{CR番号}-SP-XXX-YYY.ZZZ"), "CHD"), [])
+
+    def test_cr_name_not_ending_with_ascii(self):
+        d = self._cr_dir("CR-2026-決済")
+        p = self._write(d / "06_design" / "CHD.md",
+                        "CR-2026-決済-SP-001-001.001 と CR-2026-決済-SP-009-009.009 と SP-001-001.001\n")
+        self.assertEqual(self._errs(p, "CHD"), [("I1", "SP-001-001.001"), ("I3", "CR-2026-決済-SP-009-009.009")])
+
+    def test_i1_boundary(self):
+        self.assertEqual(self._errs(self._chd("根拠はSP-001.001。TSP-001、v1.SP-1"), "CHD"), [("I1", "SP-001.001")])
+
+    def test_i1_cr_part_omitted(self):
+        self.assertEqual(self._errs(self._chd("`CR-2026-970-UR-001`・`-SR-001-001`、-UR-02\n\n- UR-001 は…"), "CHD"),
+                         [("I1", "-SR-001-001"), ("I1", "-UR-02"), ("I1", "UR-001")])
+
+    def test_code_blocks(self):
+        body = ("```\nSP-001.001\n```\n\n```python\nSP-001.002\n```\n\n`SP-001.003`\n\n"
+                "```mermaid\nclassDiagram\n  note for A \"CRS SP-001.004\"\n```\n\nSP-001.005\n\n```c\nSP-001.006\n```\n")
+        self.assertEqual([i for _, i in self._errs(self._chd(body), "CHD")], ["SP-001.003", "SP-001.004", "SP-001.005"])
+
+    def test_history_heading_inside_code_block_is_not_a_section(self):
+        body = "```\n## 変更履歴\n```\n\nCR-2026-970-SP-009-009.009"
+        self.assertEqual(self._errs(self._chd(body), "CHD"), [("I3", "CR-2026-970-SP-009-009.009")])
+
+    def test_mermaid_block_i2_i3(self):
+        body = ("```mermaid\ngraph LR\n  A[CR-2026-970-SP-001-001.001・.020]\n  B[CR-2026-970-SP-009-009.009]\n"
+                "  C[CR-2026-970-SR-001-001]\n```\n")
+        self.assertEqual(self._errs(self._chd(body), "CHD"),
+                         [("I2", "SP-001-001.001・.020"), ("I3", "CR-2026-970-SP-009-009.009")])
+
+    def test_i2_shapes(self):
+        full = "CR-2026-970-SP-001-001.001"
+        for text in (f"{full}・.020", f"{full}、.020", f"{full} / .020", f"`{full}`・`.020`", f"**{full}**・**.020**"):
+            with self.subTest(text=text):
+                self.assertEqual([c for c, _ in self._errs(self._chd(text), "CHD")], ["I2"])
+        self.assertEqual(self._errs(self._chd(f"{full}・CR-2026-970-SR-001-001"), "CHD"), [])
+
+    def test_same_id_is_one_issue_with_all_lines(self):
+        issues = mod.lint_file(self._chd("SP-001.001 と SP-001.001\n\nSP-001.001"), "CHD")["ids"]["issues"]
+        self.assertEqual(len(issues), 1)
+        self.assertIn("（L3・L5）", issues[0]["message"])
+
+    def test_i3_crs_body_and_history(self):
+        crs = self._crs("CR-2026-970-SR-1 と CR-2026-970-SR-001-001", "CR-2026-970-SP-001-009.010「保存」を削除（不要）")
+        self.assertEqual(self._errs(crs, "CRS"), [("I3", "CR-2026-970-SR-1")])
+
+    def test_i3_deleted_id_in_downstream_is_silent(self):
+        self._crs(history="CR-2026-970-SP-001-009.010「保存」を削除（不要）")
+        self.assertEqual(self._ids(self._chd("CR-2026-970-SP-001-009.010"), "CHD"), [])
+
+    def test_i3_requirement_ids_allowed(self):
+        crs = self._crs("要求書 CR-2026-970-UR-01 に対応する")
+        self._write(self.cr / "01_requirements" / "req-assist" / "x.md", "CR-2026-970-UR-01\n")
+        self.assertEqual(self._errs(crs, "CRS"), [("I3", "CR-2026-970-UR-01")])
+        self._write(self.cr / "01_requirements" / "REQ-CR-2026-970.md", "| CR-2026-970-UR-01 | 足す |\n")
+        self.assertEqual(self._errs(crs, "CRS"), [])
+
+    def test_i1_requirement_ids_need_exact_match(self):
+        crs = self._crs("要求書 UR-01 に対応する")
+        req = self.cr / "01_requirements" / "REQ-CR-2026-970.md"
+        for text, want in (("UR-01 足す", []), ("CR-2026-970-UR-01 足す", [("I1", "UR-01")]), ("UR-012 足す", [("I1", "UR-01")])):
+            with self.subTest(text=text):
+                self._write(req, text)
+                self.assertEqual(self._errs(crs, "CRS"), want)
+
+    def test_i3_other_cr_ids_ignored(self):
+        self.assertEqual(self._errs(self._chd("CR-2026-001-SP-001-001.010"), "CHD"), [])
+        d = self._cr_dir("2026-970")
+        p = self._write(d / "06_design" / "CHD.md", "CR-2026-970-SP-001-009.010 と 2026-970-SP-001-009.010\n")
+        self.assertEqual(self._errs(p, "CHD"), [("I3", "2026-970-SP-001-009.010")])
+
+    def test_i3_downstream_doc_types(self):
+        for doc_type, rel in (("CHD", "06_design/repoA/CHD.md"), ("TSP", "09_test-spec/repoA/TSP.md"),
+                              ("DSN", "05_architecture/repoA/DSN.md"), ("SPO", "04_specout/cross/SPO-CR-2026-970-cross.md")):
+            with self.subTest(doc_type=doc_type):
+                p = self._write(self.cr / rel, "SP-001-001.001 と CR-2026-970-SP-009-009.009\n")
+                self.assertEqual(self._errs(p, doc_type), [("I1", "SP-001-001.001"), ("I3", "CR-2026-970-SP-009-009.009")])
+
+    def test_crs_missing(self):
+        d = self._cr_dir("CR-2026-971", crs=None)
+        self._write(d / "01_requirements" / "REQ.md", "UR-01\n")
+        p = self._write(d / "06_design" / "CHD.md", "UR-01 と SP-001.001 と CR-2026-971-SP-001-001.010\n")
+        self.assertEqual(self._ids(p, "CHD"), [("I1", "error", "SP-001.001"), ("I3", "warning", "")])
+
+    def test_spec_outside_cr_skips_i3(self):
+        p = self._write(Path(self.tmpdir.name) / "xddp" / "latest-specs" / "repoA" / "spec.md", "# s\n\nUR-01 と CR-2026-970-SP-9\n")
+        r = mod.lint_file(p, "SPEC")["ids"]
+        self.assertEqual([(i["check"], i["id"]) for i in r["issues"]], [("I1", "UR-01")])
+        self.assertEqual([s["check"] for s in r["checks_skipped"]], ["I3"])
+
+    def test_not_applicable_doc_types(self):
+        p = self._chd("SP-1")
+        for doc_type in ("ANA", "REQ", "PLAN", "RCA"):
+            self.assertEqual(mod.lint_file(p, doc_type)["ids"], {"applicable": False})
+
+    def test_templates_have_no_short_ids(self):
+        names = [n for d in ("xddp-03-req", "xddp-05-arch", "xddp-06-design", "xddp-09-test", "xddp-10-test-run", "xddp-04-specout")
+                 for n in sorted((self.SKILLS / d / "templates").glob("*.md"))]
+        self.assertGreater(len(names), 10)
+        for path in names:
+            with self.subTest(path=path.name):
+                quotes = path.name in ("04_specout-hypotheses-template.md", "04_specout-prelim-index-template.md")
+                ctx = mod._id_context(path)
+                self.assertEqual(mod._id_form_issues(mod._read_lines(path), ctx, skip_quotes=quotes), [])
 
 
 class CrossGateTestCase(unittest.TestCase):

@@ -129,8 +129,14 @@ You will receive:
   `## 0.` heading, or its 出典ファイル table lists a `latest-specs/`-sourced entry without the required
   degraded-mode note. When `DOCUMENT_TYPE: SPO`, it additionally contains a `spo` category holding
   machine checks F1〜F4 (funcmap vs. CRS SP list / counts file / §5.1; each item carries `applicable` and
-  a severity) and S1〜S6 (SPO §4.1 / §4.2 / §5.5 / §5.6 / §5.7 / §5.8 presence and fill rules) and S7 (SP-IDs in the SPO, hypotheses and prelim-index that cannot be resolved to a CRS ID). `cross_gate`（SPO のみ）is a gate status for the caller, not a finding — do not transcribe it. Treat every other item found in `LINT_RESULTS` as a confirmed finding — transcribe it
-  into `## 2. 指摘事項と対応内容` rather than re-deriving it yourself. For the `crs`/`ana`/`spo` categories,
+  a severity) and S1〜S6 (SPO §4.1 / §4.2 / §5.5 / §5.6 / §5.7 / §5.8 presence and fill rules) and S7 (I1〜I3 applied to the hypotheses and prelim-index files, skipping `>` lines).
+  When `DOCUMENT_TYPE` is CRS, SPO, DSN, CHD, TSP or SPEC, it additionally contains an `ids` category holding
+  I1 (UR/SR/SP IDs without the CR prefix, including CR-omitted forms like `-SR-001-001`), I2 (abbreviated IDs
+  such as `…010・.020`) and I3 (IDs with this CR's prefix that the CRS does not define). I3 does not look at
+  変更履歴 sections or at IDs that appear in the CRS 変更履歴 (deleted IDs are handled by the CRS deletion
+  propagation), and I1/I3 allow IDs that appear in the CR's requirement documents (`01_requirements/*.md`).
+  Among fenced code blocks, only Mermaid blocks are checked. `cross_gate`（SPO のみ）is a gate status for the caller, not a finding — do not transcribe it. Treat every other item found in `LINT_RESULTS` as a confirmed finding — transcribe it
+  into `## 2. 指摘事項と対応内容` rather than re-deriving it yourself. For the `crs`/`ana`/`spo`/`ids` categories,
   transcribe each `error` as a 🔴-equivalent finding and each `warning` as a 🟡-equivalent finding; for
   the other categories, use 🟡（or 🔴 if it blocks downstream consumption）. This frees you to focus your
   own judgment on **semantic** consistency (diagram-to-text alignment, cross-field version consistency,

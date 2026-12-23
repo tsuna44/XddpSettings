@@ -130,6 +130,10 @@ TOOL_RESULTS_FILE が渡された場合、各ツール（lint/build/typecheck）
 渡された場合、総合判定は無条件に ❌ NG とする（他の全セクションが ✅ でも同様）。
 
 ### Output Format
+**How to write IDs:** Write every UR/SR/SP ID as the full ID with the CR prefix (e.g. `{CR_NUMBER}-SP-001-001.010`), wherever it appears (body text, tables, headings, diagrams).
+Do not drop the CR prefix (`SP-001-001.010`) and do not abbreviate (`…010・.020`).
+Do not copy ANA's provisional numbers (`SR-1`, the provisional UR numbers in ANA §3 and §5) as IDs; cite the ANA section and requirement number instead (e.g.「ANA §2 の要求-001」). An ID of the requirement document may be written as it appears there, as「要求書 {ID}」. Never make up an ID by adding the CR prefix.
+
 Create OUTPUT_FILE using `mkdir -p` for the parent directory if needed:
 ```
 # 静的検証レポート
@@ -144,7 +148,7 @@ Create OUTPUT_FILE using `mkdir -p` for the parent directory if needed:
 | ファイル | 結果 | 差異内容 |
 
 ## C. SP網羅性
-| SP番号 | 対応コード有無 | 備考 |
+| SP-ID | 対応コード有無 | 備考 |
 
 ## D. コード品質
 | 観点 | 結果 | 詳細 |
