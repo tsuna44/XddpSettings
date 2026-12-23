@@ -1240,7 +1240,7 @@ class SpoLintTestCase(unittest.TestCase):
         self.assertIn(("F1", "error"), self._checks(self._setup(funcmap=fm)))
 
     def test_f1_crs_missing_warning(self):
-        self.assertEqual(self._checks(self._setup(crs=None)), [("F1", "warning")])
+        self.assertEqual(self._checks(self._setup(crs=None)), [("F1", "warning"), ("S7", "warning")])
 
     def test_f1_backquoted_id_ok(self):
         # 機能ID をバッククォートで囲んでも、CRS の SP がそろっていれば F1 の error を出さない
@@ -1404,11 +1404,150 @@ class SpoLintTestCase(unittest.TestCase):
         spo = self._setup(repo="cross", funcmap=None)
         r = self._run(spo)["spo"]
         self.assertEqual(r["issues"], [])
-        self.assertEqual([c["check"] for c in r["checks_skipped"]], ["F1", "F2", "F3", "F4", "S6"])
+        self.assertEqual([c["check"] for c in r["checks_skipped"]], ["F1", "F2", "F3", "F4", "S6", "S7"])
         self.assertTrue(all(c["applicable"] is False for c in r["checks_skipped"]))
         # cross は §5.8 が無くても S6 を出さない
         spo = self._setup(repo="cross", funcmap=None, summary=SPO_SUMMARY_OK.replace("### 5.8", "### 5.98"))
         self.assertEqual(self._run(spo)["spo"]["issues"], [])
+
+    # -- F2・F4 の名前の照合（修飾名・種別の注記） ------------------------------------------------
+
+    def test_symbol_keys(self):
+        self.assertEqual(mod._spo_symbol_keys("AlertEvent"), ["AlertEvent"])
+        self.assertEqual(mod._spo_symbol_keys("`AlertEvent（データ型）`"), ["AlertEvent（データ型）", "AlertEvent"])
+        self.assertEqual(mod._spo_symbol_keys("Dispatcher.raise_alert"), ["Dispatcher.raise_alert", "raise_alert"])
+        self.assertEqual(mod._spo_symbol_keys("ns::Motor::start"), ["ns::Motor::start", "start"])
+        self.assertEqual(mod._spo_plain_name("Foo.bar (method)"), "Foo.bar")
+
+    def test_f2_qualified_name_matches_plain_count(self):
+        fm = self._fm_row("Dispatcher.save_preset", "3", "変更必要")
+        self.assertEqual(self._checks(self._setup(funcmap=fm)), [])
+        fm = self._fm_row("Dispatcher.save_preset", "5", "変更必要")
+        self.assertIn(("F2", "error"), self._checks(self._setup(funcmap=fm)))
+
+    def test_f2_annotated_name_matches_count(self):
+        fm = self._fm_row("save_preset（関数）", "3", "変更必要")
+        self.assertEqual(self._checks(self._setup(funcmap=fm)), [])
+
+    def test_f2_exact_name_has_priority(self):
+        counts = self._counts_with("Preset.save_preset", 7)
+        fm = self._fm_row("Preset.save_preset", "7", "変更必要")
+        self.assertEqual(self._checks(self._setup(funcmap=fm, counts=counts)), [])
+        fm = self._fm_row("Preset.save_preset", "3", "変更必要")
+        self.assertIn(("F2", "error"), self._checks(self._setup(funcmap=fm, counts=counts)))
+
+    def test_f4_qualified_name_matches_51_plain(self):
+        fm = self._fm_row("Preset::save_preset", "3", "変更必要")
+        self.assertEqual(self._checks(self._setup(funcmap=fm)), [])
+        fm = self._fm_row("Preset::save_preset", "3", "参照のみ")
+        self.assertEqual(self._checks(self._setup(funcmap=fm)), [("F4", "error")])
+
+    def _summary_with_file_scope(self, path="src/a.c"):
+        return SPO_SUMMARY_OK.replace("| src/a.c | save_preset | 変更必要 | mod | x |\n",
+                                      f"| src/a.c | save_preset | 変更必要 | mod | x |\n| {path} | （関数の外） | 参照のみ | mod | y |\n")
+
+    def test_f4_type_seed_with_file_scope_row_is_exempt(self):
+        fm = self._fm_row("PresetRecord", "2", "—")
+        counts = self._counts_with("PresetRecord", 2)
+        self.assertEqual(self._checks(self._setup(summary=self._summary_with_file_scope(), funcmap=fm, counts=counts)), [])
+        fm = self._fm_row("PresetRecord（データ型）", "2", "—")
+        self.assertEqual(self._checks(self._setup(summary=self._summary_with_file_scope(), funcmap=fm, counts=counts)), [])
+
+    def test_f4_type_seed_without_same_file_scope_row_is_f4(self):
+        fm = self._fm_row("PresetRecord", "2", "—")
+        counts = self._counts_with("PresetRecord", 2)
+        self.assertEqual(self._checks(self._setup(funcmap=fm, counts=counts)), [("F4", "error")])
+        summary = self._summary_with_file_scope(path="src/other.c")
+        self.assertEqual(self._checks(self._setup(summary=summary, funcmap=fm, counts=counts)), [("F4", "error")])
+
+    def test_f4_type_seed_with_kind_is_not_exempt(self):
+        fm = self._fm_row("PresetRecord", "2", "変更必要")
+        counts = self._counts_with("PresetRecord", 2)
+        self.assertEqual(self._checks(self._setup(summary=self._summary_with_file_scope(), funcmap=fm, counts=counts)),
+                         [("F4", "error")])
+
+    def test_f4_qualified_method_is_not_exempt_but_plain_function_is(self):
+        counts = self._counts_with("load_preset", 2)
+        summary = self._summary_with_file_scope()
+        for name in ("Preset.load_preset", "Preset::load_preset"):
+            with self.subTest(name=name):
+                fm = self._fm_row(name, "2", "—")
+                self.assertEqual(self._checks(self._setup(summary=summary, funcmap=fm, counts=counts)), [("F4", "error")])
+        # 既知の限界: 素の関数名は型・クラスと区別できないので通る
+        fm = self._fm_row("load_preset", "2", "—")
+        self.assertEqual(self._checks(self._setup(summary=summary, funcmap=fm, counts=counts)), [])
+
+    def test_f4_exemptions_1_and_2_use_normalized_names(self):
+        fm = self._fm_row("Foo（クラス）", "—", "—")
+        self.assertEqual(self._checks(self._setup(funcmap=fm)), [])
+        fm = self._fm_row("Foo（クラス）", "0", "—")
+        self.assertEqual(self._checks(self._setup(funcmap=fm, counts=self._counts_with("Foo", 0))), [])
+
+    def test_f4_same_method_name_in_other_class_known_limit(self):
+        # 既知の限界: 素の名前へ落ちて §5.1 の同名の行（別クラスでも）に当たれば通る
+        fm = self._fm_row("Other.save_preset", "3", "変更必要").replace("| src/a.c |", "| src/z.c |")
+        self.assertEqual(self._checks(self._setup(funcmap=fm)), [])
+
+    # -- S7（SP-ID の解決） ------------------------------------------------------------------
+
+    def _s7(self, spo):
+        return [i for i in self._run(spo)["spo"]["issues"] if i["check"] == "S7"]
+
+    def _summary_with(self, text):
+        return SPO_SUMMARY_OK.replace("## 6. 機能ソースコード対応表", text + "\n\n## 6. 機能ソースコード対応表")
+
+    def test_s7_full_and_short_resolvable_ids_pass(self):
+        spo = self._setup(summary=self._summary_with("CR-2026-970-SP-001-001.001 と `SP-001-001.001`、SP-001-001.001。"))
+        self.assertEqual(self._s7(spo), [])
+
+    def test_s7_unresolvable_ids_are_errors(self):
+        spo = self._setup(summary=self._summary_with("SP-001.001 と CR-2026-970-SP-001-001.001〜SP-002.001"))
+        issues = self._s7(spo)
+        self.assertEqual([(i["level"], i["id"]) for i in issues], [("error", "SP-001.001"), ("error", "SP-002.001")])
+        self.assertIn("SPO-CR-2026-970.md", issues[0]["message"])
+
+    def test_s7_checks_hypotheses_and_prelim_index(self):
+        spo = self._setup()
+        (spo.parent / "SPO-CR-2026-970-hypotheses.md").write_text("| H-001 | CRS SP-001.001 |\n", encoding="utf-8")
+        (spo.parent / "work" / "prelim-index.md").write_text("| a.c | SP-009-001.001 |\n", encoding="utf-8")
+        issues = self._s7(spo)
+        self.assertEqual([i["id"] for i in issues], ["SP-001.001", "SP-009-001.001"])
+        self.assertIn("SPO-CR-2026-970-hypotheses.md", issues[0]["message"])
+        self.assertIn("prelim-index.md", issues[1]["message"])
+
+    def test_s7_quote_lines_skipped_only_in_hypotheses_and_prelim_index(self):
+        spo = self._setup(summary=self._summary_with("> 例: CR-001-SP-001-001.009"))
+        self.assertEqual([i["id"] for i in self._s7(spo)], ["SP-001-001.009"])
+        spo = self._setup()
+        (spo.parent / "SPO-CR-2026-970-hypotheses.md").write_text(
+            "> 由来の例: CRS CR-001-SP-001-001.009\n\n| H-001 | CRS CR-001-SP-001-001.009 |\n", encoding="utf-8")
+        (spo.parent / "work" / "prelim-index.md").write_text("> 例 SP-007-007.007\n", encoding="utf-8")
+        self.assertEqual([i["id"] for i in self._s7(spo)], ["SP-001-001.009"])
+
+    def test_s7_number_shapes(self):
+        crs = CRS_CLEAN + "- **CR-2026-970-SP-0001.0010**: 足す\n"
+        spo = self._setup(crs=crs, summary=self._summary_with("SP-0001.0010 と SP-001-001.0010 と SP-001-001.001."))
+        self.assertEqual([i["id"] for i in self._s7(spo)], ["SP-001-001.0010"])
+
+    def test_s7_ascii_boundary(self):
+        spo = self._setup(summary=self._summary_with("根拠はSP-002.010。XSP-002.010 は対象外"))
+        self.assertEqual([i["id"] for i in self._s7(spo)], ["SP-002.010"])
+
+    def test_s7_runs_without_funcmap(self):
+        spo = self._setup(funcmap=None, summary=self._summary_with("SP-002.010"))
+        self.assertEqual([(i["level"], i["id"]) for i in self._s7(spo)], [("error", "SP-002.010")])
+
+    def test_s7_crs_missing_warning(self):
+        spo = self._setup(crs=None, funcmap=None, summary=self._summary_with("SP-002.010"))
+        self.assertEqual([i["level"] for i in self._s7(spo)], ["warning"])
+
+    def test_s7_template_notes_do_not_trigger(self):
+        tdir = Path(__file__).resolve().parents[3] / "xddp-04-specout" / "templates"
+        spo = self._setup()
+        for name, dest in (("04_specout-hypotheses-template.md", spo.parent / "SPO-CR-2026-970-hypotheses.md"),
+                           ("04_specout-prelim-index-template.md", spo.parent / "work" / "prelim-index.md")):
+            dest.write_text((tdir / name).read_text(encoding="utf-8"), encoding="utf-8")
+        self.assertEqual(self._s7(spo), [])
 
     def _s58(self, body):
         start = SPO_SUMMARY_OK.index("> 全量は")

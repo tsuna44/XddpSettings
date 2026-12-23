@@ -35,10 +35,14 @@ xddp-reviewer（AIレビュアー）へ渡す前段の機械検査。検出の�
   を持つ・「直接呼び出し元数」が全行記入され `work/SPO-{CR}-funcmap-counts.md` と一致する・`確認要` が残らない・
   「影響種別」が §5.1 と一致する。counts に行が無い識別子の「直接呼び出し元数」`—`（未測定）は F2 を免除する。
   §5.1 に行が無く counts にも行が無い識別子の両列 `—`、および counts の値が 0 の識別子の `0` と `—` は F4 を免除する
-  （counts のファイルがある場合のみ）。S1〜S5＝§4.1・§4.2（`graph LR`・プレースホルダー残存なし）・§5.5 の
+  （counts のファイルがある場合のみ）。counts の値が 1 以上で修飾名でない識別子（型・クラス・定数）の `—` は、同じファイルの
+  `（関数の外）` 行が §5.1 にあれば F4 を免除する。F2・F4 は funcmap の名前列を、完全一致 → 種別の注記を除いた名前 →
+  `Class.method`・`Class::method` の末尾の順に照合する。S1〜S5＝§4.1・§4.2（`graph LR`・プレースホルダー残存なし）・§5.5 の
   「テスト可能性」・§5.6・§5.7 の存在と記入（該当なしの明記）。S6＝§5.8（影響仮説）の存在と記入
   （プレースホルダーの行が残っていない。表のデータ行・spo-section の要約の行〔SPO_SUMMARY_PREFIX〕・「影響仮説は作っていない」の
-  いずれかがある。warning）。cross/ では F1〜F4・S6 を、採用した波紋調査が無い repo
+  いずれかがある。warning）。S7＝SPO 本文・`SPO-{CR}-hypotheses.md`・`work/prelim-index.md` の SP-ID が CRS の ID
+  （フル ID か、`-SP-…` の末尾）に解決できる（後の 2 つは `>` の行を見ない。error。CRS が無ければ warning）。
+  cross/ では F1〜F4・S6・S7 を、採用した波紋調査が無い repo
   （SPO と同じディレクトリの `ripple/runs.json` に `"adopted": true` の調査が無い。ファイルが無い・読めない場合を含む。
   §5.1 は下調べの台帳から作るため識別子を持たない）では F4 を
   対象外（`checks_skipped`）とし、
@@ -669,7 +673,7 @@ def _lint_ana(lines: list, doc_type: str) -> dict:
     return result
 
 
-# ── SPO 機械検査（F1〜F4: funcmap、S1〜S6: サマリーの必須セクション）──
+# ── SPO 機械検査（F1〜F4: funcmap、S1〜S6: サマリーの必須セクション、S7: SP-ID の解決）──
 SPO_PLACEHOLDER_RE = re.compile(r"\{[^{}]+\}")
 SPO_DFD_PLACEHOLDER = "{SIDE_EFFECTS_DFD_PLACEHOLDER}"
 SPO_COUNT_RE = re.compile(r"^(\d+)(\(確認済\))?$")
@@ -677,6 +681,13 @@ SPO_NEW_COUNT_RE = re.compile(r"^0\((新|済)\)$")
 # 「未測定」（第0波の直接呼び出し元を機械算出していない）。LLM が似た記号を混ぜても同じ扱いにする。
 SPO_UNMEASURED_MARKS = {"—", "―", "–", "-", "ー"}
 SPO_SP_ID_RE = re.compile(r"\S+-SP-\d\S*")
+# S7: 本文中の SP-ID（CR プレフィクスの有無を問わず `SP-` 以降）。番号の桁数・段数を仮定しない
+# （CRS_SP_ITEM_RE の `SP-\d\S*` と同じ方針）。境界は ASCII に限る（\w は日本語の文字も含むため）。
+SPO_SP_REF_RE = re.compile(r"(?<![A-Za-z0-9_])(SP-\d+(?:[-.]\d+)*)(?![0-9])")
+# funcmap の名前列で、メソッド等の修飾名とみなす区切り
+SPO_QUALIFIER_RE = re.compile(r"::|\.")
+# §5.1 で、関数に属さない参照をファイル単位でまとめた行の識別子
+SPO_FILE_SCOPE_IDENT = "（関数の外）"
 
 
 def _spo_section(lines: list, num: str) -> list:
@@ -817,6 +828,51 @@ def _spo_strip_code(cell: str) -> str:
     return c
 
 
+def _spo_plain_name(raw: str) -> str:
+    """funcmap 名前列から、囲みのバッククォートと末尾の種別の注記（`（データ型）` 等）を除いた名前。"""
+    return re.sub(r"\s*[（(][^）)]*[）)]\s*$", "", _spo_strip_code(raw)).strip()
+
+
+def _spo_symbol_keys(raw: str) -> list:
+    """funcmap 名前列 → counts・§5.1 と照合する候補（優先順・重複なし・1〜3 個）。
+
+    完全一致を先に、次に種別の注記を除いた名前、最後に `Class.method`・`Class::method` の末尾（素の名前）。
+    要素の位置で意味を取らないこと（注記を除いた名前が要るときは `_spo_plain_name` を使う）。
+    """
+    base = _spo_strip_code(raw)
+    plain = _spo_plain_name(raw)
+    keys = [base, plain]
+    parts = [p for p in SPO_QUALIFIER_RE.split(plain) if p]
+    if len(parts) > 1:
+        keys.append(parts[-1])
+    return list(dict.fromkeys(k for k in keys if k))
+
+
+def _spo_lookup(keys: list, mapping: dict):
+    """候補を優先順に引き、最初に当たったキーを返す（無ければ None）。"""
+    return next((k for k in keys if k in mapping), None)
+
+
+def _spo_unresolved_sp_ids(lines: list, valid_ids: list, skip_quotes: bool) -> list:
+    """lines 中の SP-ID のうち、CRS の ID に解決できないものを出現順・重複なしで返す。
+
+    解決: `SP-…` の部分が CRS のフル ID と一致するか、フル ID が `-SP-…` で終わること
+    （1 つの CRS の中では CR の部分が共通なので、末尾は一意に決まる）。
+    skip_quotes が真なら `>` で始まる行（テンプレートから写った注記）を検査しない。
+    """
+    bad = []
+    for line in lines:
+        if skip_quotes and line.lstrip().startswith(">"):
+            continue
+        for m in SPO_SP_REF_RE.finditer(line):
+            tail = m.group(1)
+            if tail in bad:
+                continue
+            if not any(cid == tail or cid.endswith("-" + tail) for cid in valid_ids):
+                bad.append(tail)
+    return bad
+
+
 def _spo_parse_counts(text: str) -> dict:
     """funcmap-counts ファイルの先頭テーブル（初期シンボル／直接呼び出し元数）を {シンボル: 数} にする。"""
     header, rows = _spo_table(text.split("\n"))
@@ -861,11 +917,14 @@ def _spo_has_adopted_run(spo_dir: Path) -> bool:
 
 
 def _lint_spo(lines: list, doc_type: str, path: Path) -> dict:
-    """SPO 機械検査（F1〜F4・S1〜S6）。`--doc-type SPO` 以外では applicable=False。
+    """SPO 機械検査（F1〜F4・S1〜S7）。`--doc-type SPO` 以外では applicable=False。
 
     F1〜F4 は同ディレクトリの funcmap（`SPO-{CR}-funcmap.md`）・`work/SPO-{CR}-funcmap-counts.md`・
     `{CR_PATH}/03_change-requirements/CRS-{CR}.md` を決定的に求めて突き合わせる。
-    cross/（パスに `/cross/` を含む）では F1〜F4・S6 を `checks_skipped` に返し S1〜S5 のみ行う。
+    F2・F4 は funcmap の名前列を、完全一致 → 種別の注記を除いた名前 → `Class.method` の末尾の順に照合する。
+    S7 は SPO 本文・同ディレクトリの `SPO-{CR}-hypotheses.md`・`work/prelim-index.md` の SP-ID が
+    CRS の ID に解決できるかを見る（後の 2 つは `>` の行を見ない。ファイルが無ければ見ない）。
+    cross/（パスに `/cross/` を含む）では F1〜F4・S6・S7 を `checks_skipped` に返し S1〜S5 のみ行う。
     採用した波紋調査が無い repo（同ディレクトリの `ripple/runs.json` に採用した調査が無い。ファイルが無い場合を含む）
     では F4 だけを `checks_skipped` に返す。
     """
@@ -927,7 +986,7 @@ def _lint_spo(lines: list, doc_type: str, path: Path) -> dict:
                     counts = _spo_parse_counts(counts_path.read_text(encoding="utf-8"))
                 for r in rows:
                     ident = cell(r, c_id)
-                    name = _spo_strip_code(cell(r, c_name))
+                    keys = _spo_symbol_keys(cell(r, c_name))
                     val = cell(r, c_cnt)
                     if not val:
                         add("F2", "error", "「直接呼び出し元数」が空欄です", ident)
@@ -937,9 +996,10 @@ def _lint_spo(lines: list, doc_type: str, path: Path) -> dict:
                         continue  # {n}(確認済): 数値の外形のみ確認する
                     if not counts_path.exists():
                         continue  # counts なし: 記入済みであることのみ検査する
-                    if name in counts:
-                        if not cm or int(cm.group(1)) != counts[name]:
-                            add("F2", "error", f"「直接呼び出し元数」{val} が機械算出値 {counts[name]} と一致しません（{name}）", ident)
+                    ckey = _spo_lookup(keys, counts)
+                    if ckey is not None:
+                        if not cm or int(cm.group(1)) != counts[ckey]:
+                            add("F2", "error", f"「直接呼び出し元数」{val} が機械算出値 {counts[ckey]} と一致しません（{ckey}）", ident)
                     elif _spo_unmeasured(val):
                         continue  # counts に行が無い識別子の未測定。影響種別は F4 が検査する
                     elif not SPO_NEW_COUNT_RE.match(val):
@@ -974,15 +1034,26 @@ def _lint_spo(lines: list, doc_type: str, path: Path) -> dict:
                         kind = _spo_impact_kind(cell(r, c_kind))
                         if name in ("", "（未実装）"):
                             continue
-                        kinds = by_key.get((_spo_strip_code(cell(r, c_path)), name)) or by_name.get(name)
+                        keys = _spo_symbol_keys(cell(r, c_name))
+                        fpath = _spo_strip_code(cell(r, c_path))
+                        kinds = (next((by_key[(fpath, k)] for k in keys if (fpath, k) in by_key), None)
+                                 or next((by_name[k] for k in keys if k in by_name), None))
+                        ckey = _spo_lookup(keys, counts)
                         if not kinds:
                             # 未測定（counts のファイルがあり、counts に行が無く、両列 `—`）は §5.1 に行が無くてよい
-                            if (counts_path.exists() and name not in counts and _spo_unmeasured(cell(r, c_cnt))
+                            if (counts_path.exists() and ckey is None and _spo_unmeasured(cell(r, c_cnt))
                                     and _spo_unmeasured(cell(r, c_kind))):
                                 continue
                             # 直接呼び出し元が 0 件（counts の値 0、funcmap の両列 `0` と `—`）も §5.1 に行が無くてよい
-                            if (counts_path.exists() and counts.get(name) == 0 and cell(r, c_cnt).strip() == "0"
-                                    and _spo_unmeasured(cell(r, c_kind))):
+                            if (counts_path.exists() and ckey is not None and counts[ckey] == 0
+                                    and cell(r, c_cnt).strip() == "0" and _spo_unmeasured(cell(r, c_kind))):
+                                continue
+                            # 型・クラス・定数（第0波で発見済み〔counts の値 1 以上〕、修飾名でない、funcmap の影響種別 `—`、
+                            # 同じファイルの `（関数の外）` 行が §5.1 にある）は、§5.1 に識別子の行が無くてよい
+                            if (counts_path.exists() and ckey is not None and counts[ckey] > 0
+                                    and not SPO_QUALIFIER_RE.search(_spo_plain_name(cell(r, c_name)))
+                                    and _spo_unmeasured(cell(r, c_kind))
+                                    and (fpath, SPO_FILE_SCOPE_IDENT) in by_key):
                                 continue
                             add("F4", "error", f"§5.1 に同一識別子「{name}」の行がありません", cell(r, c_id))
                         elif kind not in kinds:
@@ -1066,6 +1137,28 @@ def _lint_spo(lines: list, doc_type: str, path: Path) -> dict:
                     add("S6", "warning", f"§{num58} に影響仮説の表の行・要約の行（「{impact_hypotheses.SPO_SUMMARY_PREFIX}…」）・"
                                          f"「{impact_hypotheses.NO_HYPOTHESES_TEXT}」のいずれもありません"
                                          "（impact_hypotheses.py spo-section → assemble-spo を実行してください）")
+
+    # ── S7（SP-ID の解決）──
+    if is_cross:
+        skipped.append({"check": "S7", "applicable": False, "reason": "cross/ は repo ごとの SP 参照を持たない"})
+    else:
+        crs_path = _spo_find_crs(path)
+        valid_ids = []
+        if crs_path is not None and crs_path.exists():
+            valid_ids = crs_sp_ids(crs_path.read_text(encoding="utf-8").split("\n"))
+        if not valid_ids:
+            add("S7", "warning", "CRS が無い、または SP を列挙できないため SP-ID の解決を検査不可")
+        else:
+            targets = [(path.name, lines, False)]
+            m7 = re.match(r"^SPO-(.+)\.md$", path.name)
+            if m7:
+                for extra in (path.parent / f"SPO-{m7.group(1)}-hypotheses.md", path.parent / "work" / "prelim-index.md"):
+                    if extra.exists():
+                        targets.append((extra.name, extra.read_text(encoding="utf-8").split("\n"), True))
+            for fname, tlines, skip_quotes in targets:
+                for tail in _spo_unresolved_sp_ids(tlines, valid_ids, skip_quotes):
+                    add("S7", "error", f"CRS に無い SP-ID「{tail}」（{fname}）。CRS の ID を写し間違えたか、"
+                                       "SPO を作った後に CRS の SP が削除・振り直しされた可能性があります", tail)
 
     result["issues"] = issues
     result["checks_skipped"] = skipped
