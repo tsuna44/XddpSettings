@@ -68,7 +68,7 @@ COMPLETE_STATE = "✅ 完了"
 NEXT_COMMAND_HEADING = "## 次に実行すべきコマンド"
 FINISHED_EMOJI = ("✅", "⏭️")
 # 続きから再開できる工程（作業の単位を xddp_resume.py で記録する工程）
-RESUMABLE_STEPS = ("2", "3")
+RESUMABLE_STEPS = ("2", "3", "4a", "5", "6a", "7", "9")
 
 
 def _err(msg: str) -> None:

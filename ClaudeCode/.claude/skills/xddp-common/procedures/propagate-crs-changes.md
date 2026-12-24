@@ -27,10 +27,15 @@
 - `ADDITION_HINTS`（任意）: SP-ID → `[{repo, file, section}]`。spec-writer の報告の「追加した要素」の根拠（`{CHD のファイル名} §X [{repo}]`）から呼び出し元が作る。cross の根拠は入れない
 - `SP_ORIGINS`（任意）: SP-ID → 根拠の文字列のリスト（spec-writer の報告の「書き換えた要素」と「追加した要素」のうち SP の根拠を、書かれたまま）
 - `SP_ORIGIN_CODE`（任意、`true`）: 根拠の CHD はコードから同期したもの（`/xddp-feedback code`）
+- `REBUILD_REPOS`（任意）: この後に、呼び出し元の工程がコード（`STEP_NUM` = 7）・TSP（`STEP_NUM` = 9）を作る repo（TSP では `cross` も入りうる）の一覧。
+  渡されなければ、`STEP_NUM` が `7`・`9` のときは全 repo と cross、それ以外は空とする
+
+以下で**「工程が作り直す」**下流は、`STEP_NUM` が `7` の `code:{repo}` か、`STEP_NUM` が `9` の `tsp:{repo}`・`tsp:cross` で、その repo（cross）が `REBUILD_REPOS` にあるもの。ほかの下流はこの手順が直す。
 
 **Output:**
 - `PROPAGATION_NOTE`: 報告に出す文（何もしなければ空）
 - `REMAINING_DROPPED_IDS`: この手順の後も下流に残る消えた ID（`kept`・`mention`・見送り中の場所の ID）。呼び出し元は CHD・DSN・TSP から CRS への反映を抽出するとき、これらの ID を追加の UR・SR・SP にしない
+- `LEFT_TO_STEP`: この手順が直さずに工程へ任せた下流（`code:{repo}`・`tsp:{repo}`・`tsp:cross`）の一覧。足した SP・書き換えた SP の反映を「工程が作り直す」ために省いた下流だけを入れる（無ければ空）
 
 **手順 A3〜A5・W1〜W8 で使う値**（その手順に来たときだけ解決する。手順 A3〜A5 に来るのは `INCLUDE_ADDITIONS` が `true` のときだけ。手順 W1〜W8 は `INCLUDE_ADDITIONS` によらない）:
 
@@ -79,9 +84,9 @@ A1. `INCLUDE_ADDITIONS` が `true` なら:
    - `ADDITION_HINTS` を `{ADD_WORK}/hints.json` に Write する（空なら `{}`）
    - Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/crs_added_refs.py scan --cr-path {CR_PATH} --cr {CR} --repos {ADD_REPOS} --max-sp-per-file {DESIGN_MAX_SP_PER_FILE} --hints {ADD_WORK}/hints.json` → `ADD_SCAN`
    - 終了コードが 0 でなければ stderr を示し、`PROPAGATION_NOTE` に「⚠️ CRS に足した SP の下流への派生を行えませんでした: {stderr}」と書いて、手順 A2〜A6 を飛ばす
-   - `ADD_ASK` = `ADD_SCAN.chd` の SP、`ADD_SCAN.tsp` の SP、`ADD_SCAN.code` の SP（`ASK_DEFERRED` が `false` かつ `CAN_DEFER` が `true` なら、`deferred: true` の SP と `deferred_sp_ids` の SP を除く）。`STEP_NUM` が `7` なら `ADD_SCAN.code` の SP は `ADD_ASK` に入れない（手順 A5 で扱う）
+   - `ADD_ASK` = `ADD_SCAN.chd` の SP、`ADD_SCAN.tsp` の SP、`ADD_SCAN.code` の SP（`ASK_DEFERRED` が `false` かつ `CAN_DEFER` が `true` なら、`deferred: true` の SP と `deferred_sp_ids` の SP を除く）。`ADD_SCAN.code` のうち `code:{repo}` を工程が作り直す repo の SP は `ADD_ASK` に入れない（手順 A5 で扱う）
    `INCLUDE_ADDITIONS` が `false` なら `ADD_ASK` = 空。
-   `DELETION_ASK` が false で `ADD_ASK` が空で `REW_ASK` が空なら、尋ねずに手順7 へ進む（`STEP_NUM` が `7` なら先に手順 A5 の最初の文だけを行う）。
+   `DELETION_ASK` が false で `ADD_ASK` が空で `REW_ASK` が空なら、尋ねずに手順7 へ進む（`STEP_NUM` が `7` なら先に手順 A5 の `superseded` の記録だけを行う）。
 2. 人に示して尋ねる（1つの問いかけにまとめる）。
 
    **消えた ID**（`DELETION_ASK` が true のとき。`ASK_PLACES` に関わる ID と `SCAN.pending_code_targets` だけ。尋ねる ID を `ASK_IDS` とする）:
@@ -96,14 +101,14 @@ A1. `INCLUDE_ADDITIONS` が `true` なら:
    **足した SP**（`ADD_ASK` が空でないとき）:
    - CHD に無い SP（`ADD_SCAN.chd`）: SP・タイトル・置き先。`new_ur` なら「すべての repo（{`repo_candidates`}）に UR のバッチファイル（`targets` の `file`）を作る」。それ以外は `targets` の repo・ファイル・`mode`（`backfill` は既存のファイルに足す、`new-batch` は新しいファイルを作る）、`source_files` があれば「そのファイルにある ID の無い設計を移す」。
      既存の UR で `repo_candidates` が空の SP は、担当の repo を尋ねる（`ADD_REPOS` から複数選べる）。どの SP も「CHD に入れない（設計は要らない）」を選べる
-   - CHD に入れると続くこと: TM に行を足す。TSP がある repo は TSP にテストケースを足す。`CODE_STARTED` が true で `STEP_NUM` が `7` でなければ、その SP のコードを書く（CR の作業ブランチと確かめられなければ人が書く）
+   - CHD に入れると続くこと: TM に行を足す。TSP がある repo は TSP にテストケースを足す。`CODE_STARTED` が true なら、`code:{repo}` を工程が作り直さない repo では、その SP のコードを書く（CR の作業ブランチと確かめられなければ人が書く）
    - TSP に無い SP（`ADD_SCAN.tsp`）: repo ごとの SP
-   - コードが未実装の SP（`ADD_SCAN.code`。`STEP_NUM` が `7` のときは示さない）: repo ごとの SP
+   - コードが未実装の SP（`ADD_SCAN.code`。`code:{repo}` を工程が作り直す repo は示さない）: repo ごとの SP
 
    **書き換えた SP**（`REW_ASK` が空でないとき）:
    - SP ごとにまとめて示す（下流ごとに繰り返さない）: ID・タイトル、記録の本文 → 今の本文（`versions` の `diff`。下流によって記録の本文が違えば、本文ごとに下流を並べる）、下流ごとの場所（`places`。例: `chd:repo-b` のファイルの §3・§4 の行、`tsp:repo-a` の §4.1 の行と TC、`code:repo-b` の変更ファイル・シンボル）
    - 「AI に直させる」を選ぶと、CHD・TSP・工程7 より後のコード（cross の CHD・TSP を含む）を AI が直し、AI レビューにかけると伝える（人のレビューはやり直さない）。リポジトリ間の構成（`IS_MULTI` で cross DSN がある）なら、リポジトリ間のインタフェースに及ぶかを AI がまとめ、cross DSN を直すかを先に尋ねると伝える。repo の DSN は AI では直さないので、repo の DSN の下流は直接直すか、工程5 をやり直すよう伝える（`/xddp-revise {CR} {arch|design|test}` は、その成果物のレビューファイルに未対応の指摘があるとそれだけを反映するので、レビューファイルが無いときに直す内容を伝えて使えます）
-   - 答えは SP ごとに1つ（下流ごとに分けて答えてもよい）: 「AI に直させる」（その SP の下流に AI が直せる下流があるか、`IS_MULTI` で `{CR_PATH}/05_architecture/cross/DSN-{CR}-cross.md` があるときだけ。AI が直せる下流は `dsn:cross`・`chd:*`・`tsp:*`・`code:*` で、`STEP_NUM` が `7` なら `code:*`、`9` なら `tsp:*` を除く〔その工程が作り直す〕。repo の DSN の下流には効かない）、「直した・直す必要はない（記録を今の本文にする）」、`CAN_DEFER` が `true` なら「今は見送る」、`false` なら「工程を止める」。
+   - 答えは SP ごとに1つ（下流ごとに分けて答えてもよい）: 「AI に直させる」（その SP の下流に AI が直せる下流があるか、`IS_MULTI` で `{CR_PATH}/05_architecture/cross/DSN-{CR}-cross.md` があるときだけ。AI が直せる下流は `dsn:cross`・`chd:*`・`tsp:*`・`code:*` で、工程が作り直す下流を除く。repo の DSN の下流には効かない）、「直した・直す必要はない（記録を今の本文にする）」、`CAN_DEFER` が `true` なら「今は見送る」、`false` なら「工程を止める」。
      その SP に `dsn:{repo}` の下流があり「AI に直させる」を選んだときは、repo の DSN の下流の答えを別に尋ねる。`REVISE` = 「AI に直させる」を選んだ (下流, SP) の組（`dsn:{repo}` を除く）。`REV_SPS` = 「AI に直させる」を選んだ SP（AI が直せる下流が無い SP も入る）
 
    **見送りと停止:**
@@ -188,7 +193,7 @@ A3. CHD（`ADD_ASK` に残った `ADD_SCAN.chd` の SP。人が repo を選ん�
         OUTPUT_FILE: {CR_PATH}/06_design/{repo}/review/06_design-review-{UR}[-{N}].md（`N` はファイル名のバッチ番号）,
         （工程6a の `STEP_LIGHT_REVIEW` が true なら）EXTRA_REVIEWER_PARAMS: LIGHT_REVIEW: `true`
    6a. CHD に入れた SP を repo ごとに Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/crs_rewritten_refs.py record --cr-path {CR_PATH} --cr {CR} --consumer chd:{repo} --sp-ids {その SP をカンマ区切り} --step {STEP_NUM} --today {TODAY}`
-   7. `CODE_STARTED` が true で `STEP_NUM` が `7` でなければ、CHD に入れた SP のうち、その repo の CHD §4 に変更ファイルが `-` でない行を持つものを repo ごとに Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/crs_added_refs.py code-record --cr-path {CR_PATH} --repo {repo} --sp-ids {その SP をカンマ区切り} --today {TODAY}`
+   7. `CODE_STARTED` が true なら、`code:{repo}` を工程が作り直さない repo ごとに、CHD に入れた SP のうち、その repo の CHD §4 に変更ファイルが `-` でない行を持つものを Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/crs_added_refs.py code-record --cr-path {CR_PATH} --repo {repo} --sp-ids {その SP をカンマ区切り} --today {TODAY}`
 A4. TSP: `ADD_ASK` に残った `ADD_SCAN.tsp` の SP と、A3 で CHD に入れた SP のうち `{CR_PATH}/09_test-spec/{repo}/TSP-{CR}.md` がある repo の CHD §4 に変更ファイルが `-` でない行を持つものを、repo ごとにまとめる。repo ごとに:
    1. `TSP_OUTPUT_FILE`・`CHD_CONTENT_FILES`・`RULEBOOK_CONTEXT`・`STEP_LIGHT_REVIEW`（工程9）を解決し、`TSP_OUTPUT_FILE` を退避する: Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/crs_added_refs.py backup --cr-path {CR_PATH} --files {TSP_OUTPUT_FILE} --today {TODAY}`
    2. **Agent tool** `subagent_type=xddp-test-writer-agent`（`xddp-common/SKILL.md`「## Agent Launch」に従う）:
@@ -215,8 +220,9 @@ A4. TSP: `ADD_ASK` に残った `ADD_SCAN.tsp` の SP と、A3 で CHD に入れ
       REVIEW_ROUND: {last_round + 1}, OUTPUT_FILE: {CR_PATH}/09_test-spec/{repo}/review/09_test-spec-review.md,
       EXTRA_REVIEWER_PARAMS: MIN_COVERAGE: {MIN_COVERAGE}, TEST_COVERAGE_TARGET: {TEST_COVERAGE_TARGET}（工程9 の `STEP_LIGHT_REVIEW` が true なら LIGHT_REVIEW: `true` も）
    4. Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/crs_rewritten_refs.py record --cr-path {CR_PATH} --cr {CR} --consumer tsp:{repo} --sp-ids {その repo の SP をカンマ区切り} --from chd:{repo} --step {STEP_NUM} --today {TODAY}`
-A5. コード: `STEP_NUM` が `7` なら、`ADD_SCAN.code` の SP を repo ごとに Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/crs_added_refs.py code-done --cr-path {CR_PATH} --repo {repo} --sp-ids {その SP をカンマ区切り} --state superseded --today {TODAY}` して手順 A5 を終える（工程7 の本体が CHD 全体を実装する。手順 W1〜W8 は行う）。
-   それ以外は、Read `{ADD_WORK}/code-pending.json`（無ければ飛ばす）。`state` が `pending` で、`ADD_ASK` に残った（見送っていない）SP を repo ごとにまとめる。repo ごとに:
+   工程が作り直す repo では、CHD に入れた SP に §4 の変更ファイルの行（`-` でないもの）があれば、`code:{repo}` を `LEFT_TO_STEP` に入れる
+A5. コード: `code:{repo}` を工程が作り直す repo では、`ADD_SCAN.code` の SP を repo ごとに Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/crs_added_refs.py code-done --cr-path {CR_PATH} --repo {repo} --sp-ids {その SP をカンマ区切り} --state superseded --today {TODAY}` し、その repo は手順 A5 の残りを行わない（工程7 の本体が CHD 全体を実装する。手順 W1〜W8 は行う）。SP が1つでもあれば `code:{repo}` を `LEFT_TO_STEP` に入れる。
+   それ以外の repo は、Read `{ADD_WORK}/code-pending.json`（無ければ飛ばす）。`state` が `pending` で、`ADD_ASK` に残った（見送っていない）SP を repo ごとにまとめる。repo ごとに:
    - 手順5 の 2. と同じ確かめで `ON_CR_BRANCH(repo)` を求める。false なら、その SP を示して人が実装するよう伝え、Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/crs_added_refs.py code-done --cr-path {CR_PATH} --repo {repo} --sp-ids {その SP をカンマ区切り} --state human --today {TODAY}`
    - true なら `RULEBOOK_CONTEXT`・`CHD_CONTENT_FILES`・`CODING_RULES` を解決し、**Agent tool** `subagent_type=xddp-coder-agent`（`xddp-common/SKILL.md`「## Agent Launch」に従う）:
      ```
@@ -243,17 +249,17 @@ W1. リポジトリ間の約束への影響（`IS_MULTI` で `{CR_PATH}/05_archi
       記録の本文 → 今の本文の差分（`REW_SCAN` の `versions`）、`SP_ORIGINS` にあればその根拠、cross DSN の「3.」「4.」、（あれば）`{CR_PATH}/06_design/cross/CHD-{CR}-cross.md` の「1. 実装依存関係」「2. インタフェース変更サマリ」、（あれば）`{CR_PATH}/04_specout/cross/SPO-{CR}-cross.md`、その SP の repo の CHD の場所（`places` の §3 の節・§4 の行）と、そのファイルの §6（インタフェース設計）
    2. SP ごとに次のどれかにまとめる: 「及ぶ」（変えるインタフェースごとに、追加・変更・削除、定義、提供・消費リポジトリ、実装順序の変化）、「及ぶと確認できなかった」（理由）、「判断できない」（理由と、人に確かめてほしいこと）。「及ばない」「影響なし」とは書かない
    3. まとめを示し、SP ごとに尋ねる: 「この内容で cross を直す」（「及ぶ」のときだけ）、「内容を書いて cross を直す」（人がインタフェースの変化を書く）、「cross は直さない」。`REV_CROSS_PLAN` = 直すと答えた SP とそのインタフェースの変化
-   4. 「cross は直さない」と答えた SP は `R record --consumer dsn:cross --sp-ids {…}` し、cross の CHD があれば `R record --consumer chd:cross --sp-ids {…}`、`{CR_PATH}/09_test-spec/cross/TSP-{CR}-cross.md` があり `STEP_NUM` が `9` でなければ `R record --consumer tsp:cross --sp-ids {…}` もする（人が確かめたため。cross の TSP は cross の CHD のインタフェースから作るので、約束が変わらなければ直さない。`REVISE` に `dsn:cross`・`chd:cross`・`tsp:cross` があっても直さない）。`PROPAGATION_NOTE` に SP と AI のまとめを書く
+   4. 「cross は直さない」と答えた SP は `R record --consumer dsn:cross --sp-ids {…}` し、cross の CHD があれば `R record --consumer chd:cross --sp-ids {…}`、`{CR_PATH}/09_test-spec/cross/TSP-{CR}-cross.md` があり `tsp:cross` を工程が作り直さなければ `R record --consumer tsp:cross --sp-ids {…}` もする（人が確かめたため。cross の TSP は cross の CHD のインタフェースから作るので、約束が変わらなければ直さない。`REVISE` に `dsn:cross`・`chd:cross`・`tsp:cross` があっても直さない）。`PROPAGATION_NOTE` に SP と AI のまとめを書く
 W2. cross DSN と cross の CHD（`REV_CROSS_PLAN` が空でないとき）:
    1. `R backup --files 05_architecture/cross/DSN-{CR}-cross.md`（cross の CHD があれば `,06_design/cross/CHD-{CR}-cross.md` も）。
-      失敗したら cross は直さず（2.〜5. を行わない）、`REV_CROSS_PLAN` の SP を (`dsn:cross`, SP)・（cross の CHD があれば）(`chd:cross`, SP)・（cross の TSP があり `STEP_NUM` が `9` でなければ）(`tsp:cross`, SP) として `REV_FAILED` に入れ、`PROPAGATION_NOTE` に「⚠️ cross DSN・cross の CHD・cross の TSP を直せなかった。人が直す内容: {REV_CROSS_PLAN}」と書いて手順 W3 へ
+      失敗したら cross は直さず（2.〜5. を行わない）、`REV_CROSS_PLAN` の SP を (`dsn:cross`, SP)・（cross の CHD があれば）(`chd:cross`, SP)・（cross の TSP があり `tsp:cross` を工程が作り直さなければ）(`tsp:cross`, SP) として `REV_FAILED` に入れ、`PROPAGATION_NOTE` に「⚠️ cross DSN・cross の CHD・cross の TSP を直せなかった。人が直す内容: {REV_CROSS_PLAN}」と書いて手順 W3 へ
    2. cross DSN を直接直す（エージェントを使わない）:
       - 「3. インタフェース設計」の行を `REV_CROSS_PLAN` のとおり足す・直す・消す
       - 提供・消費リポジトリが変われば「4. 実装依存順序」を直す。循環になるなら 4. は直さず、「6. 気づき・提案メモ」に書く
       - 「1. 概要」の検討の要旨・「5. リスクと軽減策」は変化が及ぶときだけ直す
       - `CROSS_RULEBOOK_CONTEXT` が空でなければ、そのインタフェース変更の規約に従う。`REV_REQ_CONSTRAINTS` が空でなければ、その中でインタフェースを決める（外れる変化は直さず、人の判断を求める）
       - 版数を 0.1 上げ、「7. 変更履歴」に「CRS で書き換えた {SP} に合わせてインタフェース設計を直した」の行を足す
-      - 循環・REQ の制約条件のために直さなかった変化が1つでもある SP を `REV_CROSS_SKIPPED` とし、(`dsn:cross`, SP)・（cross の CHD があれば）(`chd:cross`, SP)・（cross の TSP があり `STEP_NUM` が `9` でなければ）(`tsp:cross`, SP) を `REV_FAILED` に入れる（直した分の変化は 3.〜5. に進める）。
+      - 循環・REQ の制約条件のために直さなかった変化が1つでもある SP を `REV_CROSS_SKIPPED` とし、(`dsn:cross`, SP)・（cross の CHD があれば）(`chd:cross`, SP)・（cross の TSP があり `tsp:cross` を工程が作り直さなければ）(`tsp:cross`, SP) を `REV_FAILED` に入れる（直した分の変化は 3.〜5. に進める）。
         直さなかった変化は、`PROPAGATION_NOTE` に「⚠️ cross DSN に入れなかった変化: {SP} {インタフェース} {変化}（{理由}）」と1件ずつ書く
       - `REV_CROSS_APPLIED` = 実際に cross DSN に入れた変化（SP・インタフェースごと）
    3. Read `~/.claude/skills/xddp-common/procedures/final-review-pass.md`, apply "## Final Review Pass" with:
@@ -297,7 +303,7 @@ W3. repo の CHD: repo ごとに、直すファイルを集める:
    5. `REVISE` の SP ごとに、すべてのファイルで「直した」か「直す必要がない」なら `REV_DONE` に (`chd:{repo}`, SP) を入れて `R record --consumer chd:{repo} --sp-ids {…}`。1つでも「直せなかった」なら `REV_FAILED` に入れる。
       「直す必要がない」だけの SP を `REV_NOCHANGE[repo]` とし、`PROPAGATION_NOTE` に SP と理由を書く。`REVISE_INTERFACES` だけで直した SP を `REV_IF_SPS[repo]` とする（記録しない。CRS が変わっていないため）
    6. 約束の外の変化: `REV_DIFF[repo].sec6` の行の変化のうち、名称が `REV_CROSS_IFS` に無く、リポジトリ間のものと判断した行（cross DSN の「3.」にある名前か、ほかの repo の CHD の §4・§6 に現れる名前）を、理由を添えて `PROPAGATION_NOTE` に「⚠️ cross の約束に無いリポジトリ間インタフェースの変化の可能性: {repo} {名称}（{理由}）」と書く（直さない）
-W4. repo の TSP（`STEP_NUM` が `9` なら行わない）: 次の SP を repo ごとにまとめる: `REVISE` の `tsp:{repo}` の SP と、手順 W3 で `chd:{repo}` が `REV_DONE` で `REV_NOCHANGE[repo]` でない SP と、`REV_IF_SPS[repo]` の SP（いずれも `TSP_OUTPUT_FILE` があり、その §4.1 か直した CHD の §7 にその SP の行があるもの）。
+W4. repo の TSP（`tsp:{repo}` を工程が作り直す repo では行わない。下の条件に当たる SP があった repo は、`tsp:{repo}` を `LEFT_TO_STEP` に入れる）: 次の SP を repo ごとにまとめる: `REVISE` の `tsp:{repo}` の SP と、手順 W3 で `chd:{repo}` が `REV_DONE` で `REV_NOCHANGE[repo]` でない SP と、`REV_IF_SPS[repo]` の SP（いずれも `TSP_OUTPUT_FILE` があり、その §4.1 か直した CHD の §7 にその SP の行があるもの）。
    `REV_NOCHANGE[repo]` の SP で `REVISE` に `tsp:{repo}` があるものは直さず、`R record --consumer tsp:{repo} --sp-ids {…} --from chd:{repo}`（`PROPAGATION_NOTE` に書く）。`chd:{repo}` が `REV_FAILED` の SP は直さない（`REVISE` に `tsp:{repo}` があれば `REV_FAILED` に入れる）。まとまりごとに:
    1. `TSP_OUTPUT_FILE`・`CHD_CONTENT_FILES`・`RULEBOOK_CONTEXT`・`STEP_LIGHT_REVIEW`（工程9）を解決し、`R backup --files {TSP_OUTPUT_FILE}`。失敗したらそのまとまりは直さず、その (`tsp:{repo}`, SP) を `REV_FAILED` に入れる（`REV_IF_SPS[repo]` の SP は `PROPAGATION_NOTE` に ⚠️ で書く）
    2. **Agent tool** `subagent_type=xddp-test-writer-agent`（`xddp-common/SKILL.md`「## Agent Launch」に従う）:
@@ -320,7 +326,7 @@ W4. repo の TSP（`STEP_NUM` が `9` なら行わない）: 次の SP を repo 
       ```
    3. 手順 A4 の 3. と同じく「## Final Review Pass」を行う
    4. 直せた SP のうち `REV_IF_SPS[repo]` でないものを `REV_DONE` に入れて `R record --consumer tsp:{repo} --sp-ids {…} --from chd:{repo}`。直せなかった SP は `REV_FAILED` に入れる
-W5. cross の TSP（`STEP_NUM` が `9` なら行わない。`{CR_PATH}/09_test-spec/cross/TSP-{CR}-cross.md` があり、`REV_CROSS_IFS` が空でないとき。cross の TSP は SP ではなくインタフェースで直す）:
+W5. cross の TSP（`tsp:cross` を工程が作り直すなら行わず、`REV_CROSS_IFS` が空でなければ `tsp:cross` を `LEFT_TO_STEP` に入れる。`{CR_PATH}/09_test-spec/cross/TSP-{CR}-cross.md` があり、`REV_CROSS_IFS` が空でないとき。cross の TSP は SP ではなくインタフェースで直す）:
    1. `R backup --files 09_test-spec/cross/TSP-{CR}-cross.md`。失敗したら直さず、`REV_CROSS_PLAN` の SP を (`tsp:cross`, SP) として `REV_FAILED` に入れ、`PROPAGATION_NOTE` に「⚠️ cross の TSP を直せなかった。人が直すインタフェース: {REV_CROSS_IFS}」と書く
    2. **Agent tool** `subagent_type=xddp-test-writer-agent`（`xddp-common/SKILL.md`「## Agent Launch」に従う）:
       ```
@@ -350,7 +356,7 @@ W5. cross の TSP（`STEP_NUM` が `9` なら行わない。`{CR_PATH}/09_test-s
    4. test-writer がすべてのインタフェースを直せた（または直す TC が無いと報告した）ときだけ、`REV_CROSS_PLAN` の SP のうち `REV_CROSS_SKIPPED` でないものを `REV_DONE` に入れて `R record --consumer tsp:cross --sp-ids {…}`（`--from` を付けない）。
       1つでも直せなかったら、`REV_CROSS_PLAN` の SP（`REV_CROSS_SKIPPED` は既に入っている）を (`tsp:cross`, SP) として `REV_FAILED` に入れ、直せなかったインタフェースと理由を `PROPAGATION_NOTE` に ⚠️ で書く
 W6. TM: 手順 W3 で CHD を直した SP（`REV_DONE` の `chd:*` で `REV_NOCHANGE` でないものと、`REV_IF_SPS` の SP）があれば `R tm-sync --repos {ADD_REPOS} --sp-ids {その SP をカンマ区切り}`
-W7. コード（`CODE_STARTED` が true で `STEP_NUM` が `7` でないとき）: 次の SP を repo ごとにまとめる: `REVISE` の `code:{repo}` の SP と、手順 W3 で `chd:{repo}` が `REV_DONE` で `REV_NOCHANGE[repo]` でない SP と `REV_IF_SPS[repo]` の SP のうち、`code:{repo}` の記録があり（`REW_WORK/records.json` の `consumers` にある）、`REV_DIFF[repo].sps` のその SP の `before_rows` か `after_rows` に変更ファイルが `-` でない行がある SP（§3 だけが変わり §4 の行が変わらない SP も入る）。
+W7. コード（`CODE_STARTED` が true のとき。`code:{repo}` を工程が作り直す repo では行わない。下の条件に当たる SP があった repo は、`code:{repo}` を `LEFT_TO_STEP` に入れる）: 次の SP を repo ごとにまとめる: `REVISE` の `code:{repo}` の SP と、手順 W3 で `chd:{repo}` が `REV_DONE` で `REV_NOCHANGE[repo]` でない SP と `REV_IF_SPS[repo]` の SP のうち、`code:{repo}` の記録があり（`REW_WORK/records.json` の `consumers` にある）、`REV_DIFF[repo].sps` のその SP の `before_rows` か `after_rows` に変更ファイルが `-` でない行がある SP（§3 だけが変わり §4 の行が変わらない SP も入る）。
    `REV_NOCHANGE[repo]` の SP で `REVISE` に `code:{repo}` があるものは直さず、`R record --consumer code:{repo} --sp-ids {…} --from chd:{repo}`（`PROPAGATION_NOTE` に書く）。`chd:{repo}` が `REV_FAILED` の SP は直さない（`REVISE` に `code:{repo}` があれば `REV_FAILED` に入れる）。repo ごとに:
    1. 手順5 の 1.・2. で `BASE_COMMIT`・`ON_CR_BRANCH(repo)` を求める。`ON_CR_BRANCH(repo)` が false なら、SP と `REV_DIFF[repo]` の `dropped` を示して人が直すよう伝え、`REV_FAILED` に入れる
    2. true なら `RULEBOOK_CONTEXT`・`CHD_CONTENT_FILES`・`CODING_RULES` を解決し、**Agent tool** `subagent_type=xddp-coder-agent`（`xddp-common/SKILL.md`「## Agent Launch」に従う）:
@@ -394,4 +400,4 @@ W8. 直せなかった下流（`REV_FAILED` が空でなく `CAN_DEFER` が `fal
    - 手順 W1〜W8 で DSN・CHD・TSP を直したときは「DSN・CHD・TSP の人のレビューはやり直していません」
 
    `REMAINING_DROPPED_IDS` = `SCAN.actions` のうち `kept`・`mention` の場所、見送り中（`deferred: true` で今回 `ASK_IDS` に入らなかった、または今回見送った）の場所、`APPLY.kept` の場所の `ids` を合わせたもの。
-   Return `PROPAGATION_NOTE`, `REMAINING_DROPPED_IDS`.
+   Return `PROPAGATION_NOTE`, `REMAINING_DROPPED_IDS`, `LEFT_TO_STEP`.

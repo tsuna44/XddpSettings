@@ -33,9 +33,33 @@ Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Resolve HAS_CROSS" with:
 ## Step -3: Step Entry
 
 Read `~/.claude/skills/xddp-common/procedures/step-entry.md`, apply "## Step Entry" with:
-  CR: {CR}, CR_PATH: {CR_PATH}, STEP_NUM: 7, CR_PROFILE: {CR_PROFILE}, DEVELOPMENT_MODE: {DEVELOPMENT_MODE}
-→ let `ENTRY_ACTION`（`start` か `stop`）.
+  CR: {CR}, CR_PATH: {CR_PATH}, STEP_NUM: 7, CR_PROFILE: {CR_PROFILE}, DEVELOPMENT_MODE: {DEVELOPMENT_MODE},
+  ASK_WHEN_DONE: false,
+  REDO_TEXT: `全リポジトリを設計書と照らして、もう一度コーディングする（コードは戻さない）`
+→ let `ENTRY_ACTION`, `DONE_UNITS`, `BEGUN_UNITS`, `SAVED_NOTES`, `OUTPUTS_CHANGED`（この工程に人レビューのゲートは無い。`GATE_LABEL`・`STALE_REVIEWS` は使わない）.
 If `ENTRY_ACTION` = `stop`: stop here.
+Read `~/.claude/skills/xddp-common/procedures/resume-units.md`（以降の各手順で守る）.
+
+### 再開の単位
+
+この順に進む。
+
+| 単位 | 入力 | 出力 | 残す値 |
+|---|---|---|---|
+| `code:{repo}`（`begin` を付ける） | CHD（インデックスとバッチ）・cross CHD（ある物） | `CODING-{CR}-{repo}.md`（ソースコードは入れない） | — |
+| `verify:{repo}` | — | `VERIFY-{CR}-{repo}.md` | `{"check_key": CHECK_KEY}`（Step B） |
+| `verify:cross` | — | `VERIFY-{CR}-cross.md` | `{"digest": CROSS_DIGEST}`（Step B-cross） |
+
+**取り消す範囲**（「## Resume Units」の決まり3。この工程では何も退避しない）
+
+| きっかけ | `--unit` |
+|---|---|
+| `code:{repo}` を始める | `code:{repo}` `verify:{repo}` `verify:cross` |
+| `verify:{repo}` をやり直す | `verify:{repo}` `verify:cross` |
+| Step -0.5 の派生が repo の CHD を書き換えた | `verify:{repo}` `verify:cross` |
+| Step -0.5 の派生が cross の CHD を書き換えた | `verify:cross` |
+
+Let `PARTIAL_REPOS` = `BEGUN_UNITS` に `code:{repo}` がある repo（書きかけのコードがある repo）。
 
 ## Step -2: Open Items Gate
 
@@ -117,8 +141,13 @@ Read `~/.claude/skills/xddp-common/procedures/propagate-crs-changes.md`, apply "
   WORKSPACE_ROOT: {WORKSPACE_ROOT}, XDDP_DIR: {XDDP_DIR}, DOCS_DIR: {DOCS_DIR},
   VCS_TYPE: {VCS_TYPE}, VCS_BASE_BRANCH: {VCS_BASE_BRANCH}, VCS_AUTO_BRANCH: {VCS_AUTO_BRANCH}, VCS_BRANCH_PREFIX: {VCS_BRANCH_PREFIX},
   STEP_NUM: 7, CAN_DEFER: false, ASK_DEFERRED: true, INCLUDE_ADDITIONS: true
-→ let `PROPAGATION_NOTE`.
+  （`ENTRY_ACTION` = `resume` の場合のみ追加）REBUILD_REPOS: {`AFFECTED_REPOS` のうち、`code:{repo}` が `DONE_UNITS` に無い repo と、`propagate-crs-changes.md` の手順5 の 2. の `ON_CR_BRANCH(repo)` が false になる repo}
+→ let `PROPAGATION_NOTE`（空でなければ単位 `propagation` に残す）, `LEFT_TO_STEP`.
 If the procedure says to stop: stop here.
+
+続きからのときは、派生の後に次を行う:
+- 派生が書き換えた CHD（cross を含む）・コーディングメモを `refresh` し、CHD を書き換えた repo（cross）の `verify:` を「取り消す範囲」の表のとおり `drop` する。
+- `DONE_UNITS` に `code:{repo}` があり、`LEFT_TO_STEP` にも `code:{repo}` がある repo: 表のとおり `drop` し、続けて `code:{repo}` を `begin` して、`PARTIAL_REPOS` に足す（足りない分を Step A で書く）。
 
 ## Step 0: Determine Implementation Order and Check for Circular Dependencies
 
@@ -143,8 +172,9 @@ Else:
 ## Step 0.5: Mark In-Progress
 
 Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
-  CR_PATH: {CR_PATH}, STEP_NUM: 7, STATE: 🔄 進行中, DETAIL_STEP: `Step A: コーディング中`
-If `IS_MULTI`, append per-repo progress table for step 7:
+  CR_PATH: {CR_PATH}, STEP_NUM: 7, STATE: 🔄 進行中,
+  DETAIL_STEP: （`ENTRY_ACTION` = `start` の場合）`Step A: コーディング中` ／（`resume` の場合）`再開（{DONE_UNITS の最後} の次から）`。`DONE_UNITS` が空なら `再開`
+If `IS_MULTI`, append per-repo progress table for step 7（既にあれば足さず、行の値だけを合わせる）:
 ```markdown
 ## 工程7 コーディング進捗（リポジトリ別）
 | リポジトリ | 状態 | 完了日 |
@@ -170,6 +200,9 @@ Let `CODE_AGENT_SHARED` =
 
 For each `{repo}` in `IMPL_ORDER` (sequentially — do not parallelise to respect implementation order):
 
+単位 `code:{repo}`。`done` なら、この repo の残り（`crs_rewritten_refs.py record`・エージェントの呼び出し・進捗表の更新）を飛ばす。
+始めるときは「取り消す範囲」の表の取り消しをしてから `begin` し、エージェントが終わったら `done` にする。
+
 Update per-repo progress table: `| {repo} | 🔄 進行中 | - |`
 
 Read `~/.claude/skills/xddp-common/procedures/load-steering-context.md`, apply "## Load Steering Context" with:
@@ -189,6 +222,7 @@ REPO_NAME: {repo}
 REPO_PATH: {REPOS_MAP[repo]}
 CHD_FILES: {CHD_CONTENT_FILES}
 OUTPUT_MEMO: {CR_PATH}/07_coding/CODING-{CR}-{repo}.md
+（`PARTIAL_REPOS` にある repo の場合のみ追加）CONTINUE_PARTIAL: true
 {CODE_AGENT_SHARED を展開}
 RULEBOOK_CONTEXT: {RULEBOOK_CONTEXT}
 ```
@@ -199,12 +233,26 @@ Update per-repo progress table: `| {repo} | ✅ 完了 | {TODAY} |`
 
 ## Step B: Static Verification (per repo)
 
+（全 repo を飛ばすときは、次の2つの Progress Update を行わない）
+
 Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
   CR_PATH: {CR_PATH}, STEP_NUM: 7, STATE: 🔄 進行中, DETAIL_STEP: `Step B: 静的検証・コードレビュー中`
 Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
   CR_PATH: {CR_PATH}, STEP_NUM: 8, STATE: 🔄 進行中, DETAIL_STEP: `Step B: 静的検証・コードレビュー中`
 
 For each `{repo}` in `IMPL_ORDER`:
+
+単位 `verify:{repo}`。検証の前に `CHECK_KEY`（検証した内容のしるし）を求める。次の3つの組:
+- `digest`: 次のファイルを1行に1つ（絶対パス）、`xddp_resume.py digest --base {CR_PATH} --files-stdin` の標準入力に渡した値
+  - その repo の CHD（インデックスとバッチ）・CRS・コーディングメモ
+  - Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_vcs.py changed-files --repo {REPOS_MAP[repo]} --vcs-type {VCS_TYPE} --since {`07_coding/{repo}/work/base-commit.json` の head} --ignore-path {WORKSPACE_ROOT}/{XDDP_DIR} --ignore-path {WORKSPACE_ROOT}/{DOCS_DIR}` の `files`
+    （`git -C {REPOS_MAP[repo]} rev-parse --show-toplevel` のフォルダからの相対パス。絶対パスにして渡す）
+- `branch`: `xddp_vcs.py head --repo {REPOS_MAP[repo]} --vcs-type {VCS_TYPE}` の `branch`
+- `commands`: その repo に効く `VERIFY_LINT_COMMAND`・`VERIFY_BUILD_COMMAND`・`VERIFY_TYPECHECK_COMMAND` の値（repo ごとの上書きを含む）
+
+`base-commit.json` が無い・`changed-files` が失敗した・`known` が false の repo は、`CHECK_KEY` を空とする（比べられない）。
+`verify:{repo}` が `done` で、`CHECK_KEY` が空でなく、`SAVED_NOTES` の `check_key` と同じなら、この repo の検証を飛ばす（合格として扱う）。
+それ以外は、尋ねずに、表のとおり取り消してから検証する。
 
 Read `~/.claude/skills/xddp-common/procedures/load-steering-context.md`, apply "## Load Steering Context" with:
   XDDP_DIR: {XDDP_DIR}
@@ -237,10 +285,14 @@ RULEBOOK_CONTEXT: {RULEBOOK_CONTEXT}
 ```
 
 Read the verification report.
+`TOOL_USAGE_ERROR` が false・`TOOL_ALL_PASS` が true・報告の「総合判定」が ✅ 合格 のときだけ、`verify:{repo}` を `done` にし、検証の前に求めた `CHECK_KEY` を残す。
 
 ## Step B-cross: Cross-repo Interface Verification (only when HAS_CROSS = true)
 
 After all per-repo verification is complete, verify that the cross/CHD interface commitments were honoured.
+
+単位 `verify:cross`。Let `CROSS_DIGEST` = cross CHD と、`IMPL_ORDER` の全 repo のコーディングメモを `xddp_resume.py digest` に渡した値。
+`done` で、`SAVED_NOTES` の `digest` が `CROSS_DIGEST` と同じなら、この Step を飛ばす（合格として扱う）。それ以外は、`verify:cross` を `drop` してから検証する。
 
 Update per-repo progress table: `| cross/検証 | 🔄 進行中 | - |`
 
@@ -267,13 +319,16 @@ VERIFICATION_TASK: |
   For each mismatch, flag as NG with details.
 ```
 
-Read the verification report. If NG items exist:
+Read the verification report. NG が1件も無ければ、`verify:cross` を `done` にする（`CROSS_DIGEST` を残す。進捗表の行は NG でも ✅ になるので、判断に使わない）。
+If NG items exist:
 > ⚠️ クロスリポジトリ インタフェース検証NG: `{CR_PATH}/08_code-review/VERIFY-{CR}-cross.md` を確認してください。
 > 実装とインタフェース変更サマリの不一致があります。実装を修正するか、cross/CHD を更新してください。
 
 Update per-repo progress table: `| cross/検証 | ✅ 完了 | {TODAY} |` (even if NG — NG is handled above)
 
 ## Step C: Handle Verification Result
+
+（検証を飛ばした repo・cross は合格として扱う。`TOOL_USAGE_ERROR_BY_REPO` = false、`TOOL_ALL_PASS_BY_REPO` = true とみなす）
 
 まず、対象 repo 全件（Step B が `For each {repo} in IMPL_ORDER` でループした repo 全件）について
 `TOOL_USAGE_ERROR_BY_REPO` を確認し終える（1件目で判定を打ち切らない）。`true` の repo が1件でも
@@ -305,12 +360,14 @@ stderr）を直接引用する）:
 ビルド設定を指定していたことが原因と Section J が示す場合は「設計エラー」として扱う。
 
 **If all ✅ pass (all repos + cross/ if applicable):**
-- Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
-    CR_PATH: {CR_PATH}, STEP_NUM: 7, STATE: ✅ 完了, DETAIL_STEP: `-`,
-    ARTIFACT_LINK: `[07_coding/](07_coding/)`
+- 工程7 を最後に ✅ にする（工程7 の更新で再開の記録が消えるため、間で止まっても続きから完了できる）。
+  先に `xddp_resume.py status` の `notes` から `propagation` の値を読んでおく（Step D の報告に使う）。
   Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
     CR_PATH: {CR_PATH}, STEP_NUM: 8, STATE: ✅ 完了, DETAIL_STEP: `-`,
-    ARTIFACT_LINK: `[08_code-review/](08_code-review/)`,
+    ARTIFACT_LINK: `[08_code-review/](08_code-review/)`
+  Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
+    CR_PATH: {CR_PATH}, STEP_NUM: 7, STATE: ✅ 完了, DETAIL_STEP: `-`,
+    ARTIFACT_LINK: `[07_coding/](07_coding/)`,
     NEXT_COMMAND: `/xddp-09-test {CR}`
 
   **VCS commit:**
@@ -323,7 +380,7 @@ stderr）を直接引用する）:
 
 **If ❌ NG (any repo):**
 - Read NG list and classify each:
-  - **Implementation bug** (coding mistake): Fix directly in source code, then re-run Step B for that repo.
+  - **Implementation bug** (coding mistake): Fix directly in source code, then re-run Step B for that repo（続けて、HAS_CROSS なら Step B-cross も行う。`verify:cross` が取り消されるため）.
   - **Design error** (CHD itself is incorrect): DO NOT fix code. Instruct the user:
     > ❌ 静的検証NG：設計書（CHD）に誤りが検出されました。
     > `{CR_PATH}/08_code-review/VERIFY-{CR}-{repo}.md` の NG 内容を確認し、
@@ -331,6 +388,8 @@ stderr）を直接引用する）:
     > 設計書修正後に `/xddp-07-code {CR}` を再実行してください。
     Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
       CR_PATH: {CR_PATH}, STEP_NUM: 8, STATE: 🔁 差し戻し
+    再開の記録を消す（次の `/xddp-07-code` が、直した設計書で全リポジトリを行うように）。Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_resume.py clear --cr-path {CR_PATH} --step 7`
+    （失敗したら stderr を ⚠️ で示して続ける）
 
     > {VCS_AUTO_BRANCH が true の場合} 工程7で作成した作業ブランチ `{VCS_BRANCH_PREFIX}{CR}` への変更を
     破棄する場合:
@@ -350,4 +409,4 @@ stderr）を直接引用する）:
 
 ## Step D: Report in Japanese
 
-Step -0.5 の `PROPAGATION_NOTE` が空でなければ、そのまま示す。
+Step -0.5 の `PROPAGATION_NOTE`（`propagation` に残した値。無ければ、この実行で得た値）が空でなければ、そのまま示す。

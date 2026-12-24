@@ -5061,9 +5061,11 @@ def cmd_finish_record(args) -> None:
 
 def cmd_finish_needed(args) -> None:
     """SPO の仕上げが必要か（記録が無い・ok でない・採用した調査の集合が記録と違う・台帳か依頼調査の記録が記録と違う）。
-    `reason_code` は no-record / not-ok / adopted-changed / docs-changed（不要なら空）。"""
+    `reason_code` は no-record / not-ok / adopted-changed / docs-changed（不要なら空）。
+    `adopted_runs`・`docs_sha256` は、前回の記録ではなく今の値。"""
     repo_dir = Path(args.repo_dir)
     current = sorted(_adopted_names(_load_runs(repo_dir)))
+    docs = _docs_sha256(repo_dir)
     path = _finish_record_path(repo_dir)
     record = None
     if path.is_file():
@@ -5077,12 +5079,12 @@ def cmd_finish_needed(args) -> None:
         needed, code, reason = True, "not-ok", f"前回の SPO の仕上げが完了していません（{record.get('status')}）"
     elif sorted(record.get("adopted_runs") or []) != current:
         needed, code, reason = True, "adopted-changed", "採用した調査が前回の SPO の仕上げから変わっています"
-    elif record.get("docs_sha256") != _docs_sha256(repo_dir):
+    elif record.get("docs_sha256") != docs:
         needed, code, reason = True, "docs-changed", "台帳または依頼調査の記録が前回の SPO の仕上げから変わっています"
     else:
         needed, code, reason = False, "", ""
-    print(json.dumps({"ok": True, "needed": needed, "reason": reason, "reason_code": code, "adopted_runs": current},
-                     ensure_ascii=False))
+    print(json.dumps({"ok": True, "needed": needed, "reason": reason, "reason_code": code, "adopted_runs": current,
+                      "docs_sha256": docs}, ensure_ascii=False))
 
 
 def _is_line_id(origin: str) -> bool:

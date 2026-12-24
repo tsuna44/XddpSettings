@@ -51,7 +51,7 @@ If `progress.md` に `## CR 中止` セクションが存在する場合:
 **続きから再開できる工程:** 状態が 🔄・👀・⏸ の工程ごとに（中止済み CR は飛ばす）、Run via Bash:
 `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_progress.py entry --cr-path {CRフォルダ} --step {工程番号}`
 `resume.supported` が true で、`resume.available` が true か `gate_waiting` が null でなければ、1行添える:
-> ↩️ `{工程のコマンド}` を再実行すると、続きから始められることがあります（工程2 は `/xddp-02-analysis {CR番号}`、工程3 は `/xddp-03-req {CR番号}`）
+> ↩️ `{工程のコマンド}` を再実行すると、続きから始められることがあります（工程2 は `/xddp-02-analysis {CR番号}`、工程3 は `/xddp-03-req {CR番号}`、工程4a は `/xddp-04-specout {CR番号}`、工程5 は `/xddp-05-arch {CR番号}`、工程6a は `/xddp-06-design {CR番号}`、工程7 は `/xddp-07-code {CR番号}`、工程9 は `/xddp-09-test {CR番号}`）
 
 スクリプトが無い・失敗したときは、この行だけを省く。
 

@@ -98,7 +98,7 @@ Let `PY` = `command -v python3 || command -v python` の結果、`BFS` = `~/.cla
    名前が `callslot` の調査を完了させた場合は、「`callslot` は `SPECOUT_CALLSLOT_MAX_WAVE_DEPTH` の波数までしか調べません。より深く調べる場合は、
    `callslot` のシードで別の名前の調査を `/xddp-investigate {CR} ripple --adopt --repo {repo} {シンボル…}` で作ってください」と伝える。
    名前が `arch-` で始まる調査（工程5の Step A-ripple で途中まで進んだもの）を完了させた場合は、「方式検討の DSN への反映は工程5の中だけで
-   行います。`/xddp-05-arch {CR}` を再実行すると、Step A で方式検討エージェントがこの要約を読みます」と伝える。
+   行います。`/xddp-05-arch {CR}` を再実行すると、「続きから」なら DSN に反映するかを尋ね、「作り直す」なら方式検討エージェントがこの要約を読みます」と伝える。
 7. `ADOPT_FLAG` があり採用した場合は、「## Step 1.5: 回帰の範囲の案内」を行ってから、理由「波紋調査の採用・取り消し」で「## Step 2: SPO への反映」を行う。採用しなかった場合は、SPO は変わっていない旨と、
    `/xddp-investigate {CR} adopt --name {NAME} --repo {repo}` で後から SPO に入れられる旨を伝えて終わる。
 
@@ -243,8 +243,8 @@ Read `~/.claude/skills/xddp-common/procedures/regression-status.md`, apply "## R
 4. CRS の扱い: Run via Bash: `"$PY" ~/.claude/skills/xddp-common/scripts/xddp_progress.py show --cr-path {CR_PATH} --step 5` → 工程5の `state`。
    - `STEP5_CROSS_ONLY` = `false` かつ工程5が `⬜ 未着手` → 「工程5で方式検討エージェントが更新した SPO を読み、DSN を通じて Step C で CRS に
      反映されます」と伝える。
-   - `STEP5_CROSS_ONLY` = `false` かつ工程5が `🔄 進行中` → 「DSN を作成済みなら、`/xddp-05-arch {CR}` の再実行か `/xddp-revise {CR} arch` で
-     SPO の変更を DSN に反映してください。DSN に反映された内容が Step C で CRS に入ります（SPO の変更が自動で CRS に入るわけではありません）」
+   - `STEP5_CROSS_ONLY` = `false` かつ工程5が `🔄 進行中` → 「DSN を作成済みなら、`/xddp-05-arch {CR}` を再実行して「作り直す」を選ぶか、`/xddp-revise {CR} arch` で、
+     SPO の変更を DSN に反映してください（「続きから」では、作り終えた DSN には反映されません）。DSN に反映された内容が Step C で CRS に入ります（SPO の変更が自動で CRS に入るわけではありません）」
      と伝える。
    - それ以外（工程5が完了・スキップ、または `STEP5_CROSS_ONLY` = `true`）→ 「CRS を今更新しますか」と尋ねる。
      - 更新する: **Agent tool** で `subagent_type=xddp-spec-writer-agent` を起動する:

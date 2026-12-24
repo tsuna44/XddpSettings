@@ -151,7 +151,7 @@ class EntryTestCase(unittest.TestCase):
         base = ["--cr-path", str(self.cr), "--step", "3"]
         self.assertEqual(self.entry("3")["resume"], {
             "supported": True, "available": False, "exists": False, "broken": False, "flow_changed": False,
-            "done": [], "begun": [], "notes": {}, "inputs_changed": [], "outputs_changed": []})
+            "done": [], "begun": [], "changed_since_begin": {}, "notes": {}, "inputs_changed": [], "outputs_changed": []})
         with redirect_stdout(io.StringIO()):
             xddp_resume.main(["init", *base, "--profile", "full", "--mode", "change"])
         self.assertFalse(self.entry("3")["resume"]["available"])
@@ -163,7 +163,8 @@ class EntryTestCase(unittest.TestCase):
         self.assertEqual(self.entry("3")["resume"]["inputs_changed"], [])
         (self.cr / "03_change-requirements/CRS-CR-1.md").unlink()
         self.assertFalse(self.entry("3")["resume"]["available"])
-        self.assertFalse(self.entry("4a")["resume"]["supported"])
+        self.assertTrue(self.entry("4a")["resume"]["supported"])
+        self.assertFalse(self.entry("4b")["resume"]["supported"])
 
     def test_req(self):
         note = "⚠️ 工程1: 試行で入れた一時的な変更が 1 件片付いていません"
@@ -210,7 +211,9 @@ class EntryTestCase(unittest.TestCase):
     def test_finishing_removes_resume_record(self):
         self.progress()
         for step, state, removed in (("2", "🔄 進行中", False), ("2", DONE, True),
-                                     ("3", "⏭️ スキップ（工程2に統合）", True), ("5", DONE, False)):
+                                     ("3", "⏭️ スキップ（工程2に統合）", True), ("4a", DONE, True), ("4b", DONE, False),
+                                     ("5", DONE, True), ("6a", DONE, True), ("6b", DONE, False),
+                                     ("7", "🔄 進行中", False), ("8", DONE, False), ("7", DONE, True), ("9", DONE, True)):
             with self.subTest(step=step, state=state):
                 record = self.cr / f".step-resume-{step}.json"
                 record.write_text("{}", encoding="utf-8")

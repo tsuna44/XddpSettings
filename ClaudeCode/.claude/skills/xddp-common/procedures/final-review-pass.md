@@ -24,6 +24,7 @@ Fixer は呼ばない（レビューのみ。指摘が残る場合は人に判�
 - `RESUMABLE`（任意, default: `false`）: `true` の場合、終わったことを再開の記録に残す。
   `~/.claude/skills/xddp-common/procedures/resume-units.md` を Read 済みの工程だけが渡す
 - `STEP_LABEL`（`RESUMABLE` のとき必須）: 直前のゲートのラベル
+- `RESUME_FILES`（任意, default: `TARGET_FILE` だけ）: `RESUMABLE` のとき、このレビューが見る成果物の一覧（「## Review Loop」の同名 Input と同じ）
 
 **Process:**
 1. Read `~/.claude/skills/xddp-common/procedures/invoke-reviewer.md`, apply "## Invoke Reviewer" with:
@@ -35,4 +36,4 @@ Fixer は呼ばない（レビューのみ。指摘が残る場合は人に判�
    （NEXT_DOCUMENT_TYPE が指定されている場合のみ）NEXT_DOCUMENT_TYPE: {NEXT_DOCUMENT_TYPE},
    （EXTRA_REVIEWER_PARAMS が指定されている場合のみ）EXTRA_REVIEWER_PARAMS: {EXTRA_REVIEWER_PARAMS}
 2. Read `{OUTPUT_FILE}`. If 🔴 issues remain: inform the user and ask whether to fix again or proceed.
-3. `RESUMABLE` なら、手順2 の人の答えまで終えてから、単位 `final:{STEP_LABEL}:{OUTPUT_FILE}` を `done` にする（出力は `TARGET_FILE` と `OUTPUT_FILE`）。
+3. `RESUMABLE` なら、手順2 の人の答えまで終えてから、単位 `final:{STEP_LABEL}:{OUTPUT_FILE}` を `done` にする（出力は `RESUME_FILES` のうちある物と `OUTPUT_FILE`）。

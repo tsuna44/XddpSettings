@@ -148,7 +148,7 @@ Read `~/.claude/skills/xddp-common/procedures/propagate-crs-changes.md`, apply "
    > 工程{STEP} は人のレビュー待ちのままです。別のセッションでゲートが開いていれば、そこで「レビュー完了」と入力してください。
    > {`resume.supported` が true の場合} 開いていなければ `{工程のコマンド}` を再実行し、「続きから始める」が出たら選んでください（作り直しません）。
 
-   `{工程のコマンド}` は、`2` なら `/xddp-02-analysis {CR}`、`3` なら `/xddp-03-req {CR}`。
+   `{工程のコマンド}` は、`2` なら `/xddp-02-analysis {CR}`、`3` なら `/xddp-03-req {CR}`、`4a` なら `/xddp-04-specout {CR}`、`5` なら `/xddp-05-arch {CR}`、`6a` なら `/xddp-06-design {CR}`、`9` なら `/xddp-09-test {CR}`。
 
 ## 6. Report in Japanese
 

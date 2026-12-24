@@ -28,7 +28,9 @@ apply して使用する。「レビュー完了」入力後の最終AIレビュ
 - `RESUME`（任意, default: `false`）: `true` の場合、止まっていたゲートの続きから行う（前に取ったスナップショットと比べる）
 - `GATE_OUTPUTS`（`RESUMABLE` のとき必須）: その工程の成果物とレビューファイルのパスの一覧（成果物を先頭に書く）
 
-**Output:** `CHANGED`（true/false。ユーザーがファイルを直接編集または `/xddp-revise` を実行したかどうか）
+**Output:**
+- `CHANGED`（true/false。ユーザーがファイルを直接編集または `/xddp-revise` を実行したかどうか）
+- `CHANGED_FILES`: 変わったファイル（CR フォルダからの相対パス）の一覧。どのファイルが変わったか分からないときは null
 
 **Process:**
 1. Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
@@ -73,14 +75,14 @@ apply して使用する。「レビュー完了」入力後の最終AIレビュ
    `RESUME` = `true` なら、末尾に `--step {STEP_NUM} --label "{STEP_LABEL}" --only {工程のフォルダ}` を付ける
    （`{工程のフォルダ}` は、`GATE_OUTPUTS` の先頭のファイルがある `{CR_PATH}` 直下のフォルダ。例: `02_analysis`。
    スナップショットが無い・別のゲートのものなら、スクリプトが `changed` = true を返す）。
-   出力 JSON の `changed`（true/false）を `CHANGED` として採用する（`changed_files` は必要に応じて参考情報として利用する）。
+   出力 JSON の `changed`（true/false）を `CHANGED`、`changed_files` を `CHANGED_FILES` とする（`reason` が `no-matching-snapshot` なら `CHANGED_FILES` は null）。
    ユーザーの発言が具体的な修正内容に言及しているのに `changed=false` の場合のみ
-   （CR フォルダ外のファイル編集の検出漏れ対策）、「ファイルを変更しましたか？」と確認してから判定を上書きする。
+   （CR フォルダ外のファイル編集の検出漏れ対策）、「ファイルを変更しましたか？」と確認してから判定を上書きする（上書きしたら `CHANGED_FILES` は null）。
 5. `RESUMABLE` が `true` なら、この順に行う:
-   a. 単位 `gate:{STEP_LABEL}` を `done` にする（出力は `GATE_OUTPUTS` のうち、あるファイルだけ。`--notes-stdin` で `{"changed": {CHANGED}}` を残す。値は `true`／`false`）。
+   a. 単位 `gate:{STEP_LABEL}` を `done` にする（出力は `GATE_OUTPUTS` のうち、あるファイルだけ。`--notes-stdin` で `{"changed": {CHANGED}, "changed_files": {CHANGED_FILES}}` を残す。`changed` の値は `true`／`false`）。
    b. Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
       CR_PATH: {CR_PATH}, STEP_NUM: {STEP_NUM}, STATE: 🔄 進行中, DETAIL_STEP: `{STEP_LABEL}: 最終確認中`
-6. Return `CHANGED`.
+6. Return `CHANGED`, `CHANGED_FILES`.
 
 **理由（設計判断の記録）:**
 `DETAIL_STEP` を `STEP_LABEL` 経由の動的組み立てにしたのは、`xddp-status/SKILL.md` の表示例

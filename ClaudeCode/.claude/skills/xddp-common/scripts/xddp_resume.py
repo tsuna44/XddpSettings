@@ -6,36 +6,46 @@ xddp_resume.py — 工程の再開の記録（作業の単位ごとの記録・�
 記録の無い単位は、ファイルがあっても終わっていないとみなす。飛ばすかどうかの決まりは
 `procedures/step-entry.md`・`procedures/resume-units.md` にあり、本スクリプトは記録と照合だけを行う。
 
-Usage（どのサブコマンドにも --cr-path CR_PATH --step STEP を付ける）:
+Usage（digest 以外のサブコマンドに --cr-path CR_PATH --step STEP を付ける）:
   python3 xddp_resume.py init --profile NAME --mode MODE [--flow normal|merged]
-  python3 xddp_resume.py begin --unit UNIT --outputs FILE...
+  python3 xddp_resume.py begin --unit UNIT [--outputs FILE...] [--notes-stdin]
   python3 xddp_resume.py done --unit UNIT [--outputs FILE...] [--inputs PATH...] [--notes-stdin]
   python3 xddp_resume.py refresh --files FILE...
   python3 xddp_resume.py status [--profile NAME] [--mode MODE] [--flow FLOW]
-  python3 xddp_resume.py drop --unit-prefix PREFIX...
-  python3 xddp_resume.py backup --files FILE...
+  python3 xddp_resume.py drop [--unit UNIT...] [--unit-prefix PREFIX...]
+  python3 xddp_resume.py backup [--copy] --files FILE...
+  python3 xddp_resume.py clear
+  python3 xddp_resume.py digest --base DIR --files-stdin
 
 パスは CR フォルダからの相対パスか絶対パス。記録には相対パスで残す。
 
 サブコマンド:
   init     空の記録を作る（前の記録は消す）。行った後の状態を status と同じ形で返す
-  begin    既にある成果物を書き換える単位の始めに、書き換える前の SHA-256 を残す
+  begin    書き換える単位の始めに、書き換える前の SHA-256 と、単位の途中の値（--notes-stdin）を残す。まだ無いファイルも渡せる。
+           begin だけの単位でもう一度呼ぶと、値を渡したときは値だけを置き換え、書き換える前の SHA-256 は変えない
+           （前に渡さなかったファイルだけを足す）
   done     終わった単位の出力・入力の SHA-256 と、後の手順が使う値（--notes-stdin。JSON オブジェクト）を残す。
+           値を渡さなければ、begin で残した値を引き継ぐ。
            --inputs にフォルダを渡すと、直下の .md の一覧と内容を残す（サブフォルダは見ない）
-  refresh  工程自身が後から書き換えたファイルの、記録の SHA-256 を今の値にする
+  refresh  工程自身が後から書き換えたファイルの、記録の SHA-256 を今の値にする（begin だけの単位の、書き換える前の値は変えない）
   status   記録の中身と、記録の後の変化を返す
-  drop     名前が PREFIX で始まる単位の記録を取り消し、取り消した単位（dropped）と行った後の状態を返す
-  backup   ファイルを {工程のフォルダ}/work/backup/{日時}/ へ移す（無いファイルは飛ばす。記録は要らない）
+  drop     名前が UNIT と同じ単位と、PREFIX で始まる単位の記録を取り消し、取り消した単位（dropped）と行った後の状態を返す
+  backup   ファイルを退避先へ移す（--copy なら写す。無いファイルは飛ばす。記録は要らない）。退避先は、工程4 以降の
+           {工程}/{repo}/… のファイルは {工程}/{repo}/work/backup/{日時}/、それ以外は {工程}/work/backup/{日時}/
+  clear    記録を消す（無くても成功）
+  digest   標準入力のファイル（1行に1つ。DIR からの相対パスか絶対パス）の名前と内容から、1つの SHA-256 を返す。
+           並び順・重複によらない。無いファイルは「無い」として数える。CR フォルダの外も指定できる
 
 status の出力:
   done            終わった単位（終わった順）。出力のファイルが1つでも無くなっている単位は入れない
-  begun           begin だけで done の無い単位（出力が無くなっている単位は入れない）
-  notes           終わった単位が残した値（{単位: 値}）
+  begun           begin だけで done の無い単位（begin のときにあった出力が無くなっている単位は入れない）
+  changed_since_begin  begun の単位ごとの、begin の後に変わった・できた出力（{単位: [ファイル]}）
+  notes           done・begun の単位が残した値（{単位: 値}）
   inputs_changed  単位が使った資料のうち、記録の後に変わった・増えた・減ったもの（「CR プロファイル」「開発モード」を含む）
   outputs_changed 単位の出力のうち、記録の後に変わったもの（無くなったファイルは入れない）
   flow_changed    手順の経路（--flow）が記録と違う
   broken          記録が読めない（単位が1つも無いものとして扱う。init するまで上書きしない）
-  同じファイルを複数の単位が書く・使うときは最後の記録と比べる。begin だけの単位の出力は比べない。
+  同じファイルを複数の単位が書く・使うときは最後の記録と比べる。begin だけの単位が書き換えた出力は比べない。
 
 Output: 成功時は stdout に JSON 1オブジェクト（{"ok": true, ...}）。
 Exit codes: 0=成功（記録が無い・壊れているときの status も 0）／1=実行時の誤り（CR フォルダが無い・記録が無いか壊れている・
@@ -59,6 +69,8 @@ FLOWS = ("normal", "merged")
 PROFILE_LABEL = "CR プロファイル"
 MODE_LABEL = "開発モード"
 BACKUP_DIR = Path("work") / "backup"
+# 直下のフォルダがリポジトリではない工程のフォルダ
+SINGLE_AREA_DIRS = ("01_requirements", "02_analysis", "03_change-requirements")
 
 
 class ResumeError(Exception):
@@ -166,7 +178,12 @@ def remove(cr_path, step: str) -> bool:
 
 
 def _alive(root: Path, unit: dict) -> bool:
-    return all((root / rel).is_file() for rel in unit["outputs"])
+    """出力がそろっているか。begin のときに無かった出力（SHA-256 が None）は、今も無くてよい。"""
+    return all((root / rel).is_file() for rel, sha in unit["outputs"].items() if sha is not None)
+
+
+def _changed_outputs(root: Path, unit: dict) -> list:
+    return sorted(rel for rel, sha in unit["outputs"].items() if _sha256(root / rel) != sha)
 
 
 def _compare(root: Path, units: list) -> tuple:
@@ -176,7 +193,7 @@ def _compare(root: Path, units: list) -> tuple:
     skip = set()
     for u in units:
         if u["state"] == "begun":
-            skip.update(u["outputs"])
+            skip.update(_changed_outputs(root, u))
             continue
         # 出力が無くなった単位は作り直すので、その入力の変化は示さない
         if _alive(root, u):
@@ -209,14 +226,15 @@ def compute_status(cr_path, step: str, profile=None, mode=None, flow=None) -> tu
     root = Path(cr_path)
     data, broken = load(cr_path, step)
     out = {"exists": data is not None or broken, "broken": broken, "flow_changed": False,
-           "done": [], "begun": [], "notes": {}, "inputs_changed": [], "outputs_changed": []}
+           "done": [], "begun": [], "changed_since_begin": {}, "notes": {}, "inputs_changed": [], "outputs_changed": []}
     if data is None:
         return out, False
     units = data["units"]
     alive = [u for u in units if _alive(root, u)]
     out["done"] = [u["unit"] for u in alive if u["state"] == "done"]
     out["begun"] = [u["unit"] for u in alive if u["state"] == "begun"]
-    out["notes"] = {u["unit"]: u["notes"] for u in alive if u["state"] == "done" and u.get("notes") is not None}
+    out["changed_since_begin"] = {u["unit"]: _changed_outputs(root, u) for u in alive if u["state"] == "begun"}
+    out["notes"] = {u["unit"]: u["notes"] for u in alive if u.get("notes") is not None}
     ins, outs = _compare(root, units)
     head = [label for label, key, now in ((PROFILE_LABEL, "profile", profile), (MODE_LABEL, "mode", mode))
             if now is not None and data.get(key) != now]
@@ -240,6 +258,11 @@ def _put(data: dict, unit: dict) -> None:
     data["units"] = [u for u in data["units"] if u["unit"] != unit["unit"]] + [unit]
 
 
+def _begun(data: dict, name: str):
+    """begin だけで done の無い、同じ名前の単位（無ければ None）。"""
+    return next((u for u in data["units"] if u["unit"] == name and u["state"] == "begun"), None)
+
+
 def cmd_init(args) -> dict:
     _save(args.cr_path, args.step, {
         "version": RECORD_VERSION, "step": args.step, "profile": args.profile, "mode": args.mode,
@@ -250,9 +273,14 @@ def cmd_init(args) -> dict:
 def cmd_begin(args) -> dict:
     root = Path(args.cr_path)
     outputs = {rel: _sha256(root / rel) for rel in (rel_path(root, f) for f in args.outputs)}
+    notes = _read_notes() if args.notes_stdin else None
     data = _load_for_write(root, args.step)
+    before = _begun(data, args.unit)
+    if before is not None:
+        outputs = {**outputs, **before["outputs"]}
+        notes = before.get("notes") if notes is None else notes
     _put(data, {"unit": args.unit, "state": "begun", "outputs": outputs, "inputs": {}, "input_dirs": {},
-                "notes": None})
+                "notes": notes})
     _save(root, args.step, data)
     return {"unit": args.unit}
 
@@ -282,6 +310,9 @@ def cmd_done(args) -> dict:
     missing = [rel for rel, sha in outputs.items() if sha is None]
     if missing:
         raise ResumeError(f"出力のファイルがありません（{args.unit} を記録しませんでした）: {', '.join(missing)}")
+    before = _begun(data, args.unit)
+    if notes is None and before is not None:
+        notes = before.get("notes")
     _put(data, {"unit": args.unit, "state": "done", "outputs": outputs, "inputs": inputs,
                 "input_dirs": input_dirs, "notes": notes})
     _save(root, args.step, data)
@@ -298,6 +329,8 @@ def cmd_refresh(args) -> dict:
         if sha is None:
             raise ResumeError(f"ファイルがありません: {rel}")
         for u in data["units"]:
+            if u["state"] == "begun":
+                continue
             for files in (u["outputs"], u["inputs"], *u["input_dirs"].values()):
                 if rel in files:
                     files[rel] = sha
@@ -312,13 +345,21 @@ def cmd_status(args) -> dict:
 
 def cmd_drop(args) -> dict:
     data = _load_for_write(args.cr_path, args.step)
+    names = {n for n in args.unit if n}
     prefixes = tuple(p for p in args.unit_prefix if p)
-    if not prefixes:
-        raise UsageError("--unit-prefix が空です")
-    dropped = [u["unit"] for u in data["units"] if u["unit"].startswith(prefixes)]
+    if not names and not prefixes:
+        raise UsageError("--unit か --unit-prefix に、取り消す単位を指定してください")
+    dropped = [u["unit"] for u in data["units"] if u["unit"] in names or u["unit"].startswith(prefixes)]
     data["units"] = [u for u in data["units"] if u["unit"] not in dropped]
     _save(args.cr_path, args.step, data)
     return {"dropped": dropped, **compute_status(args.cr_path, args.step)[0]}
+
+
+def _backup_area(rel: Path) -> Path:
+    """退避先を置くフォルダ（工程のフォルダか、その下のリポジトリのフォルダ）。"""
+    if len(rel.parts) == 2 or rel.parts[0] in SINGLE_AREA_DIRS:
+        return Path(rel.parts[0])
+    return Path(*rel.parts[:2])
 
 
 def cmd_backup(args) -> dict:
@@ -332,18 +373,42 @@ def cmd_backup(args) -> dict:
             raise UsageError(f"フォルダは退避できません: {f}")
         if (root / rel).exists() and rel not in rels:
             rels.append(rel)
-    tops = sorted({rel.parts[0] for rel in rels})
+    areas = sorted({_backup_area(rel) for rel in rels})
     base = stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
     n = 1
-    while any((root / top / BACKUP_DIR / stamp).exists() for top in tops):
+    while any((root / area / BACKUP_DIR / stamp).exists() for area in areas):
         n += 1
         stamp = f"{base}-{n}"
     for rel in rels:
-        dst = root / rel.parts[0] / BACKUP_DIR / stamp / Path(*rel.parts[1:])
+        area = _backup_area(rel)
+        dst = root / area / BACKUP_DIR / stamp / rel.relative_to(area)
         dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(root / rel), str(dst))
-    return {"backup": [(Path(top) / BACKUP_DIR / stamp).as_posix() for top in tops],
-            "moved": [rel.as_posix() for rel in rels]}
+        if args.copy:
+            shutil.copy2(str(root / rel), str(dst))
+        else:
+            shutil.move(str(root / rel), str(dst))
+    files = [rel.as_posix() for rel in rels]
+    return {"backup": [(area / BACKUP_DIR / stamp).as_posix() for area in areas],
+            "moved": [] if args.copy else files, "copied": files if args.copy else []}
+
+
+def cmd_clear(args) -> dict:
+    return {"removed": remove(args.cr_path, args.step)}
+
+
+def cmd_digest(args) -> dict:
+    base = Path(os.path.abspath(args.base))
+    if not base.is_dir():
+        raise ResumeError(f"フォルダが見つかりません: {base}")
+    entries = {}
+    for line in sys.stdin.buffer.read().decode("utf-8").splitlines():
+        if not line.strip():
+            continue
+        path = Path(os.path.normpath(base / line))  # 絶対パスならそのまま
+        name = path.relative_to(base) if path.is_relative_to(base) else path
+        entries[name.as_posix()] = _sha256(path)
+    text = json.dumps(sorted(entries.items()), ensure_ascii=False)
+    return {"digest": hashlib.sha256(text.encode("utf-8")).hexdigest(), "files": len(entries)}
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -364,7 +429,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = add("begin", cmd_begin)
     p.add_argument("--unit", required=True)
-    p.add_argument("--outputs", nargs="+", required=True)
+    p.add_argument("--outputs", nargs="*", default=[])
+    p.add_argument("--notes-stdin", action="store_true")
 
     p = add("done", cmd_done)
     p.add_argument("--unit", required=True)
@@ -381,17 +447,27 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--flow", choices=FLOWS, default=None)
 
     p = add("drop", cmd_drop)
-    p.add_argument("--unit-prefix", nargs="+", required=True)
+    p.add_argument("--unit", nargs="+", default=[])
+    p.add_argument("--unit-prefix", nargs="+", default=[])
 
     p = add("backup", cmd_backup)
+    p.add_argument("--copy", action="store_true")
     p.add_argument("--files", nargs="+", required=True)
+
+    add("clear", cmd_clear)
+
+    p = sub.add_parser("digest")
+    p.add_argument("--base", required=True)
+    p.add_argument("--files-stdin", action="store_true", required=True)
+    p.set_defaults(func=cmd_digest)
     return parser
 
 
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     try:
-        _check_cr_path(args.cr_path)
+        if args.func is not cmd_digest:
+            _check_cr_path(args.cr_path)
         result = args.func(args)
     except UsageError as e:
         print(f"error: {e}", file=sys.stderr)

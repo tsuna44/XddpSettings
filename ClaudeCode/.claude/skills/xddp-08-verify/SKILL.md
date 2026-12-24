@@ -225,6 +225,8 @@ stderr）を直接引用する）:
     > 設計書修正後に `/xddp-07-code {CR}` または `/xddp-08-verify {CR}` を再実行してください。
     Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
       CR_PATH: {CR_PATH}, STEP_NUM: 8, STATE: 🔁 差し戻し
+    工程7 の再開の記録を消す（次の `/xddp-07-code` が、直した設計書で全リポジトリを行うように）。Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_resume.py clear --cr-path {CR_PATH} --step 7`
+    （失敗したら stderr を ⚠️ で示して続ける）
 
     > {VCS_AUTO_BRANCH が true の場合} 静的検証のために `xddp-08-verify` が作成・切替した作業ブランチ
     `{VCS_BRANCH_PREFIX}{CR}` への変更を破棄する場合:

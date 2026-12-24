@@ -72,9 +72,43 @@ CR Resolution で取得済みのためここでの再読み取りは不要）
 ## Step -0.5: Step Entry
 
 Read `~/.claude/skills/xddp-common/procedures/step-entry.md`, apply "## Step Entry" with:
-  CR: {CR}, CR_PATH: {CR_PATH}, STEP_NUM: 4a, CR_PROFILE: {CR_PROFILE}, DEVELOPMENT_MODE: {DEVELOPMENT_MODE}
-→ let `ENTRY_ACTION`（`start` か `stop`）.
+  CR: {CR}, CR_PATH: {CR_PATH}, STEP_NUM: 4a, CR_PROFILE: {CR_PROFILE}, DEVELOPMENT_MODE: {DEVELOPMENT_MODE},
+  TARGET_FILES: [`REPOS_KEYS` の各 repo の {CR_PATH}/04_specout/{repo}/review/04_specout-review.md, {CR_PATH}/04_specout/cross/review/04_specout-cross-review.md],
+  COPY_FILES: [{CR_PATH}/04_specout/cross/SPO-{CR}-cross.md],
+  GATE_FILES: [対象の repo の {CR_PATH}/04_specout/{repo}/SPO-{CR}.md],
+  ASK_RESUME: （`ENTRY_POINTS` が空でない場合）false ／（それ以外）true,
+  ASK_WHEN_DONE: false,
+  REDO_TEXT: `SPO の仕上げ・cross SPO・AI レビューからやり直す（下調べ・波紋調査は、入力が変わったところだけ直す。仕上げの警告に従って check.json を消した・SPO の見出しを戻したときは、こちらを選ぶ）`
+→ let `ENTRY_ACTION`, `GATE_LABEL`, `DONE_UNITS`, `BEGUN_UNITS`, `SAVED_NOTES`, `OUTPUTS_CHANGED`, `STALE_REVIEWS`.
 If `ENTRY_ACTION` = `stop`: stop here.
+Read `~/.claude/skills/xddp-common/procedures/resume-units.md`（以降の各手順で守る）.
+
+### 再開の単位
+
+この順に進む（下調べ〜波紋調査は単位にせず、Step A の状態テーブルで再開する）。`SPO(repo)` = その repo の `SPO-{CR}.md`・`modules/` 配下の `.md`・`SPO-{CR}-funcmap.md` のうちある物。
+
+| 単位 | 入力 | 出力 | 残す値 |
+|---|---|---|---|
+| `scope` | — | — | `{"repos": AFFECTED_REPOS, "entry_points": ENTRY_POINTS_BY_REPO}` |
+| `spo:{repo}`（毎回行う） | — | `SPO(repo)` | — |
+| `cross-spo` | 各 repo の `SPO-{CR}.md` | cross SPO（作らないときは無し） | `{"has_cross": HAS_CROSS, "keep_previous": 前回の cross SPO を外すかの答え}` |
+| `review:…`（repo ごと、cross） | — | `SPO(repo)`（cross は cross SPO）とレビューファイル | — |
+| `gate:Step A3` | — | 全 repo の `SPO(repo)`、cross SPO、レビューファイル | `changed`・`changed_files` |
+| `hypotheses`（`begin` を付ける。書き換えたものだけ） | — | 仕上げ直す repo の `SPO(repo)` | `{"answer": 反映するかの答え, "repos": HYP_EDITED_REPOS, "finished": FINISHED_REPOS, "unreflected": {repo: 答えたときの finish-needed の {"adopted_runs", "docs_sha256"}}}` |
+| `final:Step A3:…` | — | `review:…` と同じ | — |
+| `crs-update`（`begin` を付ける。始めるときに CRS を写す） | — | CRS | spec-writer の報告の「削除した・追加した・書き換えた要素」 |
+
+**取り消す範囲**（「## Resume Units」の決まり3）。「書き換わった」は、"## Specout Finish" の `REWRITTEN_SECTIONS` に LLM が書く欄（§2〜§4 等）が入っていること（スクリプトの欄だけなら取り消さない）。
+
+| きっかけ | `--unit` | `--unit-prefix` | 退避するレビューファイル |
+|---|---|---|---|
+| Step A-Document で `spo:{repo}` が書き換わった | `cross-spo` `hypotheses` `crs-update` | `review:{その repo のレビューファイル}` `review:{cross のレビューファイル}` `gate:` `final:` | その repo と cross |
+| 伝播の後の仕上げで `spo:{repo}` が書き換わった | `hypotheses` `crs-update` | `review:{その repo のレビューファイル}` `gate:` `final:` | その repo |
+| `cross-spo` を始める | `cross-spo` `hypotheses` `crs-update` | `review:{cross のレビューファイル}` `gate:` `final:` | cross |
+| Step 0.57 で `1` になった | `hypotheses` `crs-update` | `gate:` `final:` | — |
+
+`STEP_A_DONE` = `ENTRY_ACTION` が `resume_gate` か、`gate:Step A3` が `done`（Step 0.57 の `1` で取り消した後は false）。true なら、Step A から Step A2 の手順2 までを行わない
+（Step A2 のレビューループと Step A2-cross は、`STALE_REVIEWS` に当たるものだけ行う）。
 
 ## Step 0: Identify Affected Repositories
 
@@ -88,12 +122,21 @@ Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Resolve Affected Repos" 
 `HAS_CROSS = false` に降格する（人が前回の cross SPO をこのまま使うと答えた場合を除く）。xddp-common「## Resolve HAS_CROSS」の対象外 —
 詳細は同プロシージャの「適用外」注記を参照）
 
+続きからのとき、`SAVED_NOTES` の `cross-spo` に `has_cross` があれば、`HAS_CROSS` をその値で置き換える。
+
 (REPOS: in xddp.config.md lists only repositories potentially affected by this CR.
 Specout all of them to determine actual impact.)
 
 ## Step 0.5 (confirmation gate): Present scope to user
 
 > Confirmation gate is executed before marking progress, to avoid polluting progress.md on cancellation.
+
+単位 `scope`。`ENTRY_ACTION` が `resume`・`resume_gate` のときは、次のとおりにする（当たるものだけ。終わったら Step 0.55 へ進む）:
+- `ENTRY_POINTS` が空で、`SAVED_NOTES` に `scope` がある: 下の確認と問いを行わず、`AFFECTED_REPOS`・`ENTRY_POINTS_BY_REPO` を残した値とする。
+- `ENTRY_POINTS` が空でなく、`SAVED_NOTES` に `scope` がある: 下の確認（`AFFECTED_REPOS` は残した値を示す）と起点の問いを行い、指定された起点を、残した `entry_points` に repo ごとに足す（重複は除く）。`scope` を残し直す。
+- `SAVED_NOTES` に `scope` が無く、`ENTRY_ACTION` = `resume_gate`（記録の無いゲート待ち）: 下の確認と問いを行わず、`AFFECTED_REPOS` は工程4a の進捗表の行（`cross` を除く。表が無ければ SPO がある repo）、
+  `HAS_CROSS` は cross SPO があるか、`ENTRY_POINTS_BY_REPO` は空とする。
+それ以外は下を行い、決まったら `scope` を `done --notes-stdin` で残す。
 
 Tell the user:
 > 以下のリポジトリを対象にスペックアウト（工程4a）を開始します:
@@ -143,7 +186,7 @@ Read `~/.claude/skills/xddp-common/procedures/ripple-engine-setup.md`, apply "##
 - `SETUP_ERROR` が空でない: `RIPPLE_UNAVAILABLE` = true。次（以下 `RIPPLE_UNAVAILABLE_MSG`）を人に示し、下の「履歴の残し方」で残して続ける（止めない）:
   > ⚠️ 判定エンジンの確認（probe）が失敗しました（{SETUP_ERROR}）。この実行では波紋調査を行わず、下調べ資料で SPO を仕上げます
   > （影響範囲は下調べで読んだ範囲に限られます）。環境を直した後の戻り方は、工程4a の最後（Step E）で示します。
-- それ以外: `RIPPLE_UNAVAILABLE` = false。`AFFECTED_REPOS` の各 repo について、`{CR_PATH}/04_specout/{repo}/work/ripple-unavailable.json`
+- それ以外: `RIPPLE_UNAVAILABLE` = false。`STEP_A_DONE` が false なら、`AFFECTED_REPOS` の各 repo について、`{CR_PATH}/04_specout/{repo}/work/ripple-unavailable.json`
   があれば消す（Step A の状態テーブルより前に消す）。`FALLBACK_NOTE` が空でなければ、`FALLBACK_NOTE` と `FALLBACK_LOCK_NOTE`（空でなければ）を
   人に示し、下の「履歴の残し方」で残して続ける。
 
@@ -169,11 +212,45 @@ XDDP_HISTORY_EOF
 下調べ（Step A-Prelim）の調査範囲は CR プロファイルによらず同一である。下調べが書く資料の記載量は
 `EFFECTIVE_DIAGRAM_LEVEL` / `EFFECTIVE_SEQUENCE_LEVELS` に従う。
 
+## Step 0.57: Check Remaining Work（`STEP_A_DONE` = true のときだけ）
+
+人のレビューに着いた後に、SPO に入っていない作業が残っていないかを確かめる。通すと決まるまで Step 0.6 へ進まない。`AFFECTED_REPOS` の各 repo について調べる:
+
+**A. 波紋調査の残り**（`specout_bfs.py run-list`・`status --brief`・伝播の記録を読む。どれかに当たれば残りがある）:
+- `work/no-ripple.json` が無く、初回の調査（`initial`）が `complete` でない（行が無い場合・`work/ripple-unavailable.json` がある場合を含む）
+- 初回の調査が `complete` で `truncated_wave_limit_count` > 0、かつ `EFFECTIVE_MAX_WAVE_DEPTH` が `max_wave_depth` より大きい
+- 「### 同じ呼び出し口の関数の調査」の対象の repo で、`callslot-seeds.json` の `pending` が true、または調査 `callslot` が `in-progress`・`not-started`、または `complete` で採用も取り消しもされていない（`adopted` が false で `unadopted_by` が空）
+- `HAS_CROSS` と `SPECOUT_CROSS_PROPAGATE` が true で、この repo を消費 repo とする次のどちらかがある:
+  - 伝播の記録の `running` の組
+  - `cross-propagation-targets.json` の組のうち、「## Step A-cross-propagate」の冪等性ガードと連鎖ガードを通り（記録の無い組と `deferred` の組）、この repo の初回の調査が `complete` のもの（ここでは伝播の記録に書かない）
+
+今の判定エンジンで進められない repo（`RIPPLE_UNAVAILABLE` = true、または当たった調査の `slice_engine` が `slice` で `PROBE_ENGINE` が `unavailable`）は A から除く。
+
+**B. SPO への未反映:** Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-04-specout/scripts/specout_bfs.py finish-needed --repo-dir {CR_PATH}/04_specout/{repo}` の `needed` が true。
+ただし、`reason_code` が `not-ok` で、`SAVED_NOTES` の `hypotheses` の `unreflected` にその repo があり、`adopted_runs`・`docs_sha256` がそこに残した値と同じなら除く（人が反映せずに進むと決めた repo）。
+
+A・B のどちらにも当たる repo が無ければ、尋ねずに Step 0.6 へ進む。`ENTRY_POINTS` が空でなければ、当たる repo の有無によらず、尋ねずに `1` とする。それ以外は、まとめて1回だけ尋ねる（空の側の行は書かない）:
+> SPO に入っていない作業が残っています。
+> - 波紋調査が残っている: {repo と理由…}
+> - 採用した調査・足した資料が SPO に入っていない: {repo と `finish-needed` の `reason`…}
+>
+> 1. 行う（SPO を仕上げ直し、もう一度人のレビューを行う。CRS の更新が済んでいれば、それもやり直す）
+> 2. 行わずに続ける（影響範囲は今の SPO のまま。工程4a の完了後に `/xddp-investigate {CR}` で足せますが、CRS には自動では入りません）
+> {下の条件に当たる repo があるときだけ} ⚠️ 「1」では {repo…} の下調べからやり直しになり、人が SPO・モジュール資料に加えた直しは消えます。
+
+⚠️ の条件: A に当たり、初回の調査の行が無いか `not-started` で、`work/prelim-index.md` が無いか CRS より新しくない repo（Step A-Prelim の再利用の判定と同じ）。`ENTRY_POINTS` のために尋ねずに `1` とするときも、当たる repo があれば、この ⚠️ を示して続けるかを尋ねる（続けないなら停止する）。
+
+- `1`: 記録の無いゲート待ちなら「## Resume Units」の決まり15 を行う（`scope`・`cross-spo` の値も残す）。「取り消す範囲」の表のとおり `drop` し、`ENTRY_ACTION` = `resume`、`STEP_A_DONE` = false とする。
+  `RIPPLE_UNAVAILABLE` が false なら、A に当たった repo の `{CR_PATH}/04_specout/{repo}/work/ripple-unavailable.json` を消す。Step 0.6 へ進み、Step A から通す。
+- `2`: 「📝 工程4a: SPO に入っていない作業を行わずに続けた（{今日の日付}。{repo と理由…}）」を、Step 0.55 の「履歴の残し方」で残す。`ripple-unavailable.json` は消さない。Step 0.6 へ進む。
+
 ## Step 0.6: Mark In-Progress
 
+（`ENTRY_ACTION` = `resume_gate` なら、この Step は行わない）
 Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
-  CR_PATH: {CR_PATH}, STEP_NUM: 4a, STATE: 🔄 進行中, DETAIL_STEP: `Step A: Discovery（探索）中`
-If `IS_MULTI`, write a per-repo progress table for step 4a（同じ見出しの表が既にあれば、すべて取り除いてから 1 つだけ書く。表を重複させない）:
+  CR_PATH: {CR_PATH}, STEP_NUM: 4a, STATE: 🔄 進行中,
+  DETAIL_STEP: （`ENTRY_ACTION` = `start` の場合）`Step A: Discovery（探索）中` ／（`resume` の場合）`再開（{DONE_UNITS の最後} の次から）`。`DONE_UNITS` が空なら `再開`
+If `IS_MULTI`, write a per-repo progress table for step 4a（同じ見出しの表が既にあれば、`start` のときはすべて取り除いてから 1 つだけ書き、`resume` のときは足さずに行の値だけを合わせる。表を重複させない）:
 ```markdown
 ## 工程4a スペックアウト進捗（リポジトリ別）
 | リポジトリ | Discovery | Document | 完了日 |
@@ -183,10 +260,13 @@ If `IS_MULTI`, write a per-repo progress table for step 4a（同じ見出しの�
 ```
 Write back.
 
+`ENTRY_ACTION` = `start` のときだけ:
 Read `~/.claude/skills/xddp-common/procedures/snapshot-phase-baseline.md`, apply "## Snapshot Phase Baseline" with:
   CR_PATH: {CR_PATH}, STEP_NUM: 4a
 
 ## Step A: Per-repo Specout — Discovery Phase
+
+`STEP_A_DONE` = true なら、ここから Step A2 の手順2 までを行わず、Step A2 のレビューループへ進む。
 
 Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
   CR_PATH: {CR_PATH}, STEP_NUM: 4a, STATE: 🔄 進行中, DETAIL_STEP: `Step A: Discovery（探索）中`
@@ -800,14 +880,20 @@ Read `~/.claude/skills/xddp-common/procedures/specout-finish.md`, apply "## Spec
   EFFECTIVE_DIAGRAM_LEVEL: {EFFECTIVE_DIAGRAM_LEVEL}, EFFECTIVE_SEQUENCE_LEVELS: {EFFECTIVE_SEQUENCE_LEVELS},
   EFFECTIVE_SPO_DETAIL_LEVEL: {EFFECTIVE_SPO_DETAIL_LEVEL}, RERUN_COMMAND: `/xddp-04-specout {CR}`, TODAY: {TODAY}, SPECOUT_SLICE: {SPECOUT_SLICE}, SPECOUT_SLICE_PYTHON_BIN: {SPECOUT_SLICE_PYTHON_BIN},
   SPECOUT_SLICE_H_AS: {SPECOUT_SLICE_H_AS}, DESIGN_COCHANGE_MIN_FIELDS: {DESIGN_COCHANGE_MIN_FIELDS}, DESIGN_COCHANGE_MAX_DEPTH: {DESIGN_COCHANGE_MAX_DEPTH}
-→ let `FINISH_STATUS`, `ADOPTED_RUNS`。
+→ let `FINISH_STATUS`, `ADOPTED_RUNS`, `REWRITTEN_SECTIONS`。
+（単位 `spo:{repo}` は `done` でも飛ばさない。入力が変わらなければ "## Specout Finish" がエージェントを呼ばない）
 - `FINISH_STATUS` = `stopped`: "## Progress Update" を CR_PATH: {CR_PATH}, STEP_NUM: 4a, STATE: 🔄 進行中,
   DETAIL_STEP: `Step A-Document: SPO の仕上げで停止（{repo}）` で適用し、停止する（再実行は `/xddp-04-specout {CR}`）。
 - `ok`: per-repo progress table を更新: `| {repo} | {Discovery 列} | ✅ 完了 | {TODAY} |`（Discovery 列は、`work/no-ripple.json` がある
   repo は `⏭️ 初回なし（人の判断）`、`work/ripple-unavailable.json` がある repo は `⚠️ 初回なし（判定エンジンを確認できず）`、
   `ENGINE_INCOMPLETE_REPOS` の repo は `⚠️ 波紋調査が途中（判定エンジンが使えない）`、それ以外は `✅ 完了`。`ADOPTED_RUNS` が空でなければ `（採用 {件数} 件）` を添える）。
+  続けて単位の記録を合わせる: 書き換わったら「取り消す範囲」の表の行（伝播の後の再適用では「伝播の後の仕上げ」の行）を行ってから、`spo:{repo}` を `done` にする。
+  書き換わらなければ `spo:{repo}` を `done` にする（「## Resume Units」の決まり18 に当たるときは記録し直さない）。
 
 ## Step A-cross: Cross-repo SPO Synthesis (only when HAS_CROSS = true)
+
+単位 `cross-spo`。`done` なら、この Step をすべて飛ばす。始めるときは「取り消す範囲」の表の行を行い、今の cross SPO があれば `backup --copy` で写す（移さない）。
+この Step をどの経路で終えるときも、最後に `cross-spo` を `done` にする（cross SPO を作らない・外したときは `--outputs` を付けない。`has_cross` は、この Step を終えたときの `HAS_CROSS`）。
 
 Update progress table: `| cross | — | 🔄 進行中 | - |`
 
@@ -841,7 +927,7 @@ Write の前に既存の `SPO-{CR}-cross.md` を確認し、「## 追加探索�
 （下の cross-propagation-targets.json の書き出しと、末尾の `✅ 完了` への更新は行わない）:
 1. `{CR_PATH}/04_specout/cross/work/cross-propagation-targets.json` が残っていれば削除する（古い識別結果を後続ステップに読ませない）。
 2. 前回の実行で作った `{CR_PATH}/04_specout/cross/SPO-{CR}-cross.md` が残っている場合は、「今回の判定ではリポジトリ間の依存を検出しませんでした。
-   前回の cross SPO を外しますか（`cross/work/` に退避します）、このまま使いますか」と人に尋ね、**回答を待つ**。
+   前回の cross SPO を外しますか（`cross/work/` に退避します）、このまま使いますか」と人に尋ね、**回答を待つ**（答えは `cross-spo` の `begin --notes-stdin` で残し、`SAVED_NOTES` に答えがあれば尋ね直さない）。
    工程5 以降の cross 成果物（`05_architecture/cross/`・`06_design/cross/`・`08_code-review/VERIFY-{CR}-cross.md`・`09_test-spec/cross/`・`10_test-results/cross/`）が
    あれば一覧を添え、「外す場合も、これらは自動では外しません。残すと工程6〜10 と `/xddp-close` は cross ありとして進み、工程11 は cross の仕様書を更新しません」と伝える:
    - 外す: `{CR_PATH}/04_specout/cross/work/removed-{YYYYMMDDHHMMSS}/` へ、cross SPO と `cross/review/04_specout-cross-review.md`（あれば）を
@@ -1008,6 +1094,7 @@ Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
 | `HAS_CROSS` = true だが cross SPO が存在しない | 変えない（次の手順 2 で停止する） |
 
 見出し行が無い SPO（人が削った場合など）は、この SPO については何もしない。行がすでに目的の内容なら何もしない（再実行しても変わらない）。
+書き換えた SPO は `refresh` する（`OUTPUTS_CHANGED` にある SPO は、人の直しを AI レビューに通すため `refresh` しない）。
 再実行で `HAS_CROSS` の結果が変わった場合（前回「なし」・今回リンク、またはその逆）も、上の表のとおりに直す。
 
 **手順 2: cross SPO の存在確認:** `HAS_CROSS` = true かつ `{CR_PATH}/04_specout/cross/SPO-{CR}-cross.md` が存在しない場合、
@@ -1016,6 +1103,8 @@ Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
   CR_PATH: {CR_PATH}, STEP_NUM: 4a, STATE: 🔄 進行中, DETAIL_STEP: `Step A2: cross SPO 未作成のため停止`
 そのうえで「cross SPO（`cross/SPO-{CR}-cross.md`）がありません。Step A-cross が実行されていません。`/xddp-04-specout {CR}` を再実行してください
 （再実行は A-cross から cross SPO を作ります）」と伝えて停止する。
+
+**手順 3: レビューループ**（全 repo のループを飛ばすときは、次の Progress Update を行わない）
 
 Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
   CR_PATH: {CR_PATH}, STEP_NUM: 4a, STATE: 🔄 進行中, DETAIL_STEP: `Step A2: SPOレビュー中`
@@ -1033,7 +1122,10 @@ For each `{repo}` in `AFFECTED_REPOS` (run review loops sequentially per repo):
   統合パスならモジュール資料が `SPO-{CR}.md` の §2.A… に入っているため空（TARGET_FILE を読めばよい）。
   他のモジュールの資料は渡さない。波紋調査の要約は TARGET_FILE の §5.0 にある（全量の `ripple-summary.md` は渡さない）。
 
-`round = 1`, `issues_remain = true`
+`issues_remain = true`。`round` は、`~/.claude/skills/xddp-common/procedures/review-loop.md`（Read する）の「再開の表」とその下の決まりで決める（`start` なら 1）:
+- `REVIEW_OUTPUT_FILE` = `{CR_PATH}/04_specout/{repo}/review/04_specout-review.md`、`RESUME_FILES` = `SPO(repo)` と読み替える。「手順5a」「手順5b」は下の 1.・2.、「手順5c」は下の 2. の直す手順に当たる。
+- 単位の記録も同じにする: `round` = 1 のレビューの前にレビューファイルだけを `backup` する。レビューの後に `#r{round}` を `done`、直す前に `#f{round}` を `begin`、直した後に `done`、ループを抜けたら `review:{レビューファイル}` を `done` にする。
+- `#f{n}` の途中からは、レビューファイルの `⬜ 未対応` の指摘を直す。
 
 While `issues_remain` and `round ≤ max_rounds`:
 
@@ -1052,7 +1144,7 @@ While `issues_remain` and `round ≤ max_rounds`:
 2. Read review file.
    - Section 2 の表に、対応状況が `⬜ 未対応` の 🔴・🟡 の行が無い → `issues_remain = false`, exit loop.
    - その行がある, `round < max_rounds` → 対応状況が `⬜ 未対応` の 🔴・🟡 の指摘を、`EFFECTIVE_FIX_STRATEGY_SPO` に従って直す（直し方の選び方: 1つの指摘に複数の直し方がありうるとき、`efficiency` は影響が最も小さい直し方を選ぶ。`ideal`・`balanced` は影響が広くても本来あるべき姿の直し方を選ぶ（`balanced` は `ideal` と同じに扱い、人には確認しない）。どちらの場合も、選んだ直し方に必要な範囲だけを直す）。increment `round`, continue.
-   - `round = max_rounds`, issues remain:
+   - `round ≥ max_rounds`, issues remain（1.・2. の ⚠️ は、同じ行が既にあれば足さない）:
      1. Append `"⚠️ 未解決の重大指摘あり。人間の判断が必要です。"` to the review output file.
      2. Run via Bash:
         `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_progress.py note-add --cr-path {CR_PATH} --step 4a --text "未解決指摘あり（{CR_PATH}/04_specout/{repo}/review/04_specout-review.md）"`
@@ -1075,9 +1167,13 @@ If `HAS_CROSS`:
     ]
     OUTPUT_FILE: {CR_PATH}/04_specout/cross/review/04_specout-cross-review.md
     DOC_DESCRIPTION: `インタフェース仕様に特化した成果物`
+    RESUMABLE: true
     （`STEP_LIGHT_REVIEW` = `true` の場合のみ追加）EXTRA_REVIEWER_PARAMS: LIGHT_REVIEW: `true`
 
 ## Step A3: Human Review Gate (SPO)
+
+単位 `gate:Step A3` が `done` なら、ゲートを開かず、下の「**影響仮説を直した場合の SPO の仕上げのやり直し**」へ進む。
+`STEP_A_DONE` = true のときは、`run-list` で初回の調査が `in-progress` の repo を `ENGINE_INCOMPLETE_REPOS` とする。採用した調査は `run-list` の `adopted_runs` から取る。
 
 Build `ARTIFACTS_TEXT` by expanding the following (AFFECTED_REPOS/HAS_CROSS are already resolved
 in this skill's scope; the expanded result is a plain multi-line string, not a template):
@@ -1105,9 +1201,17 @@ Read `~/.claude/skills/xddp-common/procedures/human-review-gate.md`, apply "## H
   STEP_LABEL: `Step A3`
   ARTIFACTS_TEXT: {built above}
   REVISE_COMMAND: `/xddp-revise {CR} specout`（対象リポジトリを指定）
-→ let `CHANGED`.
+  RESUMABLE: true
+  RESUME: （`ENTRY_ACTION` = `resume_gate` かつ `GATE_LABEL` = `Step A3` の場合）true ／（それ以外）false
+  GATE_OUTPUTS: [各 repo の `SPO(repo)`、（HAS_CROSS の場合）cross SPO、それぞれのレビューファイル]
+→ let `CHANGED`, `CHANGED_FILES`.
 
 **影響仮説を直した場合の SPO の仕上げのやり直し（`CHANGED` によらず行う）:**
+単位 `hypotheses`。`done` なら、`FINISHED_REPOS` を `SAVED_NOTES` の `finished` として、この確認を飛ばす。
+`BEGUN_UNITS` にあれば、`HYP_EDITED_REPOS`・答え・`FINISHED_REPOS` を残した値とし、尋ね直さずに、`finished`・`unreflected` のどちらにも無い repo だけを行う。
+答えを受け取ったら `begin --notes-stdin` で残し、repo ごとに結果が決まるたびに残し直す。「反映しない」「反映せずに進む」とした repo は、⚠️ を足した後に、そのときの
+`specout_bfs.py finish-needed` の `adopted_runs`・`docs_sha256` を `unreflected` に残す。この確認を終えたら（直された影響仮説が無いときも）`done` にする。
+残した値で続けるのでなければ、次から行う。
 Let `FINISHED_REPOS` = 空。
 Let `HYP_EDITED_REPOS` = `AFFECTED_REPOS` のうち、`{CR_PATH}/04_specout/{repo}/SPO-{CR}-hypotheses.md` が
 `{CR_PATH}/04_specout/{repo}/work/hypotheses/check.json` より新しい repo（`check.json` が無ければ新しいとみなす）。
@@ -1118,7 +1222,7 @@ Let `HYP_EDITED_REPOS` = `AFFECTED_REPOS` のうち、`{CR_PATH}/04_specout/{rep
 > 2. 反映しない
 - **反映する:** For each `{repo}` in `HYP_EDITED_REPOS`: Read `~/.claude/skills/xddp-common/procedures/specout-finish.md`, apply "## Specout Finish" を、
   `RERUN_COMMAND` 以外は Step A-Document と同じ入力で適用する。`RERUN_COMMAND` には `この確認の「再試行する」` を渡す
-  （工程4a はまだ完了していないため `/xddp-investigate … finish` は使えない。`/xddp-04-specout {CR}` は Step A-cross で cross SPO も書き直すため渡さない）。
+  （工程4a はまだ完了していないため `/xddp-investigate … finish` は使えない。`/xddp-04-specout {CR}` は、この確認を離れて工程を再実行する案内になるため渡さない）。
   → let `FINISH_STATUS`, `SPO_BACKUP`。
   - `ok`: `{repo}` を `FINISHED_REPOS` に入れる（下の Final Review Pass の対象にする）。Specout Finish が `ok` で終わる警告（追加下調べの上限超え・残り、
     影響仮説の再検査の警告、スクリプトが書けなかった欄）で再実行を案内していた場合は、「上の警告の再実行は、工程4a の完了後に
@@ -1133,13 +1237,13 @@ Let `HYP_EDITED_REPOS` = `AFFECTED_REPOS` のうち、`{CR_PATH}/04_specout/{rep
       > 仕上げ直さなければ、工程5 Step C（SPO の仕上げが要るかの判定）や `/xddp-investigate` の次の反映で仕上げが走ります。
       > SPO を `{SPO_BACKUP}` と比べ、戻すかどうかを決めてから「続ける」と答えてください（この SPO が Step B の CRS の更新の入力になります）。
       人の回答を待ってから次の repo へ進む（自動では戻さない。どの手順で止まったかで戻すべき範囲が違うため、人が比べて決める）。
-    `/xddp-04-specout {CR}` の再実行は案内しない（工程4a の再実行は Step 0.6 から流れ直し、Step A-cross で cross SPO も書き直すため）。
+    `/xddp-04-specout {CR}` の再実行は案内しない（この確認の「再試行する」で続けられるため）。
   - `HAS_CROSS` のときは、全 repo の後に「cross SPO（`cross/SPO-{CR}-cross.md`）は作り直していません。repo の SPO の変更がリポジトリ間の内容に関わる場合は
     `/xddp-revise {CR} specout` で cross SPO を直してください」と伝える。
 - **反映しない:** For each `{repo}` in `HYP_EDITED_REPOS`: Run via Bash:
   `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_progress.py note-add --cr-path {CR_PATH} --step 4a --text "影響仮説の修正を SPO に未反映（{repo}・{TODAY}）"`
 
-If `CHANGED` or `FINISHED_REPOS` が空でない:
+If `CHANGED` or `FINISHED_REPOS` が空でない（単位 `final:Step A3:{レビューファイル}` が `done` のものは飛ばす）:
 - For each `{repo}` in（`CHANGED` なら `AFFECTED_REPOS`、そうでなければ `FINISHED_REPOS`）: Read `~/.claude/skills/xddp-common/procedures/final-review-pass.md`,
   apply "## Final Review Pass" with:
     DOCUMENT_TYPE: SPO
@@ -1148,7 +1252,8 @@ If `CHANGED` or `FINISHED_REPOS` が空でない:
     REFERENCE_FILES: {Step A2 と同一}
     REVIEW_ROUND: (last_round + 1)
     OUTPUT_FILE: {CR_PATH}/04_specout/{repo}/review/04_specout-review.md
-- If HAS_CROSS and the user changed cross/ SPO: Read `~/.claude/skills/xddp-common/procedures/final-review-pass.md`,
+    RESUMABLE: true, STEP_LABEL: `Step A3`, RESUME_FILES: {`SPO(repo)`}
+- If HAS_CROSS and the user changed cross/ SPO（「## Resume Units」の「ゲートで cross の成果物が直されたか」）: Read `~/.claude/skills/xddp-common/procedures/final-review-pass.md`,
   apply "## Final Review Pass" with:
     DOCUMENT_TYPE: SPO
     NEXT_DOCUMENT_TYPE: DSN
@@ -1156,8 +1261,12 @@ If `CHANGED` or `FINISHED_REPOS` が空でない:
     REFERENCE_FILES: {Step A2-cross と同一}
     REVIEW_ROUND: (last_round + 1)
     OUTPUT_FILE: {CR_PATH}/04_specout/cross/review/04_specout-cross-review.md
+    RESUMABLE: true, STEP_LABEL: `Step A3`
 
 ## Step B: Update CRS with Specout Findings
+
+単位 `crs-update`。`done` なら、次の2つの Progress Update と spec-writer の呼び出しを飛ばす（その後の派生は行う）。
+始めるときに CRS を `backup --copy` で写し、`begin` する。`BEGUN_UNITS` にあれば CRS を戻さずにもう一度呼び、`AUTHOR_NOTE` に「前回の反映が途中で止まった。既に入っている内容は重ねない」と足す。
 
 Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
   CR_PATH: {CR_PATH}, STEP_NUM: 4a, STATE: 🔄 進行中, DETAIL_STEP: `Step B: CRS更新中`
@@ -1174,13 +1283,14 @@ SPO_CROSS_FILE: {CR_PATH}/04_specout/cross/SPO-{CR}-cross.md (pass only if exist
 TODAY: {TODAY}
 AUTHOR_NOTE: スペックアウト結果を反映。影響範囲・SP更新。
 ```
+戻ったら `crs-update` を `done` にする（報告の「削除した要素」「追加した要素」「書き換えた要素」を残す）。
 
 Read `~/.claude/skills/xddp-common/procedures/propagate-crs-changes.md`, apply "## Propagate CRS Changes" with:
   CR: {CR}, CR_PATH: {CR_PATH}, TODAY: {TODAY}, REPOS_KEYS: {REPOS_KEYS}, IS_MULTI: {IS_MULTI}, REPOS_MAP: {REPOS_MAP},
   WORKSPACE_ROOT: {WORKSPACE_ROOT}, XDDP_DIR: {XDDP_DIR}, DOCS_DIR: {DOCS_DIR},
   VCS_TYPE: {VCS_TYPE}, VCS_BASE_BRANCH: {VCS_BASE_BRANCH}, VCS_AUTO_BRANCH: {VCS_AUTO_BRANCH}, VCS_BRANCH_PREFIX: {VCS_BRANCH_PREFIX},
   STEP_NUM: 4b, CAN_DEFER: true, ASK_DEFERRED: true, INCLUDE_ADDITIONS: true
-→ let `PROPAGATION_NOTE`.
+→ let `PROPAGATION_NOTE`（空でなければ単位 `propagation` に残す）.
 （下流の成果物〔CHD・TM・TSP〕がまだ無ければ何もしない。工程4 を下流の成果物の後でやり直したときだけ見つかる）
 
 ## Step C: Regenerate CRS Excel (UR-016)
@@ -1217,7 +1327,7 @@ Read `~/.claude/skills/xddp-common/procedures/regenerate-crs-excel.md`, apply "#
        > `{FIT.suggest}` への切替を勧めます: `/xddp-set-profile {CR} {FIT.suggest}`
        > 切り替えると変わること: {CHANGES_TEXT}
        > {`ESCALATION_SUGGESTED` = true の場合: 工程5は今のプロファイルでは repo ごとの方式比較を行わないため、切替後に工程5から着手することを勧めます。}
-       Run via Bash:
+       Run via Bash（同じ文が備考にあれば足さない）:
          `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_progress.py note-add --cr-path {CR_PATH} --step 4a --text "規模の目安の超過: シードの直接参照ファイル数{TOTAL_SEED_DIRECT_FILES}件（目安{FIT.threshold}以下。{FIT.suggest} を推奨。波及ファイル数{TOTAL_CONFIRMED_FILES}件）"`
    If `FIT.triggered` = true and `FIT.when` = `under`:
        ユーザーに通知:
@@ -1231,13 +1341,20 @@ Read `~/.claude/skills/xddp-common/procedures/regenerate-crs-excel.md`, apply "#
 
 ## Step D: Update progress.md
 
-Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
+工程4a を最後に ✅ にする（工程4a の更新で再開の記録が消えるため、間で止まっても続きから完了できる）。
+1. `xddp_resume.py status` の `notes` から `crs-update`・`propagation` の値を読んでおく（Step E の報告に使う）。
+2. `ESCALATION_SUGGESTED` = false で、`STEP5_CROSS_ONLY` = `true` かつ `HAS_CROSS` = false なら:
+   Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
+     CR_PATH: {CR_PATH}, STEP_NUM: 5, STATE: ⏭️ スキップ（対象外）, DETAIL_STEP: `-`
+   （この経路では `/xddp-05-arch` を起動しないため、工程5のスキップを記録する箇所が他に存在しない。
+   `HAS_CROSS` = true の場合は工程5で cross DSN のみ生成するため `/xddp-05-arch` を案内する）
+3. Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
+  CR_PATH: {CR_PATH}, STEP_NUM: 4b, STATE: ✅ 完了, DETAIL_STEP: `-`,
+  ARTIFACT_LINK: `[CRS-{CR}.md](03_change-requirements/CRS-{CR}.md)`
+4. Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
   CR_PATH: {CR_PATH}, STEP_NUM: 4a, STATE: ✅ 完了, DETAIL_STEP: `-`,
   ARTIFACT_LINK: `[04_specout/](04_specout/)`
-  （STATE = ✅ 完了 のため、スクリプトが `## 備考・メモ` の `⚠️ 工程4a:` 行を自動削除する）
-Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
-  CR_PATH: {CR_PATH}, STEP_NUM: 4b, STATE: ✅ 完了, DETAIL_STEP: `-`,
-  ARTIFACT_LINK: `[CRS-{CR}.md](03_change-requirements/CRS-{CR}.md)`,
+  （STATE = ✅ 完了 のため、スクリプトが `## 備考・メモ` の `⚠️ 工程4a:` 行を自動削除する）,
   NEXT_COMMAND: （`ESCALATION_SUGGESTED` = true の場合）渡さない ／
     （`STEP5_CROSS_ONLY` = `true` かつ `HAS_CROSS` = false の場合）`/xddp-06-design {CR}` ／（それ以外）`/xddp-05-arch {CR}`
 
@@ -1251,14 +1368,10 @@ If `ESCALATION_SUGGESTED` = true（Step C5 が工程5を行うプロファイル
   > **切り替える場合:** `/xddp-set-profile {CR} {FIT.suggest}` → `/xddp-05-arch {CR}`
   > **`{CR_PROFILE}` のまま続ける場合:** （`HAS_CROSS` = false）`/xddp-06-design {CR}` ／
   > （`HAS_CROSS` = true）`/xddp-05-arch {CR}`
-Else if `STEP5_CROSS_ONLY` = `true` and `HAS_CROSS` = false:
-  Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
-    CR_PATH: {CR_PATH}, STEP_NUM: 5, STATE: ⏭️ スキップ（対象外）, DETAIL_STEP: `-`
-  （この経路では `/xddp-05-arch` を起動しないため、工程5のスキップを記録する箇所が他に存在しない）
-（`STEP5_CROSS_ONLY` = `true` でも `HAS_CROSS` = true の場合は工程5で cross DSN のみ生成するため `/xddp-05-arch` を案内する）
 
 ## Step E: Report in Japanese
 Report: repos investigated, waves executed per repo, affected file count per repo, cross/ synthesis result, review rounds.
+Step B の spec-writer の報告と `PROPAGATION_NOTE` は、Step D の1. で読んだ値から示す（値が無ければ、この実行で得た値）。
 Step B の spec-writer の報告の「削除した要素」（消した ID・タイトル・理由、付記C に残った ID、子の無くなった SR・UR）を、なしでなければそのまま示す。
 Step B の spec-writer の報告の「追加した要素」を、なしでなければそのまま示す。
 Step B の spec-writer の報告の「書き換えた要素」を、なしでなければそのまま示す（書き換えた SP の下流の場所は共通プロシージャ「## Propagate CRS Changes」が示す）。

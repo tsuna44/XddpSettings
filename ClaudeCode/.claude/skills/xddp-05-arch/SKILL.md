@@ -70,20 +70,55 @@ Let `DETAIL_MODE` = (`REST_ARGS` に `--detail` が含まれる). If `DETAIL_MOD
 Let `FROM_STEP_C` = (`REST_ARGS` に `--from-step-c` が含まれる). If `FROM_STEP_C` = true:
   Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_progress.py show --cr-path {CR_PATH} --step 5`
   → 出力の `detail`（工程5の詳細ステップ）が `Step C:` で始まる場合だけ（Step C の冒頭の Progress Update を記録済み＝人レビューゲートを
-  通過済み）、Step 0〜B3 を飛ばして Step C から行う。それ以外は「`--from-step-c` は Step C の途中で止まった場合にだけ使えます。
+  通過済み）、Step 0〜B3 を飛ばして Step C から行う（Step Entry を呼ばないので、先に Read `~/.claude/skills/xddp-common/procedures/resume-units.md`（Step C〜F で守る）し、
+  Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_resume.py status --cr-path {CR_PATH} --step 5`
+  の `done`・`begun`・`notes`・`outputs_changed` を `DONE_UNITS`・`BEGUN_UNITS`・`SAVED_NOTES`・`OUTPUTS_CHANGED`、`ENTRY_ACTION` = `resume`、`STEP_NUM` = 5 とする。
+  `exists` が false か `broken` が true なら、4つとも空とし、以降の単位の記録〔`begin`・`done`・`drop`〕を行わない）。それ以外は「`--from-step-c` は Step C の途中で止まった場合にだけ使えます。
   `/xddp-05-arch {CR}` を実行してください」と伝えて停止する。
 
 ## Step -2: Step Entry
 
 `STEP_CROSS_ONLY` = `true` かつ `HAS_CROSS` = false（この工程を飛ばすだけ）なら行わない。それ以外は:
 Read `~/.claude/skills/xddp-common/procedures/step-entry.md`, apply "## Step Entry" with:
-  CR: {CR}, CR_PATH: {CR_PATH}, STEP_NUM: 5, CR_PROFILE: {CR_PROFILE}, DEVELOPMENT_MODE: {DEVELOPMENT_MODE}
-→ let `ENTRY_ACTION`（`start` か `stop`）.
+  CR: {CR}, CR_PATH: {CR_PATH}, STEP_NUM: 5, CR_PROFILE: {CR_PROFILE}, DEVELOPMENT_MODE: {DEVELOPMENT_MODE},
+  TARGET_FILES: [（`STEP_CROSS_ONLY` = `false` の場合）`AFFECTED_REPOS` の各 repo の {CR_PATH}/05_architecture/{repo}/DSN-{CR}.md・DSN-{CR}-approach-*.md・DSN-{CR}-comparison.md（ある物）と {CR_PATH}/05_architecture/{repo}/review/05_architecture-review.md,
+    （HAS_CROSS の場合）{CR_PATH}/05_architecture/cross/DSN-{CR}-cross.md, {CR_PATH}/05_architecture/cross/review/05_architecture-cross-review.md],
+  GATE_FILES: [対象の repo の {CR_PATH}/05_architecture/{repo}/DSN-{CR}.md]
+→ let `ENTRY_ACTION`, `GATE_LABEL`, `DONE_UNITS`, `BEGUN_UNITS`, `SAVED_NOTES`, `OUTPUTS_CHANGED`, `STALE_REVIEWS`.
 If `ENTRY_ACTION` = `stop`: stop here.
+Read `~/.claude/skills/xddp-common/procedures/resume-units.md`（以降の各手順で守る）.
+
+### 再開の単位
+
+この順に進む。`DSN(repo)` = その repo の `DSN-{CR}.md`・`DSN-{CR}-approach-*.md`・`DSN-{CR}-comparison.md` のうちある物。
+
+| 単位 | 入力 | 出力 | 残す値 |
+|---|---|---|---|
+| `cross-dsn` | cross SPO・CRS | cross DSN | — |
+| `dsn:{repo}` | CRS・SPO・funcmap・cross DSN・`RIPPLE_DIGESTS[repo]`（ある物） | `DSN(repo)` | `{"warnings": REPO_WARNINGS_MAP[repo], "digests": {要約のパス: 値}}` |
+| `ripple-request:{repo}` | — | — | `{"answers": 申告ごとの答えと調査の名前, "done": DONE, "failed": FAILED}` |
+| `reflect:{repo}`（`begin` を付ける） | 反映した `ripple-digest.md` | `DSN(repo)` | `{"reflected": {要約のパス: 値}, "declined": {要約のパス: 値}}` |
+| `review:…`（repo ごと、cross） | — | `DSN(repo)`（cross は cross DSN）とレビューファイル | — |
+| `gate:Step B2` | — | 全 repo の `DSN(repo)`、cross DSN、レビューファイル | `changed`・`changed_files` |
+| `final:Step B2:…` | — | `review:…` と同じ | — |
+| `step-c`（`begin` を付ける。書き換えたものだけ） | — | CRS、各 repo の SPO・`modules/` の `.md`・funcmap | `{"adoption_changes", "rewritten_sections", "spo_backup", "crs_updated": true/false, "writer_report": spec-writer の報告の「削除した・追加した・書き換えた要素」, "note_before": PROPAGATION_NOTE_BEFORE, "note": PROPAGATION_NOTE}` |
+
+要約の「値」は、要約1つごとに Run via Bash: `echo "{要約のパス}" | "$PY" ~/.claude/skills/xddp-common/scripts/xddp_resume.py digest --base {CR_PATH} --files-stdin` の `digest`（`PY` = `command -v python3 || command -v python` の結果）。
+
+**取り消す範囲**（「## Resume Units」の決まり3）
+
+| 始める単位 | `--unit` | `--unit-prefix` | 退避するレビューファイル |
+|---|---|---|---|
+| `cross-dsn` | `cross-dsn` `step-c` | `dsn:` `ripple-request:` `reflect:` `review:` `gate:` `final:` | すべて |
+| `dsn:{repo}` | `dsn:{repo}` `ripple-request:{repo}` `reflect:{repo}` `step-c` | `review:{その repo のレビューファイル}` `review:{cross のレビューファイル}` `gate:` `final:` | その repo と cross |
+| `reflect:{repo}` | `reflect:{repo}` `step-c` | `dsn:{repo}` の行と同じ | その repo と cross |
+
+`cross-dsn`・`dsn:{repo}` を始めるときは今の出力も移す。`reflect:{repo}` は今の DSN を直すので移さない。
 
 ## Step -1: CR_PROFILE Check
 
 If `STEP_CROSS_ONLY` = `true`:
+  （続きからのときも、下の a〜f を順に通る。終わった単位は、参照先の各 Step の決まりで飛ばす。「## Step E」へは進まない）
   1. If `HAS_CROSS` = true（ファイル冒頭の `## Resolve HAS_CROSS` で解決済み。マルチリポジトリかつ
      `{CR_PATH}/04_specout/cross/SPO-{CR}-cross.md` が存在する場合）:
      a. 本ファイルの「## Step A-cross: Generate cross/DSN (API-first principle — only when HAS_CROSS = true)」
@@ -138,9 +173,11 @@ Let `CURRENT_SPECS_REFS[{repo}]` = `SPEC_FILE_PATHS` (may be empty).
 
 ## Step 0.5: Mark In-Progress
 
+（`ENTRY_ACTION` = `resume_gate` なら、この Step は行わない）
 Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
-  CR_PATH: {CR_PATH}, STEP_NUM: 5, STATE: 🔄 進行中, DETAIL_STEP: `Step A: DSN生成中`
-If `IS_MULTI`, append per-repo progress table for step 5:
+  CR_PATH: {CR_PATH}, STEP_NUM: 5, STATE: 🔄 進行中,
+  DETAIL_STEP: （`ENTRY_ACTION` = `start` の場合）`Step A: DSN生成中` ／（`resume` の場合）`再開（{DONE_UNITS の最後} の次から）`。`DONE_UNITS` が空なら `再開`
+If `IS_MULTI`, append per-repo progress table for step 5（既にあれば足さず、行の値だけを合わせる）:
 ```markdown
 ## 工程5 実装方式検討進捗（リポジトリ別）
 | リポジトリ | DSN生成 | レビュー | 完了日 |
@@ -149,6 +186,7 @@ If `IS_MULTI`, append per-repo progress table for step 5:
 {if HAS_CROSS: | cross | ⏳ 未着手 | ⏳ 未着手 | - |}
 ```
 
+`ENTRY_ACTION` = `start` のときだけ:
 Read `~/.claude/skills/xddp-common/procedures/snapshot-phase-baseline.md`, apply "## Snapshot Phase Baseline" with:
   CR_PATH: {CR_PATH}, STEP_NUM: 5
 
@@ -162,6 +200,8 @@ Read `~/.claude/skills/xddp-common/procedures/load-lessons-context.md`, apply "#
 ## Step A-cross: Generate cross/DSN (API-first principle — only when HAS_CROSS = true)
 
 **API-first principle:** Establish the interface contract (cross/DSN) before per-repo approach design.
+
+単位 `cross-dsn`。`done` なら、この Step をすべて飛ばす（`crs_rewritten_refs.py record` と進捗表の更新も行わない）。
 
 （`ARCH_RULES` は `DETAIL_MODE` の分岐より前・ファイル冒頭で読み込み済みのためここでの再読み取りは不要。
 Step A の architect agent 呼び出しの `ALTERNATIVES_TASK` を含め、本ファイル内のどこからでも参照可能）
@@ -182,6 +222,8 @@ Generate `{CR_PATH}/05_architecture/cross/DSN-{CR}-cross.md` (write directly, no
 
 If cross/SPO does not exist → skip this step.
 
+生成したら単位 `cross-dsn` を `done` にする。
+
 If cross/SPO exists（= 上記の cross/DSN 生成を実行した場合）かつ `IS_MULTI`:
   per-repo progress table を更新: `| cross | ✅ 完了 | ⏳ 未着手 | - |`
 
@@ -195,6 +237,10 @@ Step B2 でこの辞書を参照して全 repo の警告をまとめて提示す
 ループの全イテレーションを通じて保持する）。
 
 For each `{repo}` in `AFFECTED_REPOS`:
+
+単位 `dsn:{repo}`。`done` の repo（「## Resume Units」の決まり2 で終わったものとして扱う repo を含む）は、`RIPPLE_DIGESTS[repo]` を求める（下の Glob）ことと、
+`REPO_WARNINGS_MAP[repo]` を `SAVED_NOTES` の `dsn:{repo}` の `warnings`（空でなければ）とすることだけを行い、残り（`RIPPLE_REQUEST_FILE[repo]` の削除・
+`crs_rewritten_refs.py record`・エージェントの呼び出し・進捗表の更新）を飛ばす。残した値が無ければ、下の SP-ID 照合チェックだけは行って `REPO_WARNINGS_MAP[repo]` を求める。
 
 Read `~/.claude/skills/xddp-common/procedures/build-arch-agent-paths.md`, apply "## Build Arch Agent Paths" with:
   CR_PATH: {CR_PATH}, REPO_NAME: {repo}, CR: {CR}
@@ -260,6 +306,7 @@ ALTERNATIVES_TASK: {pass ARCH_RULES content as-is}
 （repo が "cross" 以外の場合のみ追加）RIPPLE_REQUEST_FILE: {RIPPLE_REQUEST_FILE[repo]}
 ```
 
+単位 `dsn:{repo}` を `done` にする（渡した要約ごとの値も残す）。
 If `IS_MULTI`: per-repo progress table を更新: `| {repo} | ✅ 完了 | ⏳ 未着手 | - |`
 
 ## Step A-ripple: 方式の案ごとの波紋調査（申告がある場合のみ）
@@ -267,13 +314,18 @@ If `IS_MULTI`: per-repo progress table を更新: `| {repo} | ✅ 完了 | ⏳ �
 方式検討エージェントが、方式の案で変える既存の識別子の広がりを確かめるために申告した波紋調査を、人の許可を得て実行する
 （SPO には入れずに調べる。採用した案の調査は Step C で SPO に入る）。
 
-1. `RIPPLE_REQUEST_FILE[repo]` のいずれにもデータ行（`| 案 | シンボル | 理由 |` の表の行）が無ければ、本 Step を飛ばす。
+`ENTRY_ACTION` = `resume_gate` のときと、`gate:Step B2` が `done` のときは、手順1〜6 を行わない（下の「人が足した調査」は行う）。
+単位 `ripple-request:{repo}` が `done` の repo は、以下の手順の対象から除く。
+
+1. `RIPPLE_REQUEST_FILE[repo]`（対象の repo のもの）のいずれにもデータ行（`| 案 | シンボル | 理由 |` の表の行）が無ければ、本 Step を飛ばす。
    Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
      CR_PATH: {CR_PATH}, STEP_NUM: 5, STATE: 🔄 進行中, DETAIL_STEP: `Step A-ripple: 波紋調査の申告の確認中`
-2. 全 repo の申告をまとめて提示し、回答を待つ:
+2. `SAVED_NOTES` の `ripple-request:{repo}` に `answers` がある repo は尋ねず、その値を使う。残りの repo の申告をまとめて提示し、回答を待つ:
    > 📋 方式検討エージェントが次の波紋調査を申告しました（SPO には入れずに調べます。採用した案の調査は Step C で SPO に入ります）。
    > | # | repo | 案 | シンボル | 理由 |
    > - **すべて実行** / **番号を指定して実行**（シンボルを直せます） / **実行しない**
+
+   答えを受け取ったら、repo ごとに `ripple-request:{repo}` を `begin --notes-stdin` で残す。手順3 で決めた調査の名前も、決めたら残し直す。
 3. 許可した申告ごとに調査の名前を決める: `arch-{案の小文字}`。`specout_bfs.py run-list --repo-dir {CR_PATH}/04_specout/{repo}` で、
    同じ名前の調査が同じシンボルの集合なら再利用し（`complete` ならそのまま、`in-progress`・`not-started` なら手順4 で再開する）、
    違えば `arch-{案の小文字}-2`… の空いている名前にする。新しい調査ごとに Write ツールで
@@ -309,8 +361,11 @@ If `IS_MULTI`: per-repo progress table を更新: `| {repo} | ✅ 完了 | ⏳ �
      設定（EXCLUDE_PATTERNS, INCLUDE_EXTENSIONS, MAX_WAVE_DEPTH, SPECOUT_MAX_FILES_PER_MODULE, SPECOUT_BACKEND, SPECOUT_BACKEND_OVERRIDES,
      SPECOUT_HIT_FILTER, SPECOUT_WAVE_HIT_BUDGET, SPECOUT_LLM_HIT_BUDGET, SPECOUT_SLICE_IGNORE_CALLS, SPECOUT_SLICE_H_AS,
      SPECOUT_MAX_AFFECTED_FILES, SPECOUT_CLASSIFY_CHUNK_SIZE, SPECOUT_CLASSIFY_PARALLEL, DOCS）
-   → let `DONE`, `FAILED`.
-5. `DONE` に調査がある repo ごとに、architect agent を反映モードで1回だけ再起動する（反映モードでは申告しない。1回の工程5につき1ラウンド）:
+   → let `DONE`, `FAILED`（repo ごとに `ripple-request:{repo}` の値に足して `begin --notes-stdin` で残し直す）.
+   `SAVED_NOTES` の `ripple-request:{repo}` に `done`・`failed` がある repo は、手順3・4 を行わずその値を使う。
+5. `DONE` に調査がある repo ごとに、architect agent を反映モードで1回だけ再起動する（反映モードでは申告しない。1回の工程5につき1ラウンド）。
+   単位 `reflect:{repo}`（`done` なら飛ばす。「取り消す範囲」の表の取り消しと退避をしてから `begin` し、終わったら、反映した要約と値を `reflected` に入れて `done` にする。
+   前に残した `reflected`・`declined` は引き継いで足す）:
    Read `~/.claude/skills/xddp-common/procedures/build-arch-agent-paths.md`, apply "## Build Arch Agent Paths" with:
      CR_PATH: {CR_PATH}, REPO_NAME: {repo}, CR: {CR}
    → let `ARCH_INDEX_FILE`, `ARCH_APPROACHES_DIR`.
@@ -332,10 +387,29 @@ If `IS_MULTI`: per-repo progress table を更新: `| {repo} | ✅ 完了 | ⏳ �
 6. 見送った申告と `FAILED` の申告ごとに Run via Bash:
    `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_progress.py note-add --cr-path {CR_PATH} --step 5 --text "波紋調査の申告を見送り（{repo} 案{X}: {シンボル}。{人の判断／失敗}）"`
    その案の影響範囲は DSN の「未検証」の記述のまま残る。`FAILED` の調査は `/xddp-investigate {CR} ripple --name {名前} --repo {repo}` で
-   続きから行える（完了後に `/xddp-05-arch {CR}` を再実行すると、Step A で方式検討エージェントがその要約を読む）。
+   続きから行える（完了後に `/xddp-05-arch {CR}` を再実行すると、「続きから」なら DSN に反映するかを尋ね、「作り直す」なら Step A で方式検討エージェントがその要約を読む）。
+   同じ文が備考にあれば足さない。終わったら `ripple-request:{repo}` を `done` にする。
+
+### 人が足した調査（`ENTRY_ACTION` が `resume`・`resume_gate` のとき）
+
+repo ごとに、`RIPPLE_DIGESTS[repo]` の要約のうち、`specout_bfs.py run-list --repo-dir {CR_PATH}/04_specout/{repo}` で調査が `complete` で、次のどちらかに当たるものを「新しい要約」とする:
+- `SAVED_NOTES` の `reflect:{repo}` の `reflected`・`declined` にも `dsn:{repo}` の `digests` にも無い
+- ある場合に、今の値が、残した値（`reflect:{repo}` にあればそれ、無ければ `dsn:{repo}`）と違う
+
+残した値が1つも無い repo（記録の無いゲート待ち）では、`DSN-{CR}.md` より新しい `ripple-digest.md` を「新しい要約」とする。
+「新しい要約」があれば、全 repo をまとめて1回だけ尋ねる（無ければ何もしない）:
+> 方式検討の後に調べた波紋調査があります: {repo・調査の名前・要約のパス…}
+> 1. DSN に反映する（影響範囲と評価を直し、AI レビューと人のレビューをもう一度行う。CRS への反映が済んでいれば、それもやり直す）
+> 2. 反映しない
+
+- `1`: 記録の無いゲート待ちなら「## Resume Units」の決まり15 を行う。`ENTRY_ACTION` = `resume` とし、repo ごとに、手順5 と同じに単位 `reflect:{repo}` を行う。
+  `RIPPLE_RESULTS` は、`run-list` の `approach` がある調査は「案{X}: {要約のパス}」、無い調査は「案なし: {要約のパス}」とする。
+- `2`: 新しい要約を `declined` に入れて、単位 `reflect:{repo}` を `done` にする（`--outputs` は渡さない。前に残した `reflected`・`declined` は引き継いで足す）。
+- 残した値が1つも無い repo では、尋ねなかった要約（DSN より古いもの）も `reflected` に入れる。
 
 ## Step B: Review Loop (up to `REVIEW_MAX_ROUNDS.DSN` rounds)
 
+（全 repo のレビューループを飛ばすときは、次の Progress Update を行わない。飛ばした repo の進捗表の更新も行わない）
 Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
   CR_PATH: {CR_PATH}, STEP_NUM: 5, STATE: 🔄 進行中, DETAIL_STEP: `Step B: AIレビュー中`
 
@@ -387,6 +461,8 @@ Read `~/.claude/skills/xddp-common/procedures/review-loop.md`, apply "## Review 
   PROGRESS_CR_PATH: {CR_PATH}
   PROGRESS_STEP_NUM: 5
   METRICS_TARGET: {repo}
+  RESUMABLE: true
+  RESUME_FILES: {`DSN(repo)`}
 
 If `IS_MULTI`: per-repo progress table を更新: `| {repo} | ✅ 完了 | ✅ 完了 | {TODAY} |`
 
@@ -413,9 +489,12 @@ If `HAS_CROSS`:
     ]
     OUTPUT_FILE: {CR_PATH}/05_architecture/cross/review/05_architecture-cross-review.md
     DOC_DESCRIPTION: `インタフェース仕様・実装依存順序に特化した成果物`
+    RESUMABLE: true
   If `IS_MULTI`: per-repo progress table を更新: `| cross | ✅ 完了 | ✅ 完了 | {TODAY} |`
 
 ## Step B2: Human Review Gate
+
+単位 `gate:Step B2` が `done` なら、ゲートを開かず（次の「## Check Open Items」から「## Human Review Gate」までを行わず）、下の `If CHANGED` へ進む。
 
 Read `~/.claude/skills/xddp-common/procedures/check-open-items.md`, apply "## Check Open Items" with:
   CRS_FILE: {CR_PATH}/03_change-requirements/CRS-{CR}.md
@@ -456,9 +535,12 @@ Read `~/.claude/skills/xddp-common/procedures/human-review-gate.md`, apply "## H
     **詳細図（構造体関連図・主処理シーケンス図）が必要な場合：**
     全案を統一粒度で生成します（比較可能な形式）:
     `/xddp-05-arch {CR} --detail`
-→ let `CHANGED`.
+  RESUMABLE: true
+  RESUME: （`ENTRY_ACTION` = `resume_gate` かつ `GATE_LABEL` = `Step B2` の場合）true ／（それ以外）false
+  GATE_OUTPUTS: [各 repo の `DSN(repo)`、（HAS_CROSS の場合）cross DSN、それぞれのレビューファイル]
+→ let `CHANGED`, `CHANGED_FILES`.
 
-If `CHANGED`:
+If `CHANGED`（単位 `final:Step B2:{レビューファイル}` が `done` のものは飛ばす）:
 - For each `{repo}` in `AFFECTED_REPOS`: Read `~/.claude/skills/xddp-common/procedures/final-review-pass.md`,
   apply "## Final Review Pass" with:
     DOCUMENT_TYPE: DSN
@@ -468,7 +550,8 @@ If `CHANGED`:
     REFERENCE_FILES: {Step B と同一}
     REVIEW_ROUND: (last_round + 1)
     OUTPUT_FILE: {CR_PATH}/05_architecture/{repo}/review/05_architecture-review.md
-- If HAS_CROSS and the user changed cross/ DSN: Read `~/.claude/skills/xddp-common/procedures/final-review-pass.md`,
+    RESUMABLE: true, STEP_LABEL: `Step B2`, RESUME_FILES: {`DSN(repo)`}
+- If HAS_CROSS and the user changed cross/ DSN（「## Resume Units」の「ゲートで cross の成果物が直されたか」）: Read `~/.claude/skills/xddp-common/procedures/final-review-pass.md`,
   apply "## Final Review Pass" with:
     DOCUMENT_TYPE: DSN
     NEXT_DOCUMENT_TYPE: CHD
@@ -476,6 +559,7 @@ If `CHANGED`:
     REFERENCE_FILES: {Step B-cross と同一}
     REVIEW_ROUND: (last_round + 1)
     OUTPUT_FILE: {CR_PATH}/05_architecture/cross/review/05_architecture-cross-review.md
+    RESUMABLE: true, STEP_LABEL: `Step B2`
 
 ## Step B3: Detail Diagram Generation (--detail mode only)
 
@@ -519,6 +603,11 @@ Report to user (Japanese):
 `DETAIL_MODE` = true の場合、Step C 以降はすべてスキップする。詳細図生成の結果報告は Step B3 内の Report to user で完結する（progress.md の更新もしない）。
 
 ## Step C: Feed Architecture Decision Back to CRS
+
+単位 `step-c`。`done` なら、この Step をすべて飛ばす。始めるときに CRS を `backup --copy` で写し、`begin` する。
+途中で止まっていたら（`BEGUN_UNITS` にある）、この Step の先頭からもう一度行う（採用・SPO の仕上げは繰り返してよく、CRS へは未反映の項目だけを拾う）。
+`ADOPTION_CHANGES`・`REWRITTEN_SECTIONS`・`SPO_BACKUP`・spec-writer の報告・`PROPAGATION_NOTE_BEFORE`・`PROPAGATION_NOTE` は、得るたびに `begin --notes-stdin` で残す
+（`SAVED_NOTES` の `step-c` に前の値があれば、それに足す。同じ文は重ねない）。
 
 Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
   CR_PATH: {CR_PATH}, STEP_NUM: 5, STATE: 🔄 進行中, DETAIL_STEP: `Step C: CRSフィードバック中`
@@ -586,16 +675,19 @@ Read `~/.claude/skills/xddp-common/procedures/propagate-crs-changes.md`, apply "
   STEP_NUM: 5, CAN_DEFER: true, ASK_DEFERRED: false, INCLUDE_ADDITIONS: true,
   SP_ORIGINS: {spec-writer の報告の「書き換えた要素」と「追加した要素」のうち SP の ID → 根拠（書かれたまま）。spec-writer を呼ばなかったとき・根拠が無いときは空}
 → let `PROPAGATION_NOTE`.
+派生（1回目・2回目とも）が cross DSN とそのレビューファイルを書き換えたら `refresh` する。
+単位 `step-c` を `done` にする。
 
 ## Step D: Regenerate CRS Excel (UR-016)
 
-Run only if CRS was updated in Step C.
+Run only if CRS was updated in Step C（Step C を飛ばしたときは、`SAVED_NOTES` の `step-c` の `crs_updated` で決める。値が無ければ行う）.
 
 Read `~/.claude/skills/xddp-common/procedures/regenerate-crs-excel.md`, apply "## Regenerate CRS Excel" with:
   CR_PATH: {CR_PATH}
   CR: {CR}
 
 ## Step E: Update progress.md
+先に `xddp_resume.py status` の `notes` から `step-c` の値を読んでおく（この更新で記録が消える。Step F の報告に使う）。
 Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
   CR_PATH: {CR_PATH}, STEP_NUM: 5, STATE: ✅ 完了, DETAIL_STEP: `-`,
   ARTIFACT_LINK: `[05_architecture/](05_architecture/)`,

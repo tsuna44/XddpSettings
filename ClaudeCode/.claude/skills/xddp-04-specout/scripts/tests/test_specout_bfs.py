@@ -8639,10 +8639,14 @@ class FinishNeededDocsTest(_RequestBase):
     def test_docs_changed(self):
         self._run(["finish-record", "--repo-dir", str(self.out), "--status", "ok", "--today", "t"])
         self.assertEqual((self._needed()["needed"], self._needed()["reason_code"]), (False, ""))
+        docs = self._needed()["docs_sha256"]
         self.ledger.write_text(self.ledger.read_text(encoding="utf-8")
                                + "| src/net/conn.c | net | src/net | 依頼調査 | 接続 |\n", encoding="utf-8")
         r = self._needed()
         self.assertEqual((r["needed"], r["reason_code"]), (True, "docs-changed"))
+        self.assertNotEqual(r["docs_sha256"], docs)
+        self._run(["finish-record", "--repo-dir", str(self.out), "--status", "running", "--today", "t"])
+        self.assertEqual((self._needed()["reason_code"], self._needed()["docs_sha256"]), ("not-ok", r["docs_sha256"]))
         self._run(["finish-record", "--repo-dir", str(self.out), "--status", "ok", "--today", "t"])
         self.assertFalse(self._needed()["needed"])
         (self.work / "doc-request-log.md").write_text("\n".join(mod.DOC_REQUEST_LOG_HEAD) + "\n", encoding="utf-8")

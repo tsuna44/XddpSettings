@@ -34,16 +34,27 @@ Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Resolve HAS_CROSS" with:
 
 回帰の範囲のやり直し。progress.md の工程の状態は変えない。`REST_ARGS` の先頭の語が `regression` でなければこの節を飛ばして「## Step -1」へ進む。
 1. `--repo` の次の語を `REGRESSION_REPOS`（1件）とする。省略時は AFFECTED_REPOS の全件。
-2. 工程6a が `✅ 完了` または `🔄 進行中` で、`REGRESSION_REPOS` の各 repo の `{CR_PATH}/06_design/{repo}/CHD-{CR}.md` があることを確かめる。
+2. 工程6a が `✅ 完了`・`🔄 進行中`・`👀 レビュー待ち` のどれかで、`REGRESSION_REPOS` の各 repo の `{CR_PATH}/06_design/{repo}/CHD-{CR}.md` があることを確かめる。
    無ければ「先に /xddp-06-design {CR} を実行してください」と伝えて終わる。
-   `REGRESSION_RERUN` = 工程6a が `✅ 完了` なら `true`、`🔄 進行中` なら `false`（初版の作成中〔Step B2 で止まっている間等〕は版数を上げない）。
+   `REGRESSION_RERUN` = 工程6a が `✅ 完了` なら `true`、`🔄 進行中`・`👀 レビュー待ち` なら `false`（初版の作成中〔Step B2 で止まっている間等〕は版数を上げない）。
 3. 準備: `PY=$(command -v python3 || command -v python)`。`DESIGN_CALL_SHARED` を「## Step 0.5」と同じ内容で定義する。`~/.claude/skills/xddp-rules/xddp.design.rules.md` を Read して `DESIGN_RULES` とする（「## Step A」と同じ。Step A3 の `SECTION4_ERRORS` の呼び出しで使う）。
-   `BATCH_PLAN` を「## Step A」の 1. と同じ手順で作る（インデックスの骨格は書かない）。
+   `BATCH_PLAN` を「## Step A」の 1. と同じ手順で作る（インデックスの骨格は書かない。`xddp_resume.py status --cr-path {CR_PATH} --step 6a` の `notes` に `batch-plan` があれば、その `batches` を使う）。
    各バッチファイルのレビュー回数 `last_round` は `{CR_PATH}/06_design/{repo}/review/06_design-review-{UR_ID}[-{N}].md` の「レビュー回数」の値（ファイルが無ければ 0）。
    CRS の UR 抜粋 `crs-scope-{UR_ID}.md` が無ければ「## Step B」と同じコマンドで作る。
 4. 「## Step A2.5: Co-change Candidates」を `REGRESSION_RERUN: {REGRESSION_RERUN}` で `REGRESSION_REPOS` について行い、続けて「## Step A3: Regression Scope」を同じ引数で、続けて「## Step A3-review: Review Regression Rows」を行う（Step A2.5・Step A3 は repo の単位で止まらないので、失敗した repo があっても、書き換えたファイルはすべてレビューされる）。
+4.5. **再開の記録**（手順4 の後。Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_resume.py status --cr-path {CR_PATH} --step 6a` の `exists` が true で `broken` が false のときだけ行う）:
+   Read `~/.claude/skills/xddp-common/procedures/resume-units.md`。`STEP_NUM` = 6a とし、単位は「### 再開の単位」の表のもの。
+   a. `REGRESSION_REPOS` の各 repo の `cochange:{repo}`・`regression:{repo}` を、新しい注記で `done` にする（`--outputs` は渡さない。直して解消した古い警告をゲートに出さないため）。
+   b. 書き換えたバッチファイル（`A3_CHANGED_FILES` と `COCHANGE_CHANGED_FILES` の和。以下「書き換えた CHD」）とそのレビューファイルを `refresh` する。`review:` の単位は取り消さない（Step A3-review でレビュー済み）。
+   c. 書き換えた CHD があれば:
+      - 工程6a が `👀 レビュー待ち` で、詳細ステップが `Step B2: 人レビュー待ち`: 何も取り消さない（スナップショットも取り直さない。ゲートを抜けるときに変更として見つかり、最終レビューが行われる）。
+      - `👀 レビュー待ち` で、詳細ステップが2つ目のゲート（`Step B2（一緒に直す候補・回帰の範囲）: 人レビュー待ち`）: `refresh:Step B2` の残した値の `cochange_files`・`a3_files` に書き換えた CHD を、`cochange_repos`・`repos` に対象の repo を足し（重複は除く。ほかの値は引き継ぐ）、`--outputs` に書き換えた CHD を渡して `done` にし直す。
+      - `🔄 進行中` で、`gate:` で始まる単位が `done` にある（ゲートを抜けた後）: 成果物を作る単位（`cross-chd`・`chd:…`）の記録が無ければ「## Resume Units」の決まり15 を行い（`batch-plan` も残す）、
+        `drop --unit "refresh:Step B" "refresh:Step B2" crs-feedback tm --unit-prefix gate: final:` を行う（次の「続きから」で、候補・回帰の古い repo の作り直しと1つ目のゲートから行う）。
 5. 日本語で報告して終わる（「## Step -1」以降は行わない）: `REGRESSION_REPOS` の各 repo の `COCHANGE_NOTES[repo]` と `REGRESSION_NOTES[repo]`、`COCHANGE_FAILED_REPOS` があれば「⚠️ 次の repo は一緒に直す候補を算出できませんでした: {repo と stderr}」（`kind: section4` の案内は下の Step A3 と同じ。`kind: engine` は「判定エンジンの確認が失敗しました（`SPECOUT_SLICE_PYTHON_BIN` の Python・`specout_slice.py` を確かめてください）。直したら /xddp-06-design {CR} regression --repo {repo} を実行してください」。`kind: candidates` とは案内を分ける）、書き換えたバッチファイル、Final Review Pass の結果のファイル、`A3_FAILED_REPOS` があれば失敗の種類ごとに「⚠️ 次の repo は回帰の範囲を算出できませんでした: {repo と stderr}」と次の案内（`kind: section4` は「/xddp-revise {CR} design で CHD §4 を直してから /xddp-06-design {CR} regression --repo {repo} を実行してください」、`kind: candidates` は「stderr の原因〔採用した波紋調査の状態ファイル・CHD のインデックスとバッチファイル等〕を確かめてください〔波紋調査の状態は /xddp-investigate {CR} list〕。直したら /xddp-06-design {CR} regression --repo {repo} を実行してください」）、
    「TSP を作成済みなら /xddp-09-test {CR} を再実行してください」。
+   工程6a が `👀 レビュー待ち` なら、続けて「工程6 は人のレビュー待ちのままです。書き換えた CHD を確かめてから、開いているゲートで『レビュー完了』と入力してください。開いていなければ `/xddp-06-design {CR}` を再実行し、『続きから始める』を選んでください」。
+   手順4.5 でゲートの記録を取り消したときは、続けて「書き換えた CHD を人のレビュー・CRS への反映・TM に入れるため、`/xddp-06-design {CR}` を再実行し、『続きから始める』を選んでください」。
 
 ## Step -1: Step Entry
 
@@ -57,9 +68,49 @@ Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Resolve HAS_CROSS" with:
     CR_PATH: {CR_PATH}, STEP_NUM: 5, STATE: ⏭️ スキップ（対象外）, DETAIL_STEP: `-`
 
 Read `~/.claude/skills/xddp-common/procedures/step-entry.md`, apply "## Step Entry" with:
-  CR: {CR}, CR_PATH: {CR_PATH}, STEP_NUM: 6a, CR_PROFILE: {CR_PROFILE}, DEVELOPMENT_MODE: {DEVELOPMENT_MODE}
-→ let `ENTRY_ACTION`（`start` か `stop`）.
+  CR: {CR}, CR_PATH: {CR_PATH}, STEP_NUM: 6a, CR_PROFILE: {CR_PROFILE}, DEVELOPMENT_MODE: {DEVELOPMENT_MODE},
+  TARGET_FILES: [`AFFECTED_REPOS` の各 repo の {CR_PATH}/06_design/{repo}/ の `CHD-*.md`（索引とバッチファイル）と {CR_PATH}/06_design/{repo}/review/ の `06_design-review-*.md`,
+    （HAS_CROSS の場合）{CR_PATH}/06_design/cross/CHD-{CR}-cross.md, {CR_PATH}/06_design/cross/review/06_design-cross-review.md],
+  GATE_FILES: [対象の repo の {CR_PATH}/06_design/{repo}/CHD-{CR}.md と、その「## 2.」の表に載るバッチファイル]
+→ let `ENTRY_ACTION`, `GATE_LABEL`, `DONE_UNITS`, `BEGUN_UNITS`, `SAVED_NOTES`, `OUTPUTS_CHANGED`, `STALE_REVIEWS`.
 If `ENTRY_ACTION` = `stop`: stop here.
+Read `~/.claude/skills/xddp-common/procedures/resume-units.md`（以降の各手順で守る）.
+Let `GATE2` = `Step B2（一緒に直す候補・回帰の範囲）`（2つ目のゲートのラベル）。
+
+### 再開の単位
+
+この順に進む。「全バッチ」は、全 repo の `BATCH_PLAN` のバッチファイル。「レビュー」は、そのファイルの `06_design-review-….md`（cross は `06_design-cross-review.md`）。
+
+| 単位 | 入力 | 出力 | 残す値 |
+|---|---|---|---|
+| `cross-chd` | cross DSN | cross CHD | — |
+| `batch-plan` | — | — | `{"batches": BATCH_PLAN}` |
+| `chd:{repo}/{FILE_NAME}` | CRS・SPO・DSN・cross CHD（ある物） | そのバッチファイル | — |
+| `coverage`（`begin` を付ける。書き換えたものだけ） | — | 全バッチ | `{"unresolved": UNRESOLVED_MISSING, "note": MISSING_SP_NOTE}` |
+| `cochange:{repo}`（`begin` を付ける。書き換えたものだけ） | — | 全バッチ | `{"note": COCHANGE_NOTES[repo]}` |
+| `regression:{repo}`（`begin` を付ける。書き換えたものだけ） | — | 全バッチ | `{"note": REGRESSION_NOTES[repo]}` |
+| `review:…`（バッチファイルごと） | — | そのバッチファイルとレビュー | — |
+| `refresh:Step B`（`begin` を付ける。書き換えたものだけ） | — | 全バッチとレビュー | `{"cochange_repos": REFRESHED_COCHANGE_REPOS, "repos": REFRESHED_REPOS, "cochange_files": COCHANGE_CHANGED_FILES, "a3_files": A3_CHANGED_FILES}` |
+| `review:…`（cross） | — | cross CHD とレビュー | — |
+| `gate:Step B2` | — | 全 repo の索引・全バッチ、cross CHD、レビュー | `changed`・`changed_files` |
+| `refresh:Step B2`（`begin` を付ける。書き換えたものだけ） | — | 全バッチ | `refresh:Step B` と同じ |
+| `final:Step B2:…` | — | バッチファイル（cross は cross CHD）とレビュー | — |
+| `gate:{GATE2}` | — | 書き換えたバッチファイルとレビュー | `changed`・`changed_files` |
+| `final:{GATE2}:…` | — | バッチファイルとレビュー | — |
+| `crs-feedback`（`begin` を付ける。始めるときに CRS を写す） | — | CRS | `{"writer_report": spec-writer の報告の「削除した・追加した・書き換えた要素」, "note_before": PROPAGATION_NOTE_BEFORE, "note": PROPAGATION_NOTE}` |
+| `tm`（`begin` を付ける） | — | TM・CRS | — |
+
+- 索引は、エージェントと後の手順が書き足すので、ゲートのほかでは出力に入れない。
+- 候補・回帰の注記は `cochange:{repo}`・`regression:{repo}` だけに残す。ゲートと報告の `COCHANGE_NOTE`・`REGRESSION_NOTE` は、使う直前に `status` の `notes` から作る。
+
+**取り消す範囲**（「## Resume Units」の決まり3）
+
+| 始める単位 | `--unit` | `--unit-prefix` | 退避するレビュー |
+|---|---|---|---|
+| `cross-chd` | `cross-chd` `coverage` `crs-feedback` `tm` | `chd:` `cochange:` `regression:` `review:` `refresh:` `gate:` `final:` | すべて |
+| `chd:{repo}/{FILE_NAME}` | その単位と `coverage` `cochange:{repo}` `regression:{repo}` `crs-feedback` `tm` | `review:{そのファイルのレビュー}` `review:{cross のレビュー}` `refresh:` `gate:` `final:` | そのファイルと cross |
+
+始めるときは今の出力（cross CHD・そのバッチファイル）も移す。`batch-plan` は取り消さない（作り直すと、同じ SP の設計が2つのファイルにできる）。
 
 ## Step 0: Reference Current Specs
 
@@ -76,9 +127,11 @@ Let `CURRENT_SPECS_REFS[{repo}]` = `SPEC_FILE_PATHS` (may be empty).
 
 ## Step 0.5: Mark In-Progress
 
+（`ENTRY_ACTION` = `resume_gate` なら、`DESIGN_CALL_SHARED` を決めるほかは、この Step を行わない）
 Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
-  CR_PATH: {CR_PATH}, STEP_NUM: 6a, STATE: 🔄 進行中, DETAIL_STEP: `Step A: CHD生成中`
-If `IS_MULTI`, append a per-repo progress table for step 6a:
+  CR_PATH: {CR_PATH}, STEP_NUM: 6a, STATE: 🔄 進行中,
+  DETAIL_STEP: （`ENTRY_ACTION` = `start` の場合）`Step A: CHD生成中` ／（`resume` の場合）`再開（{DONE_UNITS の最後} の次から）`。`DONE_UNITS` が空なら `再開`
+If `IS_MULTI`, append a per-repo progress table for step 6a（既にあれば足さず、行の値だけを合わせる）:
 ```markdown
 ## 工程6a 変更設計書進捗（リポジトリ別）
 | リポジトリ | 設計 | レビュー | 完了日 |
@@ -88,6 +141,7 @@ If `IS_MULTI`, append a per-repo progress table for step 6a:
 ```
 Write back.
 
+`ENTRY_ACTION` = `start` のときだけ:
 Read `~/.claude/skills/xddp-common/procedures/snapshot-phase-baseline.md`, apply "## Snapshot Phase Baseline" with:
   CR_PATH: {CR_PATH}, STEP_NUM: 6a
 
@@ -115,6 +169,8 @@ Read `~/.claude/skills/xddp-common/procedures/load-lessons-context.md`, apply "#
 ※ LESSONS_CONTEXT は Step A-cross では明示的に使用しない（設計上の意図的省略）。
   cross/CHD はリポジトリ間インタフェース変更サマリに特化した成果物であり、
   過去知見の参照は per-repo CHD 設計（Step A）で行う。xddp-05-arch の Step A-cross と同一方針。
+
+単位 `cross-chd`。`done` なら、この Step をすべて飛ばす（`crs_rewritten_refs.py record` も行わない）。生成したら `done` にする。
 
 **API-first principle:** Establish the implementation dependency and interface change summary before per-repo CHD design.
 
@@ -160,6 +216,13 @@ Read `{WORKSPACE_ROOT}/xddp.config.md` lookup already done in CR Resolution; ext
 
 **1. Build BATCH_PLAN (once per CR, shared across all repos):**
 
+単位 `batch-plan`。`SAVED_NOTES` に無ければ、下のとおりに作って `done` にする。ただし、記録の無いゲート待ち（`ENTRY_ACTION` = `resume_gate`）では、CRS からでなく、索引の「## 2.」の表と各バッチファイルの SP の節から作る。
+あれば、`BATCH_PLAN` = 残した値とする。どちらの場合も、索引の表に載っていて `BATCH_PLAN` に無いバッチファイル（「## Propagate CRS Changes」が足したもの）は、ファイル名と SP の節から `BATCH_PLAN` に足す。
+`ENTRY_ACTION` = `resume` で、`gate:` で始まる単位が `DONE_UNITS` に無いときだけ、今の CRS との違いを次のとおりに直して、`batch-plan` を `done` にし直す（ゲートに着いた後に CRS に足した・消した SP は、Step C の派生が扱う）:
+- **足した SP**（どれかの repo のバッチファイルに既に節がある SP は除き、そのファイルのバッチの `SP_IDS` に足すだけにする）**:** その UR の最後のバッチが、どの repo でもまだ `done` でなく、`DESIGN_MAX_SP_PER_FILE` 件未満なら、そこに足す。それ以外は、次の番号の新しいバッチ `CHD-{UR-ID}-{N}.md` にする
+  （`N` = その UR のファイル名の番号の最大〔番号の無いファイルは 1〕 + 1）。UR ごと新しければ、下のとおりに分ける。
+- **消した SP:** まだ作っていないバッチから除く。空になったバッチは `BATCH_PLAN` から外し、索引に行があれば消して、同じ UR の「バッチ」列の番号を付け直す。作り終えたバッチに残る ID は「## Propagate CRS Changes」が扱うので、そのままにする。
+
 Read `{CR_PATH}/03_change-requirements/CRS-{CR}.md` Section 2 (USDM: UR→SR→SP 階層).
 For each UR in CRS (記載順): collect all SP-IDs under it (across all SR)。UR-ID・SP-ID は CR プレフィクス
 付きフル ID（形式 B。例 `CR-2026-970-UR-001`・`CR-2026-970-SP-001-001.010`）。
@@ -174,6 +237,10 @@ For each UR in CRS (記載順): collect all SP-IDs under it (across all SR)。UR
 
 **2. Write index skeleton (per repo, direct Write — not via agent):**
 
+`ENTRY_ACTION` が `start` でなく、索引がある repo では、骨格を書かない。`BATCH_PLAN` のバッチのうち索引に行の無いものだけを、Run via Bash で足す（失敗したら stderr を示して停止する）:
+`PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/crs_added_refs.py index-add --cr-path {CR_PATH} --cr {CR} --repo {repo} --ur {UR_ID} --file {FILE_NAME} --today {TODAY}`
+それ以外の repo は、下のとおりに書く（続きからで索引が無いときは、作り終えたバッチの「該当変更」列を、そのファイルの Section 4 に変更の行があれば `あり`、無ければ `なし` とする）。
+
 For each `{repo}` in `AFFECTED_REPOS`:
   Using `~/.claude/skills/xddp-06-design/templates/06_change-design-document-index-template.md`,
   Write `{CR_PATH}/06_design/{repo}/CHD-{CR}.md` with Section 2 の全行を `BATCH_PLAN` から構築する
@@ -181,6 +248,9 @@ For each `{repo}` in `AFFECTED_REPOS`:
   冒頭の表の「参照資料」の行は、既存の CRS・SPO・DSN の後に `CURRENT_SPECS_REFS[{repo}]` のパスを足す（空なら足さない）。
 
 **3. Invoke xddp-designer-agent per (repo, UR×バッチ):**
+
+単位 `chd:{repo}/{FILE_NAME}`。`done` のバッチは飛ばす。`BATCH_PLAN` のすべてのバッチが `done` の repo は、この手順の残り（`record`・進捗表の更新を含む）を飛ばす。
+始める前に「取り消す範囲」の表の取り消しと退避をし、エージェントが終わったら1件ずつ `done` にする。
 
 For each `{repo}` in `AFFECTED_REPOS`:
 
@@ -201,7 +271,7 @@ Read `~/.claude/skills/xddp-common/procedures/load-steering-context.md`, apply "
   REPO_NAME: {repo}
 → let `RULEBOOK_CONTEXT`.
 
-designer を呼ぶ前に Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/crs_rewritten_refs.py record --cr-path {CR_PATH} --cr {CR} --consumer chd:{repo} --step 6a --today {TODAY}`（CHD を作る時点の CRS の SP の本文を記録する。失敗したら stderr を ⚠️ で Step F の報告に出して続ける）。
+designer を呼ぶ前に Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/crs_rewritten_refs.py record --cr-path {CR_PATH} --cr {CR} --consumer chd:{repo} （続きからの場合のみ追加）--sp-ids {これから作るバッチの SP をカンマ区切り} --step 6a --today {TODAY}`（CHD を作る時点の CRS の SP の本文を記録する。作り終えたバッチの SP は記録し直さない〔書き換わった SP を後の工程が見つけられるように〕。失敗したら stderr を ⚠️ で Step F の報告に出して続ける）。
 
 For each entry in `BATCH_PLAN`:
 
@@ -225,10 +295,15 @@ DESIGN_TASK: {pass DESIGN_RULES content as-is}
 （テンプレートの注記どおり）。エージェントは `OUTPUT_FILE` 書き込み直後に `INDEX_FILE` の自分の行の
 「該当変更」列を自己申告で確定させる（実行はエージェント側、`xddp-designer-agent.md` 参照）。
 
+続きからで、この repo のバッチを1つでも作ったら、Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/crs_added_refs.py index-recount --cr-path {CR_PATH} --cr {CR} --repo {repo} --today {TODAY}`（索引の「SP数」の列を数え直す。失敗したら stderr を ⚠️ で示して続ける）。
+
 `BATCH_PLAN` の全エントリについてこのリポジトリの生成が終わったら、
 Update per-repo progress table: `| {repo} | ✅ 完了 | ⏳ 未着手 | - |`
 
 ## Step A2: SP Coverage Auto-Verification & Backfill
+
+単位 `coverage`。`done` なら、この Step をすべて飛ばし、`UNRESOLVED_MISSING`・`MISSING_SP_NOTE` を残した値とする（残した値が無いゲート待ちでは、1. のスクリプトだけを行い、`missing` から `MISSING_SP_NOTE` を作る）。
+始めるときに `begin` し、この Step の最後に `done` にする。
 
 Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
   CR_PATH: {CR_PATH}, STEP_NUM: 6a, STATE: 🔄 進行中, DETAIL_STEP: `Step A2: カバレッジ検証中`
@@ -286,7 +361,9 @@ Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
 
 Input: 対象の repo（既定は AFFECTED_REPOS。cross は対象にしない）、`REGRESSION_RERUN`（既定 `false`）。
 Let `PY` = `$(command -v python3 || command -v python)`. Let `COCHANGE_CHANGED_FILES` = []. Let `COCHANGE_FIXED_FILES` = []. Let `COCHANGE_FAILED_REPOS` = [].
-`COCHANGE_NOTES`（repo → 注記）が未定義なら {} とする（呼ばれるたびに、対象の repo の分だけを置き換え、他の repo の分は残す）。
+`COCHANGE_NOTES`（repo → 注記）が未定義なら、`SAVED_NOTES` の `cochange:{repo}` の `note` から作る（無ければ {}。呼ばれるたびに、対象の repo の分だけを置き換え、他の repo の分は残す）。
+**単位 `cochange:{repo}`:** Step A2 の後に続けて行う場合は、対象を `done` でない repo だけとする（1つも無ければ、`COCHANGE_NOTE` を組み立ててこの Step を終える）。repo ごとに、始めに `begin`、終わりに（算出に失敗した repo・`new` のときも）`done` にする。
+Step A2.5-refresh から呼ばれた場合は、算出し直した repo の `cochange:{repo}` を新しい注記で `done` にする（`--outputs` は渡さない。書き換えたファイルは `refresh:…` の単位が持つ）。`regression` の入口から呼ばれた場合は、ここでは記録しない。
 If `DEVELOPMENT_MODE` = `new`: `COCHANGE_NOTE` = 空文字列とし、このステップの残りを行わない（既存のコードが無い）。
 Let `AFTER_CODING` = progress.md の工程7 が `⬜ 未着手` でなければ true、それ以外は false。
 `COCHANGE_ENGINE_READY` が true でなければ: Read `~/.claude/skills/xddp-common/procedures/ripple-engine-setup.md`, apply "## Ripple Engine Setup" with
@@ -368,7 +445,9 @@ Let `PY` = `$(command -v python3 || command -v python)`. Let `A3_CHANGED_FILES` 
 `A3_CHANGED_FILES`・`A3_FIXED_FILES` に足すときは、既にあれば足さない。
 このステップは repo の単位で止まらない（失敗した repo は飛ばして `A3_FAILED_REPOS` に足し、次の repo へ進む）。
 Let `CODE_CHANGED_FLAG` = progress.md の工程7 が `⬜ 未着手` でなければ `--code-changed`、それ以外は空文字列。
-`REGRESSION_NOTES`（repo → 注記）が未定義なら {} とする（呼ばれるたびに、対象の repo の分だけを置き換え、他の repo の分は残す）。
+`COCHANGE_FIXED_FILES` が未定義なら [] とする。
+`REGRESSION_NOTES`（repo → 注記）が未定義なら、`SAVED_NOTES` の `regression:{repo}` の `note` から作る（無ければ {}。呼ばれるたびに、対象の repo の分だけを置き換え、他の repo の分は残す）。
+**単位 `regression:{repo}`:** 扱いは「## Step A2.5」の `cochange:{repo}` と同じ（Step A3-refresh から呼ばれた場合は `--outputs` を渡さずに `done`。`regression` の入口からの場合は、ここでは記録しない。SPO が無くて飛ばした repo も `done` にする）。
 If `DEVELOPMENT_MODE` = `new`: `REGRESSION_NOTE` = 空文字列とし、このステップの残りを行わない（既存の動作が無いため回帰の対象が無い。§7.1 は Step A の「なし」のまま）.
 
 （Step A2 の後に続けて行う場合だけ。`regression` のやり直し・Step A3-refresh から呼ばれた場合は行わない）Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
@@ -469,6 +548,7 @@ Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
   CR_PATH: {CR_PATH}, STEP_NUM: 6a, STATE: 🔄 進行中, DETAIL_STEP: `Step B: AIレビュー中`
 
 Let `OVERSIZED_FILES` = [].
+（すべてのレビューループを飛ばすときは、上の Progress Update を行わない。1つも行わない repo の進捗表の更新も行わない。UR の抜粋と、`OVERSIZED_FILES` の数えは、ループを飛ばしても行う）
 
 For each `{repo}` in `AFFECTED_REPOS`:
 
@@ -514,12 +594,17 @@ Read `~/.claude/skills/xddp-common/procedures/review-loop.md`, apply "## Review 
   PROGRESS_CR_PATH: {CR_PATH}
   PROGRESS_STEP_NUM: 6a
   METRICS_TARGET: {repo}/{UR_ID}
+  RESUMABLE: true
 
 Read `{file}` Section 4 (トレーサビリティマトリクス). Count rows.
 If row count > `DESIGN_MAX_SYMBOLS_PER_FILE`（default: `30`）: append `{file}` to `OVERSIZED_FILES`.
 
 `CHD_CONTENT_FILES` の全ファイルについてこのリポジトリのレビューが終わったら、
 Update per-repo progress table: `| {repo} | ✅ 完了 | ✅ 完了 | {TODAY} |`
+
+単位 `refresh:Step B`。`done` なら、次の段落を行わない。始めるときに `begin` し、Step A3-review まで終えてから `done` にする。
+`BEGUN_UNITS` にあれば（途中で止まった）、もう一度行い、残した値の一覧と、`status` の `changed_since_begin` のバッチファイルを `A3_CHANGED_FILES` に、残した repo を `REFRESHED_COCHANGE_REPOS`・`REFRESHED_REPOS` に足す（重複は除く。止まる前に直したファイルをレビューから漏らさないため）。
+Step A2.5-refresh・Step A3-refresh がそれぞれ終わるたびに、4つの一覧を `begin --notes-stdin` で残し直す。
 
 全 repo の Review Loop の後に、「## Step A2.5-refresh」→「## Step A3-refresh」（`WITH_REVIEW: false`）の順に行い、`A3_CHANGED_FILES` と `COCHANGE_CHANGED_FILES` の和が空でなければ「## Step A3-review」を行う（レビューの修正で §4 が変わった repo の一緒に直す候補と回帰の範囲を作り直す。Step A2.5 が §4 に行を足すと回帰の起点が変わるので、Step A3-refresh より前に行う）。
 
@@ -545,11 +630,15 @@ If `HAS_CROSS`:
     ]
     OUTPUT_FILE: {CR_PATH}/06_design/cross/review/06_design-cross-review.md
     DOC_DESCRIPTION: `インタフェース変更のサマリに特化した成果物`
+    RESUMABLE: true
     （`STEP_LIGHT_REVIEW` = `true` の場合のみ追加）EXTRA_REVIEWER_PARAMS: LIGHT_REVIEW: `true`
 
   Update per-repo progress table: `| cross | — | ✅ 完了 | {TODAY} |`
 
 ## Step B2: Human Review Gate
+
+単位 `gate:Step B2` か `gate:{GATE2}` が `done` のときと、`GATE_LABEL` = `GATE2` のときは、1つ目のゲートを開かず（次の `ARTIFACTS_TEXT` から「## Human Review Gate」までを行わず）、下の `If CHANGED` へ進む
+（`GATE_LABEL` = `GATE2` のときと `gate:{GATE2}` が `done` のときは、`CHANGED` = true とし、2つ目のゲートの項目だけを行う）。
 
 Build `ARTIFACTS_TEXT` by expanding the following (AFFECTED_REPOS/HAS_CROSS are already resolved
 in this skill's scope。詳細は各UR別ファイルへのリンクをインデックス経由で案内し、全バッチファイルを
@@ -570,6 +659,8 @@ Read `~/.claude/skills/xddp-common/procedures/check-open-items.md`, apply "## Ch
 
 Build `INTRO_NOTE` by concatenating（空でないもののみ）: `SCALE_WARNING`（Step A-scale）、
 `MISSING_SP_NOTE`（Step A2）、`COCHANGE_NOTE`（Step A2.5。全 repo の `COCHANGE_NOTES` をつないだもの）、`REGRESSION_NOTE`（Step A3。全 repo の `REGRESSION_NOTES` をつないだもの）、`OPEN_ITEMS_NOTE`（上の Check Open Items）。
+`COCHANGE_NOTE`・`REGRESSION_NOTE` は、ここで `status` の `notes` の `cochange:`・`regression:` から作る。記録の無いゲート待ちでは、2つの代わりに
+「ℹ️ 一緒に直す候補・回帰の注記は残っていません。`06_design/{repo}/cochange-candidates.md`・`regression-candidates.md` を確かめてください」と書く。
 
 Build `OPTION_NOTE`:
 If `OVERSIZED_FILES` is non-empty:
@@ -585,10 +676,14 @@ Read `~/.claude/skills/xddp-common/procedures/human-review-gate.md`, apply "## H
   INTRO_NOTE: {built above}
   OPTION_NOTE: {built above}
   REVISE_COMMAND: `/xddp-revise {CR} design`（対象リポジトリを指定）
-→ let `CHANGED`.
+  RESUMABLE: true
+  RESUME: （`ENTRY_ACTION` = `resume_gate` かつ `GATE_LABEL` = `Step B2` の場合）true ／（それ以外）false
+  GATE_OUTPUTS: [各 repo の索引・全バッチファイル、（HAS_CROSS の場合）cross CHD、それぞれのレビューファイル]
+→ let `CHANGED`, `CHANGED_FILES`.
 
-If `CHANGED`:
-- 「## Step A2.5-refresh」→「## Step A3-refresh」（`WITH_REVIEW: false`）の順に行う（書き換えたファイルは直後の Final Review Pass でレビューされる）。
+If `CHANGED`（単位 `final:Step B2:{レビューファイル}` が `done` のものは飛ばす。最終レビューの `last_round` は、行う直前にレビューファイルの「レビュー回数」から読む〔ゲートを開いている間に `regression` がレビューした分を数えるため〕）:
+- 単位 `refresh:Step B2`（`done` なら飛ばし、一覧を残した値とする。始め方・途中で止まったとき・残す値は「## Step B」の `refresh:Step B` と同じで、Step A3-refresh まで終えたら `done` にする）:
+  「## Step A2.5-refresh」→「## Step A3-refresh」（`WITH_REVIEW: false`）の順に行う（書き換えたファイルは直後の Final Review Pass でレビューされる）。
 - For each `{repo}` in `AFFECTED_REPOS`, for each `{file}` in `CHD_CONTENT_FILES`（Step B と同一の解決方法）:
   Read `~/.claude/skills/xddp-common/procedures/final-review-pass.md`, apply "## Final Review Pass" with:
     DOCUMENT_TYPE: CHD
@@ -597,7 +692,8 @@ If `CHANGED`:
     REFERENCE_FILES: {Step B と同一}
     REVIEW_ROUND: (last_round + 1)
     OUTPUT_FILE: {CR_PATH}/06_design/{repo}/review/06_design-review-{UR_ID}[-{N}].md
-- If HAS_CROSS and the user changed cross/ CHD: Read `~/.claude/skills/xddp-common/procedures/final-review-pass.md`,
+    RESUMABLE: true, STEP_LABEL: `Step B2`
+- If HAS_CROSS and the user changed cross/ CHD（「## Resume Units」の「ゲートで cross の成果物が直されたか」）: Read `~/.claude/skills/xddp-common/procedures/final-review-pass.md`,
   apply "## Final Review Pass" with:
     DOCUMENT_TYPE: CHD
     NEXT_DOCUMENT_TYPE: TSP
@@ -605,11 +701,21 @@ If `CHANGED`:
     REFERENCE_FILES: {Step B-cross と同一}
     REVIEW_ROUND: (last_round + 1)
     OUTPUT_FILE: {CR_PATH}/06_design/cross/review/06_design-cross-review.md
-- `A3_CHANGED_FILES` と `COCHANGE_CHANGED_FILES` の和が空でなければ、Read `~/.claude/skills/xddp-common/procedures/human-review-gate.md`, apply "## Human Review Gate" with
-  CR_PATH: {CR_PATH}, STEP_NUM: 6a, STEP_LABEL: `Step B2（一緒に直す候補・回帰の範囲）`, ARTIFACTS_TEXT: {その和の一覧と `REFRESHED_COCHANGE_REPOS` の各 repo の `{CR_PATH}/06_design/{repo}/cochange-candidates.md` と `REFRESHED_REPOS` の各 repo の `{CR_PATH}/06_design/{repo}/regression-candidates.md`}, INTRO_NOTE: {`REFRESHED_COCHANGE_REPOS` の順に `COCHANGE_NOTES[repo]` の空でない値、続けて `REFRESHED_REPOS` の順に `REGRESSION_NOTES[repo]` の空でない値を改行でつないだもの}, OPTION_NOTE: 空, REVISE_COMMAND: `/xddp-revise {CR} design`
-  → `CHANGED` なら その和のファイルについて Final Review Pass を（上と同じ引数で）行う（ここでは Step A2.5-refresh・Step A3-refresh を繰り返さない。なお古ければ /xddp-09-test の Step 0.3 が知らせる）。
+    RESUMABLE: true, STEP_LABEL: `Step B2`
+- 2つ目のゲート（単位 `gate:{GATE2}` が `done` なら開かず、残した `changed`・`changed_files` で下の最終レビューへ進む）:
+  `REFRESHED_COCHANGE_REPOS`・`REFRESHED_REPOS`・`A3_CHANGED_FILES`・`COCHANGE_CHANGED_FILES` と注記は、ここで `status` の `notes` の `refresh:Step B2`・`cochange:`・`regression:` から読む（値が無ければ、この実行で得た値）。
+  `GATE_LABEL` = `GATE2` なら、一覧が空でも必ず開く。残した一覧が無ければ、全バッチファイルと、ある `cochange-candidates.md`・`regression-candidates.md` を示し、注記は1つ目のゲートの「記録の無いゲート待ち」と同じ文とする。
+  それ以外は、`A3_CHANGED_FILES` と `COCHANGE_CHANGED_FILES` の和が空でなければ開く。
+  Read `~/.claude/skills/xddp-common/procedures/human-review-gate.md`, apply "## Human Review Gate" with
+  CR_PATH: {CR_PATH}, STEP_NUM: 6a, STEP_LABEL: `Step B2（一緒に直す候補・回帰の範囲）`, ARTIFACTS_TEXT: {その和の一覧と `REFRESHED_COCHANGE_REPOS` の各 repo の `{CR_PATH}/06_design/{repo}/cochange-candidates.md` と `REFRESHED_REPOS` の各 repo の `{CR_PATH}/06_design/{repo}/regression-candidates.md`}, RESUMABLE: true, RESUME: {`ENTRY_ACTION` = `resume_gate` かつ `GATE_LABEL` = `GATE2` なら true、それ以外は false}, GATE_OUTPUTS: [{示したバッチファイル}、そのレビューファイル], INTRO_NOTE: {`REFRESHED_COCHANGE_REPOS` の順に `COCHANGE_NOTES[repo]` の空でない値、続けて `REFRESHED_REPOS` の順に `REGRESSION_NOTES[repo]` の空でない値を改行でつないだもの}, OPTION_NOTE: 空, REVISE_COMMAND: `/xddp-revise {CR} design`
+  → `CHANGED` なら、示したバッチファイルと `CHANGED_FILES` のバッチファイル（`CHANGED_FILES` が null なら全バッチファイル）について Final Review Pass を（上と同じ引数で、`STEP_LABEL` だけ `GATE2` として。`final:{GATE2}:…` が `done` のものは飛ばす）行う（ここでは Step A2.5-refresh・Step A3-refresh を繰り返さない。なお古ければ /xddp-09-test の Step 0.3 が知らせる）。
 
 ## Step C: Feed Design Results Back to CRS
+
+単位 `crs-feedback`。`done` なら、この Step をすべて飛ばす。始めるときに CRS を `backup --copy` で写し、`begin` する。2回目の派生まで終えてから `done` にする。
+途中で止まっていたら（`BEGUN_UNITS` にある）、CRS を戻さずに、この Step の先頭からもう一度行う（CRS へは未反映の項目だけを拾う）。
+`PROPAGATION_NOTE_BEFORE`・spec-writer の報告・`PROPAGATION_NOTE` は、得るたびに `begin --notes-stdin` で残す（前の値があれば、それに足す。同じ文は重ねない）。
+派生（1回目・2回目とも）が CHD（cross を含む）とそのレビューファイルを書き換えたら `refresh` する。
 
 Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
   CR_PATH: {CR_PATH}, STEP_NUM: 6a, STATE: 🔄 進行中, DETAIL_STEP: `Step C: CRSフィードバック中`
@@ -654,6 +760,8 @@ Read `~/.claude/skills/xddp-common/procedures/propagate-crs-changes.md`, apply "
 → let `PROPAGATION_NOTE`.
 
 ## Step C': Generate Traceability Matrix (TM)
+
+単位 `tm`。`done` なら、この Step をすべて飛ばす。始めるときに `begin` し、終わったら `done` にする（途中で止まっていたら、先頭から作り直す）。
 
 （注: このステップでは step 6b の詳細ステップのみ更新する。step 6b の状態完了マークは Step E で行う。）
 
@@ -709,7 +817,7 @@ Read `{CR_PATH}/03_change-requirements/CRS-{CR}.md`.
 For each row in CRS Section 3.1 TM（仕様ID 列が SP ID の行）:
   設計列: ✅（CHD Section 4 に対応エントリがある場合）/ ⬜（ない場合）
   実装列: ✅（TM Section 1 でその SP に 変更ファイル ≠ `-` が1件以上ある場合）/ ⬜（ない場合）
-Update CRS in-place. Increment version by 0.1, add 変更履歴 entry: `TM生成に伴い Section 3.1 の設計・実装列を更新`.
+Update CRS in-place. Increment version by 0.1, add 変更履歴 entry: `TM生成に伴い Section 3.1 の設計・実装列を更新`（`BEGUN_UNITS` に `tm` があり、変更履歴に同じ日のこの行が既にあれば、行を足さず、版数も上げない）.
 
 **progress.md の 成果物 列を更新**
 
@@ -740,7 +848,7 @@ Tell the user:
 
 ## Step D: Regenerate CRS Excel (UR-016)
 
-Run only if CRS was updated in Step C.
+Run only if CRS was updated in Step C（`ENTRY_ACTION` が `start` でないときは必ず行う）.
 
 Read `~/.claude/skills/xddp-common/procedures/regenerate-crs-excel.md`, apply "## Regenerate CRS Excel" with:
   CR_PATH: {CR_PATH}
@@ -748,15 +856,18 @@ Read `~/.claude/skills/xddp-common/procedures/regenerate-crs-excel.md`, apply "#
 
 ## Step E: Update progress.md
 
+工程6a を最後に ✅ にする（工程6a の更新で再開の記録が消えるため、間で止まっても続きから完了できる）。
+先に `xddp_resume.py status` の `notes` から `cochange:`・`regression:`・`crs-feedback` の値を読んでおく（Step F の報告に使う）。
+Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
+  CR_PATH: {CR_PATH}, STEP_NUM: 6b, STATE: ✅ 完了, DETAIL_STEP: `-`
 Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
   CR_PATH: {CR_PATH}, STEP_NUM: 6a, STATE: ✅ 完了, DETAIL_STEP: `-`,
-  ARTIFACT_LINK: `[06_design/](06_design/)`
-Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
-  CR_PATH: {CR_PATH}, STEP_NUM: 6b, STATE: ✅ 完了, DETAIL_STEP: `-`,
+  ARTIFACT_LINK: `[06_design/](06_design/)`,
   NEXT_COMMAND: `/xddp-07-code {CR}`
 
 ## Step F: Report in Japanese
 
+次の値は Step E で読んだものを使う（値が無ければ、この実行で得た値）。
 報告には `COCHANGE_NOTE`（Step A2.5。一緒に直す候補の件数・⚠️ の行）と `REGRESSION_NOTE`（Step A3）を含める。
 `PROPAGATION_NOTE_BEFORE`・`PROPAGATION_NOTE`（Step C）が空でなければ、そのまま示す。
 Step C の spec-writer の報告の「削除した要素」（消した ID・タイトル・理由、付記C に残った ID、子の無くなった SR・UR）を、なしでなければそのまま示す。

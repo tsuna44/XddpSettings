@@ -25,17 +25,23 @@ cross/ 成果物にはインタフェース仕様等に特化した性質上、�
   （Process 手順2）に追加でそのまま渡すパラメータ。`## Review Loop`・`## Invoke Reviewer` と同一契約
   （例: cross SPO/CHD/TSP レビュー時の `LIGHT_REVIEW`）。呼び出し元が指定しない場合は Process 手順2の
   呼び出しに何も追加しない（既存の呼び出しと完全に同一）。
+- `RESUMABLE`（任意, default: `false`）: `true` の場合、レビューと修正の再開の記録を残し、記録の続きから始める。
+  `~/.claude/skills/xddp-common/procedures/resume-units.md` を Read 済みの工程だけが渡す。単位の名前は `review:{OUTPUT_FILE}#r1`・`#f1` と
+  全体の `review:{OUTPUT_FILE}`、出力はどれも `TARGET_FILE` と `OUTPUT_FILE`（パスは CR フォルダからの相対パス）。
 
 **Process:**
+0. `RESUMABLE` なら、下の「再開の表」で始め方を決める。
 1. Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
    CR_PATH: {CR_PATH}, STEP_NUM: {STEP_NUM}, STATE: 🔄 進行中,
    DETAIL_STEP: `{STEP_LABEL}: cross {DOCUMENT_TYPE}レビュー中`
-2. Read `~/.claude/skills/xddp-common/procedures/invoke-reviewer.md`, apply "## Invoke Reviewer" with:
+2. （`RESUMABLE` なら、先に `OUTPUT_FILE` だけを `backup` し、レビュアーが戻ったら単位 `#r1` を `done` にする）
+   Read `~/.claude/skills/xddp-common/procedures/invoke-reviewer.md`, apply "## Invoke Reviewer" with:
    DOCUMENT_TYPE: {DOCUMENT_TYPE}, NEXT_DOCUMENT_TYPE: {NEXT_DOCUMENT_TYPE}, TARGET_FILE: {TARGET_FILE},
    REFERENCE_FILES: {REFERENCE_FILES}, REVIEW_ROUND: 1, OUTPUT_FILE: {OUTPUT_FILE},
    （EXTRA_REVIEWER_PARAMS が指定されている場合のみ）EXTRA_REVIEWER_PARAMS: {EXTRA_REVIEWER_PARAMS}
 3. Read `{OUTPUT_FILE}`. Section 2 の表に、対応状況が `⬜ 未対応` の 🔴・🟡 の行があれば、`{TARGET_FILE}` を直接直す
    （cross/ {DOCUMENT_TYPE} has no dedicated fixer agent — fix inline）。
+   （`RESUMABLE` なら、直し始める前に単位 `#f1` を `begin` し、下の表まで直し終えたら `done` にする）
    直し方は `{WORKSPACE_ROOT}/xddp.config.md` の `FIX_STRATEGY.{DOCUMENT_TYPE}`（未指定は `balanced`）で選ぶ。`WORKSPACE_ROOT` は呼び出し元が「## CR Resolution」で持っている値を使う。
    直し方の選び方: 1つの指摘に複数の直し方がありうるとき、`efficiency` は影響が最も小さい直し方を選ぶ。`ideal`・`balanced` は影響が広くても本来あるべき姿の直し方を選ぶ（`balanced` は `ideal` と同じに扱い、人には確認しない）。どちらの場合も、選んだ直し方に必要な範囲だけを直す。
    直した後、`{OUTPUT_FILE}` の Section 2 の表で、直した行の「対応内容」に直した内容を書き、「対応状況」を `✅ 対応済` にする。
@@ -46,3 +52,16 @@ cross/ 成果物にはインタフェース仕様等に特化した性質上、�
    > ⚠️ cross/ {DOCUMENT_TYPE} レビューで 🔴 指摘 {N} 件が残存しています。手動確認してください: `{OUTPUT_FILE}`
 5. 注: cross/ {DOCUMENT_TYPE} は{DOC_DESCRIPTION}でサイズが小さく、1パスで修正が収束しやすい。
    per-repo の max_rounds ループは省略する（設計上の意図的省略）。
+6. `RESUMABLE` なら（飛ばしたときを除く）、単位 `review:{OUTPUT_FILE}` を `done` にする。
+
+**再開の表**（`RESUMABLE` = `true` のとき。手順0 で使う）
+
+「最後の記録」の決め方と、「## Resume Units」の決まり2 に当たるときの扱いは、`~/.claude/skills/xddp-common/procedures/review-loop.md` の「再開の表」と同じ。
+
+| 最後の記録 | 始め方 |
+|---|---|
+| 全体が `done` で、`TARGET_FILE` が `STALE_REVIEWS` に無い | 何も行わずに終わる |
+| 全体が `done` で、`TARGET_FILE` が `STALE_REVIEWS` にある | 手順の代わりに、`review-loop.md` の「直された成果物のレビュー」を行って終わる（`REVIEW_OUTPUT_FILE` は `OUTPUT_FILE`） |
+| `#r1` が `done`、または `#f1` が `begin` だけ | 手順3 から |
+| `#f1` が `done` | 手順4 から。レビューはもう行わない |
+| 無い | 手順1 から |

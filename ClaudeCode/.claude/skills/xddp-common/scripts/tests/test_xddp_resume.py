@@ -216,6 +216,122 @@ class ResumeTestCase(unittest.TestCase):
         self.assertNotEqual(a, b)
         self.assertEqual((self.cr / a / "CRS-CR-1.md").read_text(encoding="utf-8"), CRS)
 
+    def test_backup_area(self):
+        """工程4 以降はリポジトリの下、工程2・3 と工程の直下のファイルは工程の下に退避する。"""
+        cases = (("04_specout/repo-a/review/r.md", "04_specout/repo-a", "review/r.md"),
+                 ("05_architecture/cross/DSN-CR-1-cross.md", "05_architecture/cross", "DSN-CR-1-cross.md"),
+                 ("07_coding/CODING-CR-1-repo-a.md", "07_coding", "CODING-CR-1-repo-a.md"),
+                 (REVIEW, "03_change-requirements", "review/03_change-requirements-review.md"))
+        for rel, area, below in cases:
+            self.write(rel, rel)
+        r = self.run_ok("backup", "--copy", "--files", *(c[0] for c in cases))
+        self.assertEqual((r["moved"], r["copied"]), ([], [c[0] for c in cases]))
+        stamp = r["backup"][0].rsplit("/", 1)[1]
+        self.assertEqual(r["backup"], sorted(f"{area}/work/backup/{stamp}" for _rel, area, _below in cases))
+        for rel, area, below in cases:
+            with self.subTest(rel=rel):
+                self.assertEqual((self.cr / rel).read_text(encoding="utf-8"), rel)
+                self.assertEqual((self.cr / area / "work/backup" / stamp / below).read_text(encoding="utf-8"), rel)
+
+    # --- begin の値・変化、名前を指定した取り消し ---
+
+    def test_begin_notes(self):
+        self.init()
+        self.run_ok("begin", "--unit", "scope", "--notes-stdin", stdin='{"a": 1}')
+        self.assertEqual(self.run_ok("status")["notes"], {"scope": {"a": 1}})
+        self.run_ok("begin", "--unit", "scope", "--notes-stdin", stdin='{"a": 2}')
+        self.assertEqual(self.run_ok("status")["notes"], {"scope": {"a": 2}})
+        self.done("scope", [])  # 値を渡さなければ begin の値を引き継ぐ
+        s = self.run_ok("status")
+        self.assertEqual((s["done"], s["notes"]), (["scope"], {"scope": {"a": 2}}))
+        self.run_ok("begin", "--unit", "scope", "--notes-stdin", stdin='{"a": 3}')
+        self.run_ok("done", "--unit", "scope", "--notes-stdin", stdin='{"a": 4}')
+        self.assertEqual(self.run_ok("status")["notes"], {"scope": {"a": 4}})
+
+    def test_begin_again_keeps_hash_before_writing(self):
+        self.init()
+        self.run_ok("begin", "--unit", "x", "--outputs", CRS)
+        self.write(CRS, "書きかけ")
+        self.run_ok("begin", "--unit", "x", "--outputs", CRS, ANA, "--notes-stdin", stdin='{"a": 1}')
+        self.write(ANA, "書きかけ")
+        s = self.run_ok("status")
+        self.assertEqual(s["changed_since_begin"], {"x": [ANA, CRS]})
+        self.run_ok("begin", "--unit", "x", "--outputs", CRS)  # 値を渡さなければ、残した値も変えない
+        self.assertEqual(self.run_ok("status")["notes"], {"x": {"a": 1}})
+
+    def test_begun_unit_does_not_hide_human_edits(self):
+        """begin の前からの人の直しは、その単位がまだ書き換えていないファイルなら outputs_changed に出る。"""
+        self.init()
+        self.done("tsp:a", [CRS])
+        self.done("tsp:b", [ANA])
+        self.write(ANA, "人が直した")
+        self.run_ok("begin", "--unit", "coverage", "--outputs", CRS, ANA)
+        self.write(CRS, "工程が直した")
+        s = self.run_ok("status")
+        self.assertEqual((s["changed_since_begin"], s["outputs_changed"]), ({"coverage": [CRS]}, [ANA]))
+        self.done("coverage", [CRS])
+        s = self.run_ok("status")
+        self.assertEqual((s["changed_since_begin"], s["outputs_changed"]), ({}, [ANA]))
+
+    def test_begun_unit_whose_output_does_not_exist_yet(self):
+        memo = "07_coding/CODING-CR-1-a.md"
+        self.init()
+        self.run_ok("begin", "--unit", "code:a", "--outputs", memo)
+        s, available = mod.compute_status(self.cr, "3")
+        self.assertEqual((s["begun"], s["changed_since_begin"], available), (["code:a"], {"code:a": []}, True))
+        self.write(memo, "書きかけ")
+        self.assertEqual(self.run_ok("status")["changed_since_begin"], {"code:a": [memo]})
+        self.run_ok("begin", "--unit", "crs", "--outputs", CRS)
+        (self.cr / CRS).unlink()  # begin のときにあった出力が無くなった単位は続けられない
+        self.assertEqual(self.run_ok("status")["begun"], ["code:a"])
+
+    def test_refresh_keeps_hash_before_writing(self):
+        self.init()
+        self.done("chd", [CRS])
+        self.run_ok("begin", "--unit", "x", "--outputs", CRS)
+        self.write(CRS, "直した")
+        self.assertEqual(self.run_ok("refresh", "--files", CRS)["refreshed"], [CRS])
+        self.assertEqual(self.run_ok("status")["changed_since_begin"], {"x": [CRS]})
+
+    def test_drop_by_name(self):
+        self.init()
+        for unit in ("chd:app/a.md", "chd:app-ui/a.md", "chd:app", "tm"):
+            self.done(unit, [CRS if unit != "chd:app-ui/a.md" else ANA])
+        self.write(ANA, "人が直した")
+        s = self.run_ok("drop", "--unit", "chd:app", "tm", "--unit-prefix", "chd:app/")
+        self.assertEqual((s["dropped"], s["done"]), (["chd:app/a.md", "chd:app", "tm"], ["chd:app-ui/a.md"]))
+        self.assertEqual(s["outputs_changed"], [ANA])  # 取り消していない単位の変化は残る
+        self.assertEqual(self.raw("drop")[0], 2)
+
+    # --- clear・digest ---
+
+    def test_clear(self):
+        self.assertFalse(self.run_ok("clear")["removed"])
+        self.init()
+        self.assertTrue(self.run_ok("clear")["removed"])
+        self.assertFalse(self.run_ok("status")["exists"])
+
+    def digest(self, *files):
+        out, err = io.StringIO(), io.StringIO()
+        fake = mock.Mock(buffer=io.BytesIO("\n".join(map(str, files)).encode("utf-8")))
+        with redirect_stdout(out), redirect_stderr(err), mock.patch.object(sys, "stdin", fake):
+            self.assertEqual(mod.main(["digest", "--base", str(self.cr), "--files-stdin"]), 0, err.getvalue())
+        return json.loads(out.getvalue())["digest"]
+
+    def test_digest(self):
+        outside = Path(self.tmpdir.name) / "repo/src/a.c"
+        outside.parent.mkdir(parents=True)
+        outside.write_text("a", encoding="utf-8")
+        first = self.digest(CRS, outside)
+        self.assertEqual(self.digest(outside, self.cr / CRS, CRS), first)  # 並び順・重複・絶対パスによらない
+        self.assertNotEqual(self.digest(CRS), first)
+        self.assertNotEqual(self.digest(CRS, outside, "none.md"), first)
+        outside.write_text("b", encoding="utf-8")
+        second = self.digest(CRS, outside)
+        self.assertNotEqual(second, first)
+        outside.unlink()
+        self.assertNotIn(self.digest(CRS, outside), (first, second))
+
     # --- 終了コード ---
 
     def test_exit_code_1(self):

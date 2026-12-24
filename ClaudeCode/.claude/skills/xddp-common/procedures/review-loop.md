@@ -35,7 +35,9 @@ AIレビュー → Fixer の反復ループ共通制御フロー。各スキル�
   自体を付与しない）。
 - `RESUMABLE`（任意, default: `false`）: `true` の場合、レビュー1回・修正1回ごとに再開の記録を残し、記録の続きから始める。
   `~/.claude/skills/xddp-common/procedures/resume-units.md` を Read 済みの工程だけが渡す（`PROGRESS_CR_PATH`・`PROGRESS_STEP_NUM` も必ず渡す）。
-  単位の出力は、どれも `TARGET_FILE` と `REVIEW_OUTPUT_FILE`。単位の名前と、`OUTPUTS_CHANGED`・`STALE_REVIEWS` との照合では、パスを CR フォルダからの相対パスにする。
+  単位の出力は、どれも `RESUME_FILES` のうちある物と `REVIEW_OUTPUT_FILE`。単位の名前と、`OUTPUTS_CHANGED`・`STALE_REVIEWS` との照合では、パスを CR フォルダからの相対パスにする。
+- `RESUME_FILES`（任意, default: `TARGET_FILE` だけ）: `RESUMABLE` のとき、このレビューが見る成果物の一覧。1つのレビューが複数の成果物を見る工程が渡す
+  （人がどれを直してもレビューに通し、修正役がどれを直しても記録するため）。
 
 **Process:**
 1. Read `{WORKSPACE_ROOT}/xddp.config.md`.
@@ -95,10 +97,10 @@ AIレビュー → Fixer の反復ループ共通制御フロー。各スキル�
 
 | 最後の記録 | 始め方 |
 |---|---|
-| ループ全体が `done` で、`TARGET_FILE` が `STALE_REVIEWS` に無い | ループを飛ばして終わる |
-| ループ全体が `done` で、`TARGET_FILE` が `STALE_REVIEWS` にある | ループの代わりに、下の「直された成果物のレビュー」を行って終わる |
-| `#r{n}` が `done` で、`TARGET_FILE` が `OUTPUTS_CHANGED` に無い | `round` = n。レビュアーを呼ばず、手順5b の判定から続ける |
-| `#r{n}` が `done` で、`TARGET_FILE` が `OUTPUTS_CHANGED` にある | `round` = n+1。手順5a から |
+| ループ全体が `done` で、`RESUME_FILES` のどれも `STALE_REVIEWS` に無い | ループを飛ばして終わる |
+| ループ全体が `done` で、`RESUME_FILES` のどれかが `STALE_REVIEWS` にある | ループの代わりに、下の「直された成果物のレビュー」を行って終わる |
+| `#r{n}` が `done` で、`RESUME_FILES` のどれも `OUTPUTS_CHANGED` に無い | `round` = n。レビュアーを呼ばず、手順5b の判定から続ける |
+| `#r{n}` が `done` で、`RESUME_FILES` のどれかが `OUTPUTS_CHANGED` にある | `round` = n+1。手順5a から |
 | `#f{n}` が `begin` だけ | `round` = n。手順5c の横展開調査からやり直し、n 回目の修正をもう一度行う |
 | `#f{n}` が `done` | `round` = n+1。手順5a から |
 | 無い | `round` = 1。手順5a から |
@@ -112,4 +114,4 @@ AIレビュー → Fixer の反復ループ共通制御フロー。各スキル�
 Read `~/.claude/skills/xddp-common/procedures/final-review-pass.md`, apply "## Final Review Pass" with:
   `DOCUMENT_TYPE`・`NEXT_DOCUMENT_TYPE`・`TARGET_FILE`・`REFERENCE_FILES`・`EXTRA_REVIEWER_PARAMS`: 本手続きに渡された値のまま,
   REVIEW_ROUND: {`REVIEW_OUTPUT_FILE` の「レビュー回数」+ 1}, OUTPUT_FILE: {REVIEW_OUTPUT_FILE}
-（`RESUMABLE` は渡さない）。戻ったら `TARGET_FILE` と `REVIEW_OUTPUT_FILE` を `refresh` する。
+（`RESUMABLE` は渡さない）。戻ったら `RESUME_FILES` のうちある物と `REVIEW_OUTPUT_FILE` を `refresh` する。

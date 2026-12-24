@@ -35,19 +35,50 @@ Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Resolve HAS_CROSS" with:
 ## Step -1: Step Entry
 
 Read `~/.claude/skills/xddp-common/procedures/step-entry.md`, apply "## Step Entry" with:
-  CR: {CR}, CR_PATH: {CR_PATH}, STEP_NUM: 9, CR_PROFILE: {CR_PROFILE}, DEVELOPMENT_MODE: {DEVELOPMENT_MODE}
-→ let `ENTRY_ACTION`（`start` か `stop`）.
+  CR: {CR}, CR_PATH: {CR_PATH}, STEP_NUM: 9, CR_PROFILE: {CR_PROFILE}, DEVELOPMENT_MODE: {DEVELOPMENT_MODE},
+  TARGET_FILES: [`AFFECTED_REPOS` の各 repo の {CR_PATH}/09_test-spec/{repo}/TSP-{CR}.md, {CR_PATH}/09_test-spec/{repo}/review/09_test-spec-review.md,
+    （HAS_CROSS の場合）{CR_PATH}/09_test-spec/cross/TSP-{CR}-cross.md, {CR_PATH}/09_test-spec/cross/review/09_test-spec-cross-review.md],
+  GATE_FILES: [対象の repo の {CR_PATH}/09_test-spec/{repo}/TSP-{CR}.md]
+→ let `ENTRY_ACTION`, `GATE_LABEL`, `DONE_UNITS`, `BEGUN_UNITS`, `SAVED_NOTES`, `OUTPUTS_CHANGED`, `STALE_REVIEWS`.
 If `ENTRY_ACTION` = `stop`: stop here.
+Read `~/.claude/skills/xddp-common/procedures/resume-units.md`（以降の各手順で守る）.
+
+### 再開の単位
+
+この順に進む。
+
+| 単位 | 入力 | 出力 | 残す値 |
+|---|---|---|---|
+| `tsp:{repo}` | CHD（インデックスとバッチ）・CRS・SPO・REQ・`VERIFY-{CR}-{repo}.md`（ある物） | その repo の TSP | — |
+| `tsp:cross` | cross CHD・CRS・REQ | cross TSP | — |
+| `req-coverage`（`begin` を付ける。書き換えたものだけ） | — | 全 TSP（cross を含む） | `{"answers": テスト要求の足し先の答え}` |
+| `review:…`（repo ごと、cross） | — | その TSP とレビューファイル | — |
+| `gate:Step B2` | — | 全 TSP・cross TSP・レビューファイル | `changed`・`changed_files` |
+| `final:Step B2:…` | — | その TSP とレビューファイル | — |
+
+**取り消す範囲**（「## Resume Units」の決まり3）
+
+| 始める単位 | `--unit` | `--unit-prefix` | 退避するレビューファイル |
+|---|---|---|---|
+| `tsp:{repo}`・`tsp:cross` | その単位と `req-coverage` | `review:{その TSP のレビューファイル}` `gate:` `final:` | その TSP のもの |
+
+始めるときは今の TSP も移す。
 
 ## Step -0.5: Propagate CRS Changes
 
+（続きからでも行う）
 Read `~/.claude/skills/xddp-common/procedures/propagate-crs-changes.md`, apply "## Propagate CRS Changes" with:
   CR: {CR}, CR_PATH: {CR_PATH}, TODAY: {TODAY}, REPOS_KEYS: {REPOS_KEYS}, IS_MULTI: {IS_MULTI}, REPOS_MAP: {REPOS_MAP},
   WORKSPACE_ROOT: {WORKSPACE_ROOT}, XDDP_DIR: {XDDP_DIR}, DOCS_DIR: {DOCS_DIR},
   VCS_TYPE: {VCS_TYPE}, VCS_BASE_BRANCH: {VCS_BASE_BRANCH}, VCS_AUTO_BRANCH: {VCS_AUTO_BRANCH}, VCS_BRANCH_PREFIX: {VCS_BRANCH_PREFIX},
   STEP_NUM: 9, CAN_DEFER: false, ASK_DEFERRED: true, INCLUDE_ADDITIONS: true
-→ let `PROPAGATION_NOTE`.
+  （`ENTRY_ACTION` が `resume`・`resume_gate` の場合のみ追加）REBUILD_REPOS: {`tsp:{repo}`・`tsp:cross` が終わっていない repo と cross。「## Resume Units」の決まり2 で終わったものとして扱う物は入れない}
+→ let `PROPAGATION_NOTE`（空でなければ単位 `propagation` に残す）.
 If the procedure says to stop: stop here.
+
+続きからで、派生が `REBUILD_REPOS` に無い repo（cross）の TSP を書き換えたら:
+- 書き換えた TSP とそのレビューファイルを `refresh` する。
+- `ENTRY_ACTION` = `resume` なら、`drop --unit req-coverage --unit-prefix gate: final:` を行う（テスト要求の検査とゲートをもう一度行う）。`resume_gate` なら何も取り消さない。
 
 ## Step 0: Reference Past TSPs and TRSs from DOCS_DIR
 
@@ -75,9 +106,11 @@ For each `{repo}` in AFFECTED_REPOS（cross を除く）:
 
 ## Step 0.5: Mark In-Progress
 
+（`ENTRY_ACTION` = `resume_gate` なら、この Step は行わない）
 Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
-  CR_PATH: {CR_PATH}, STEP_NUM: 9, STATE: 🔄 進行中, DETAIL_STEP: `Step A: TSP生成中`
-If `IS_MULTI`, append a per-repo progress table for step 9:
+  CR_PATH: {CR_PATH}, STEP_NUM: 9, STATE: 🔄 進行中,
+  DETAIL_STEP: （`ENTRY_ACTION` = `start` の場合）`Step A: TSP生成中` ／（`resume` の場合）`再開（{DONE_UNITS の最後} の次から）`。`DONE_UNITS` が空なら `再開`
+If `IS_MULTI`, append a per-repo progress table for step 9（既にあれば足さず、行の値だけを合わせる）:
 ```markdown
 ## 工程9 テスト仕様書進捗（リポジトリ別）
 | リポジトリ | 生成 | レビュー | 完了日 |
@@ -87,6 +120,7 @@ If `IS_MULTI`, append a per-repo progress table for step 9:
 ```
 Write back.
 
+`ENTRY_ACTION` = `start` のときだけ:
 Read `~/.claude/skills/xddp-common/procedures/snapshot-phase-baseline.md`, apply "## Snapshot Phase Baseline" with:
   CR_PATH: {CR_PATH}, STEP_NUM: 9
 
@@ -118,6 +152,9 @@ Let `WRITER_CALL_SHARED` =
 （{repo} に依存しないため、テスト設計役のすべての呼び出し〔Step A の per-repo・cross、Step A2 の補充、
 Step B の per-repo・cross の `FIXER_PARAMS`〕がこの1箇所の定義を展開する。REPO_NAME・REPO_PATH は
 呼び出し箇所ごとに値が異なるため各呼び出し箇所に書く）
+
+単位 `tsp:{repo}`・`tsp:cross`。`done` の repo（cross）は、この Step の残り（`crs_rewritten_refs.py record`・エージェントの呼び出し・進捗表の更新）を飛ばす。以下は `done` でない repo だけに行う。
+並列に呼んだときは、戻ったものから1件ずつ `done` にする。
 
 Update per-repo progress table for all repos in `AFFECTED_REPOS` at once: `| {repo} | 🔄 進行中 | ⏳ 未着手 | - |`
 
@@ -194,11 +231,15 @@ Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/
 終了コードが 0・1 以外（スクリプトが無い・実行時エラー）なら、⚠️ で人に伝えてこの Step を飛ばす（`REQ_COVERAGE_REMAINS` = 「網羅の検査を実行できませんでした: {エラー}」）。
 `COVERAGE.WARNINGS` は ⚠️ で人に伝える。
 
+単位 `req-coverage`。`done` なら、上の検査だけを行い、`MISSING`・`UNKNOWN_REFS` があれば `REQ_COVERAGE_REMAINS` とする（補充はしない）。`done` でなければ、補充の前に `begin` し、この Step の最後に `done` にする
+（レビューの終わった TSP を補充が書き換えたら、「## Resume Units」の決まり17 を行う）。
+
 終了コードが 1 なら、TSP ごとに `REQ_COVERAGE_FIXES` を作る（1回だけ）:
 - `UNKNOWN_REFS` の各件: その `tsp_file` に `UNKNOWN_REF | {tc} | {ref}`。
 - `MISSING` の各件の行き先:
   - `IS_MULTI` が偽: 唯一のリポジトリの TSP。
   - `IS_MULTI` が真: 人に1回だけ尋ねる（> 次のテスト要求がどの TSP にもありません: {MISSING}。それぞれをどの TSP に足しますか（`AFFECTED_REPOS` のリポジトリ名／`HAS_CROSS` なら cross／足さない）？）。「足さない」は足さない。
+    答えは `begin --notes-stdin` で残し、`SAVED_NOTES` の `req-coverage` に `answers` があれば尋ね直さない（答えに無いテスト要求だけを尋ねる）。
   行き先の TSP に `MISSING | {テスト要求}`。
 行がある TSP ごとに **Agent tool** `subagent_type=xddp-test-writer-agent`（REPO_NAME・RULEBOOK_CONTEXT・TEST_FRAMEWORK・OUTPUT_FILE は Step A のその TSP の呼び出しと同じ値）:
 ```
@@ -214,6 +255,7 @@ REQ_COVERAGE_FIXES: {その TSP の行}
 
 ## Step B: Test Spec Review Loop (up to `REVIEW_MAX_ROUNDS.TSP` rounds)
 
+（すべてのレビューループを飛ばすときは、次の Progress Update を行わない。飛ばした repo・cross の進捗表の更新も行わない）
 Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
   CR_PATH: {CR_PATH}, STEP_NUM: 9, STATE: 🔄 進行中, DETAIL_STEP: `Step B: AIレビュー中`
 
@@ -257,6 +299,7 @@ Read `~/.claude/skills/xddp-common/procedures/review-loop.md`, apply "## Review 
     MIN_COVERAGE: {MIN_COVERAGE}
     TEST_COVERAGE_TARGET: {TEST_COVERAGE_TARGET}
     （`STEP_LIGHT_REVIEW` = `true` の場合のみ追加）LIGHT_REVIEW: `true`
+  RESUMABLE: true
 
 Update per-repo progress table: `| {repo} | ✅ 完了 | ✅ 完了 | {TODAY} |`
 
@@ -283,11 +326,14 @@ Read `~/.claude/skills/xddp-common/procedures/review-loop.md`, apply "## Review 
   PROGRESS_STEP_NUM: 9
   METRICS_TARGET: cross
   EXTRA_REVIEWER_PARAMS: {per-repo と同じ}
+  RESUMABLE: true
 Update per-repo progress table: `| cross | ✅ 完了 | ✅ 完了 | {TODAY} |`
 
-After all review loops: run `tsp_req_coverage.py check` again（Step A2 と同じコマンド。補充はしない）。`MISSING`・`UNKNOWN_REFS` があれば `REQ_COVERAGE_REMAINS` をその一覧に置き換える（無ければ空にする）。
+After all review loops（続きからで、レビューループをすべて飛ばしたときも行う）: run `tsp_req_coverage.py check` again（Step A2 と同じコマンド。補充はしない）。`MISSING`・`UNKNOWN_REFS` があれば `REQ_COVERAGE_REMAINS` をその一覧に置き換える（無ければ空にする）。
 
 ## Step B2: Human Review Gate
+
+単位 `gate:Step B2` が `done` なら、ゲートを開かず、下の `If CHANGED` へ進む。
 
 Build `ARTIFACTS_TEXT` by expanding the following (AFFECTED_REPOS/HAS_CROSS are already resolved
 in this skill's scope):
@@ -308,9 +354,12 @@ Read `~/.claude/skills/xddp-common/procedures/human-review-gate.md`, apply "## H
   STEP_LABEL: `Step B2`
   ARTIFACTS_TEXT: {built above}
   REVISE_COMMAND: `/xddp-revise {CR} test`（対象リポジトリを指定）
-→ let `CHANGED`.
+  RESUMABLE: true
+  RESUME: （`ENTRY_ACTION` = `resume_gate` かつ `GATE_LABEL` = `Step B2` の場合）true ／（それ以外）false
+  GATE_OUTPUTS: [各 repo の TSP、（HAS_CROSS の場合）cross TSP、それぞれのレビューファイル]
+→ let `CHANGED`, `CHANGED_FILES`.
 
-If `CHANGED`:
+If `CHANGED`（単位 `final:Step B2:{レビューファイル}` が `done` のものは飛ばす）:
 - For each `{repo}` in `AFFECTED_REPOS`: Read `~/.claude/skills/xddp-common/procedures/final-review-pass.md`,
   apply "## Final Review Pass" with:
     DOCUMENT_TYPE: TSP
@@ -322,6 +371,7 @@ If `CHANGED`:
       MIN_COVERAGE: {MIN_COVERAGE}
       TEST_COVERAGE_TARGET: {TEST_COVERAGE_TARGET}
       （`STEP_LIGHT_REVIEW` = `true` の場合のみ追加）LIGHT_REVIEW: `true`
+    RESUMABLE: true, STEP_LABEL: `Step B2`
 - If `HAS_CROSS`: apply "## Final Review Pass" in the same way for the cross TSP
   （TARGET_FILE: {CR_PATH}/09_test-spec/cross/TSP-{CR}-cross.md、REFERENCE_FILES・OUTPUT_FILE は Step B の cross のレビューと同じ）。
 - After the Final Review Pass: run `tsp_req_coverage.py check` again（Step A2 と同じコマンド）。`MISSING`・`UNKNOWN_REFS` があれば ⚠️ で人に示す（止めない。人の修正で §3.5 が変わり得るため）。
@@ -331,9 +381,11 @@ If `CHANGED`:
 **状態遷移の注意（必須）:** `step 9`（テスト設計）→ ✅ 完了 は、本 Step C（＝ Step B2 人レビューゲート
 通過後）でのみ付与する。Step B2 を経ずにセッションが中断された場合は `step 9` を ✅ にせず、
 `👀 レビュー待ち`（Step B2 の Human Review Gate が設定した状態）のまま留めること。
+ゲートを抜けた後は `🔄 進行中`（`Step B2: 最終確認中`）になる。
 これにより後続 `/xddp-10-test-run` の前提チェック「`step 9` ✅ = 人レビュー確定」が実効を持つ
 （✅ を無条件付与すると人レビュー実施有無に関わらず常に ✅ となり前提チェックが機能しないため）。
 
+先に `xddp_resume.py status` の `notes` から `propagation` の値を読んでおく（この更新で記録が消える。Step D の報告に使う）。
 Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
   CR_PATH: {CR_PATH}, STEP_NUM: 9, STATE: ✅ 完了, DETAIL_STEP: `-`,
   ARTIFACT_LINK: `[09_test-spec/](09_test-spec/)`,
@@ -342,7 +394,7 @@ Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
 ## Step D: Report in Japanese
 
 Report:
-- Step -0.5 の `PROPAGATION_NOTE`（空でなければ、そのまま示す）
+- Step -0.5 の `PROPAGATION_NOTE`（`propagation` に残した値。空でなければ、そのまま示す）
 - 生成した TSP ファイル一覧（per repo + cross/ if applicable）
 - AIレビューのラウンド数・残指摘の有無
 - 次のアクション案内:

@@ -78,7 +78,7 @@ You are an XDDP implementation approach designer. You propose, compare, and reco
   同じディレクトリの `ripple-summary.md`・`ripple-graph.md`・`ripple-tree.md` は人向けで、読まない。
 - `RIPPLE_REQUEST_FILE` (optional): 波紋調査の申告を書くファイルのパス（Method の手順4b）。
 - `RIPPLE_REFLECT` (optional): `true` のとき反映モード（下記「## RIPPLE_REFLECT モード」）。`RIPPLE_RESULTS` と組で渡される。
-- `RIPPLE_RESULTS` (optional): 「案{X}: {要約のパス}」の一覧。
+- `RIPPLE_RESULTS` (optional): 「案{X}: {要約のパス}」か「案なし: {要約のパス}」の一覧。「案なし」は、人が足した、特定の案に結び付かない調査。
 
 ### Method
 0. If `DETAIL_MODE` is true:
@@ -252,6 +252,8 @@ Document number: DSN-{CR_NUMBER}. Author: AI（xddp-architect-agent）. Version:
 1. INDEX_FILE から approach-*.md と comparison.md を見つけて読む。`RIPPLE_RESULTS` の各要約を読む。
 2. 対象の案の approach-*.md の「## 影響ファイル数」と「### 影響境界」を、要約の値に基づいて改める（コード・擬似コードは書かない）。
    「未検証」の記述を「波紋調査 {名前}: {機能数} 機能・確定 {n} ファイル（うち名前の一致のみ {m}）・最も浅い到達波 {w}（{要約のパス}）」に置き換える。
+2.5. 「案なし」の要約は、シードのシンボルを変える案を approach-*.md から探し、当たる案すべてに 2. を行う。どの案が変えるかを確かめられなければ、
+   「どの案に関わるかを確認できず: 波紋調査 {名前}（{要約のパス}）」を懸念事項に書く（関係なしと断定しない）。
 3. comparison.md の QCD の C 表「既存コードへの影響範囲」・D 表「技術的リスク」の評価と、懸念事項と対策テーブルを改める。
    評価が変わって採用方式が変わる場合は「## 4. 採用方式と理由」も改める。
 4. 要約の読み方は SPO §5.0 と同じ（「うち名前の一致のみ」が大半の機能は誤った到達の可能性が高い、「資料」が `なし` の機能は資料が無く不確実性リスク、
