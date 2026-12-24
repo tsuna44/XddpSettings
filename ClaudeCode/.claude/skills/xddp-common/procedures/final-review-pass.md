@@ -21,6 +21,9 @@ Fixer は呼ばない（レビューのみ。指摘が残る場合は人に判�
   （Process 手順1）に追加でそのまま渡すパラメータ。`DOCUMENT_TYPE` 固有の
   判定基準値を `xddp-reviewer` に伝える汎用の受け渡し口（例: `TSP` レビュー時の `MIN_COVERAGE`）。
   呼び出し元が指定しない場合は Process 手順1の呼び出しに何も追加しない（既存の呼び出しと完全に同一）。
+- `RESUMABLE`（任意, default: `false`）: `true` の場合、終わったことを再開の記録に残す。
+  `~/.claude/skills/xddp-common/procedures/resume-units.md` を Read 済みの工程だけが渡す
+- `STEP_LABEL`（`RESUMABLE` のとき必須）: 直前のゲートのラベル
 
 **Process:**
 1. Read `~/.claude/skills/xddp-common/procedures/invoke-reviewer.md`, apply "## Invoke Reviewer" with:
@@ -32,3 +35,4 @@ Fixer は呼ばない（レビューのみ。指摘が残る場合は人に判�
    （NEXT_DOCUMENT_TYPE が指定されている場合のみ）NEXT_DOCUMENT_TYPE: {NEXT_DOCUMENT_TYPE},
    （EXTRA_REVIEWER_PARAMS が指定されている場合のみ）EXTRA_REVIEWER_PARAMS: {EXTRA_REVIEWER_PARAMS}
 2. Read `{OUTPUT_FILE}`. If 🔴 issues remain: inform the user and ask whether to fix again or proceed.
+3. `RESUMABLE` なら、手順2 の人の答えまで終えてから、単位 `final:{STEP_LABEL}:{OUTPUT_FILE}` を `done` にする（出力は `TARGET_FILE` と `OUTPUT_FILE`）。

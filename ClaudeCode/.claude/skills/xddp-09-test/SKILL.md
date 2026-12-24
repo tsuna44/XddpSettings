@@ -32,6 +32,13 @@ Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Resolve HAS_CROSS" with:
 
 (`TEST_FRAMEWORK`・`TEST_FRAMEWORK_REPOS` は「## CR Resolution」の config バンドルから reuse する。)
 
+## Step -1: Step Entry
+
+Read `~/.claude/skills/xddp-common/procedures/step-entry.md`, apply "## Step Entry" with:
+  CR: {CR}, CR_PATH: {CR_PATH}, STEP_NUM: 9, CR_PROFILE: {CR_PROFILE}, DEVELOPMENT_MODE: {DEVELOPMENT_MODE}
+→ let `ENTRY_ACTION`（`start` か `stop`）.
+If `ENTRY_ACTION` = `stop`: stop here.
+
 ## Step -0.5: Propagate CRS Changes
 
 Read `~/.claude/skills/xddp-common/procedures/propagate-crs-changes.md`, apply "## Propagate CRS Changes" with:
@@ -329,8 +336,8 @@ If `CHANGED`:
 
 Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
   CR_PATH: {CR_PATH}, STEP_NUM: 9, STATE: ✅ 完了, DETAIL_STEP: `-`,
-  ARTIFACT_LINK: `[09_test-spec/](09_test-spec/)`
-次に実行すべきコマンド → `/xddp-10-test-run {CR}`
+  ARTIFACT_LINK: `[09_test-spec/](09_test-spec/)`,
+  NEXT_COMMAND: `/xddp-10-test-run {CR}`
 
 ## Step D: Report in Japanese
 

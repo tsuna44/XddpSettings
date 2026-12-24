@@ -7,9 +7,10 @@ grep未対応パターン・要確認/推定注記・確信度 MEDIUM）を機�
 3セクションからなる1ページのブリーフを生成する。意味判定（どれが本当に重要か）はしない。
 機械的な語彙一致による surface（可視化）とランク付けに留め、最終判断は人に委ねる。
 `{工程ディレクトリ}/{repo}/work/` 配下（中間ファイル。`{repo}` 階層を持たない工程の `{工程}/work/` は
-対象外。ただし `03_change-requirements/work/`〔CRS の変更の派生の退避・記録〕は中間ファイル）・波紋調査ごとの `{工程ディレクトリ}/{repo}/ripple/{調査}/work/` 配下・取り除いた調査の
+対象外。ただし `02_analysis/work/`〔作り直すときの退避〕と `03_change-requirements/work/`〔CRS の変更の派生の退避・記録、
+作り直すときの退避〕は中間ファイル）・波紋調査ごとの `{工程ディレクトリ}/{repo}/ripple/{調査}/work/` 配下・取り除いた調査の
 `{工程ディレクトリ}/{repo}/ripple/_removed/` 配下と、CR 直下の計測ファイル（`.phase-metrics-*.json`・
-`metrics.jsonl`）は人のレビュー対象外として①③から除外する。②には中間ファイル（これらの配下）の件数のみを示す。
+`metrics.jsonl`）・再開の記録（`.step-resume-*.json`）は人のレビュー対象外として①③から除外する。②には中間ファイル（これらの配下）の件数のみを示す。
 工程1 の要求書作成支援の参照資料（`01_requirements/req-assist/refs/` 配下）と試行のフォルダの中
 （`01_requirements/req-assist/trials/{試行}/` 配下。試行ファイル自体は対象）も、人が置いた元の資料・観測の
 生データとして①③から除外し、②には件数のみを別の見出しで示す。
@@ -62,8 +63,8 @@ ASSIST_DIR_PARTS = ("01_requirements", "req-assist")
 ASSIST_REFS_DIR_NAME = "refs"
 ASSIST_TRIALS_DIR_NAME = "trials"
 ASSIST_SUMMARY_LABEL = "参照資料・試行のログ（レビュー対象外）"
-# {repo} 階層を持たないが中間ファイルを置く工程の work/（CRS の変更の派生の退避・記録）
-FLAT_WORK_DIRS = ("03_change-requirements",)
+# {repo} 階層を持たないが中間ファイルを置く工程の work/（作り直すときの退避、CRS の変更の派生の退避・記録）
+FLAT_WORK_DIRS = ("02_analysis", "03_change-requirements")
 
 
 def _err(msg: str) -> None:
@@ -92,6 +93,8 @@ def _is_control_file(path: Path, root: Path) -> bool:
     if name.startswith(".phase-metrics-") and name.endswith(".json"):
         return True
     if name == "metrics.jsonl":
+        return True
+    if name.startswith(".step-resume-"):
         return True
     return False
 

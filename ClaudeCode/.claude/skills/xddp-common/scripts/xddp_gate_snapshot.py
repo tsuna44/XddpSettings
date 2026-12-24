@@ -7,8 +7,15 @@ CR フォルダ全体（{CR_PATH} 配下一括）のファイル群について 
 動作させるため）。差分判定は SHA-256 の一致/不一致で行う（mtime のみだと touch で誤検出するため）。
 
 Usage:
-  python3 xddp_gate_snapshot.py snapshot --root CR_PATH --out OUT_JSON
-  python3 xddp_gate_snapshot.py diff --snapshot OUT_JSON
+  python3 xddp_gate_snapshot.py snapshot --root CR_PATH --out OUT_JSON [--step STEP --label LABEL] [--extra-file FILE]...
+  python3 xddp_gate_snapshot.py diff --snapshot OUT_JSON [--step STEP --label LABEL] [--only DIR]
+
+snapshot の --step・--label は、どの工程のどのゲートのものかを残す。
+diff に --step・--label を渡すと、スナップショットが無い・読めない・別のゲートのものであるときに、エラーにせず
+{"changed": true, "reason": "no-matching-snapshot"} を返す（止まっていたゲートの再開用。安全側に倒す）。
+--only は、CR フォルダからの相対パスか絶対パスのフォルダの中だけを比べる。
+OS・Office が作るファイル（`.DS_Store`・`~$` で始まるもの）と、制御ファイル（レビューブリーフ・ベースライン・
+再開の記録）は比べない。
 
 Output: 成功時は stdout に JSON 1オブジェクト（{"ok": true, ...}）。
         失敗時は exit code 非0 + stderr にメッセージ。
@@ -42,7 +49,13 @@ def _is_control_file(path: Path, root: Path) -> bool:
         return True
     if name.startswith(".phase-baseline-") and name.endswith(".json"):
         return True
+    if name.startswith(".step-resume-"):
+        return True
     return False
+
+
+def _is_os_file(name: str) -> bool:
+    return name == ".DS_Store" or name.startswith("~$")
 
 
 def _scan(root: Path, exclude_abs: set) -> dict:
@@ -52,7 +65,7 @@ def _scan(root: Path, exclude_abs: set) -> dict:
             continue
         if p.resolve() in exclude_abs:
             continue
-        if _is_control_file(p, root):
+        if _is_control_file(p, root) or _is_os_file(p.name):
             continue
         rel = p.relative_to(root).as_posix()
         files[rel] = {"mtime": p.stat().st_mtime, "sha256": _sha256(p)}
@@ -72,7 +85,8 @@ def cmd_snapshot(args) -> None:
         if not ef_path.exists():
             _err(f"extra-file が見つかりません: {ef}")
         files[f"extra:{ef}"] = {"mtime": ef_path.stat().st_mtime, "sha256": _sha256(ef_path)}
-    snapshot = {"root": str(root.resolve()), "extra_files": extra_files, "files": files}
+    snapshot = {"root": str(root.resolve()), "step": args.step, "label": args.label,
+                "extra_files": extra_files, "files": files}
     out_path.parent.mkdir(parents=True, exist_ok=True)
     with open(out_path, "w", encoding="utf-8", newline="\n") as f:
         json.dump(snapshot, f, ensure_ascii=False, indent=2)
@@ -80,11 +94,39 @@ def cmd_snapshot(args) -> None:
     print(json.dumps({"ok": True, "file_count": len(files), "out": str(out_path)}, ensure_ascii=False))
 
 
+def _load_matching(snap_path: Path, step, label):
+    """step・label が同じスナップショット。無い・読めない・違えば None。"""
+    try:
+        snapshot = json.loads(snap_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(snapshot, dict) or (snapshot.get("step"), snapshot.get("label")) != (step, label):
+        return None
+    return snapshot
+
+
+def _only_prefix(root: Path, only: str) -> str:
+    p = Path(only)
+    if p.is_absolute():
+        try:
+            p = p.resolve().relative_to(root.resolve())
+        except ValueError:
+            _err(f"--only は CR フォルダの中のフォルダを指定してください: {only}")
+    return p.as_posix().rstrip("/") + "/"
+
+
 def cmd_diff(args) -> None:
     snap_path = Path(args.snapshot)
-    if not snap_path.exists():
-        _err(f"スナップショットファイルが見つかりません: {snap_path}")
-    snapshot = json.loads(snap_path.read_text(encoding="utf-8"))
+    if args.step is not None or args.label is not None:
+        snapshot = _load_matching(snap_path, args.step, args.label)
+        if snapshot is None:
+            print(json.dumps({"ok": True, "changed": True, "changed_files": [],
+                              "reason": "no-matching-snapshot"}, ensure_ascii=False))
+            return
+    else:
+        if not snap_path.exists():
+            _err(f"スナップショットファイルが見つかりません: {snap_path}")
+        snapshot = json.loads(snap_path.read_text(encoding="utf-8"))
     root = Path(snapshot["root"])
     if not root.exists():
         _err(f"root ディレクトリが見つかりません: {root}")
@@ -94,7 +136,11 @@ def cmd_diff(args) -> None:
         ef_path = Path(ef)
         if ef_path.exists():
             current[f"extra:{ef}"] = {"mtime": ef_path.stat().st_mtime, "sha256": _sha256(ef_path)}
-    old_files = snapshot["files"]
+    old_files = {rel: meta for rel, meta in snapshot["files"].items() if not _is_os_file(Path(rel).name)}
+    if args.only:
+        prefix = _only_prefix(root, args.only)
+        current = {rel: meta for rel, meta in current.items() if rel.startswith(prefix)}
+        old_files = {rel: meta for rel, meta in old_files.items() if rel.startswith(prefix)}
     changed_files = set()
     for rel, meta in current.items():
         if rel not in old_files or meta["sha256"] != old_files[rel]["sha256"]:
@@ -114,10 +160,15 @@ def build_parser() -> argparse.ArgumentParser:
     p_snapshot.add_argument("--root", required=True)
     p_snapshot.add_argument("--out", required=True)
     p_snapshot.add_argument("--extra-file", action="append", default=[])
+    p_snapshot.add_argument("--step", default=None)
+    p_snapshot.add_argument("--label", default=None)
     p_snapshot.set_defaults(func=cmd_snapshot)
 
     p_diff = sub.add_parser("diff")
     p_diff.add_argument("--snapshot", required=True)
+    p_diff.add_argument("--step", default=None)
+    p_diff.add_argument("--label", default=None)
+    p_diff.add_argument("--only", default=None)
     p_diff.set_defaults(func=cmd_diff)
 
     return parser

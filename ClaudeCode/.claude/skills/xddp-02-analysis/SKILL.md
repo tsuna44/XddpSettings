@@ -21,6 +21,26 @@ Let `CR_PATH` = `{WORKSPACE_ROOT}/{XDDP_DIR}/{CR}`.
 Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Resolve Step Profile" with `CR_PATH`, `STEP: 2`
 → `STEP_MERGE_CRS`, `STEP_REVIEW_ROUNDS`, `CRS_NEXT_DOC`.
 
+## Step -0.5: Step Entry
+
+Read `~/.claude/skills/xddp-common/procedures/step-entry.md`, apply "## Step Entry" with:
+  CR: {CR}, CR_PATH: {CR_PATH}, STEP_NUM: 2, CR_PROFILE: {CR_PROFILE}, DEVELOPMENT_MODE: {DEVELOPMENT_MODE},
+  TARGET_FILES: [{CR_PATH}/02_analysis/ANA-{CR}.md, {CR_PATH}/02_analysis/review/02_analysis-review.md,
+    （`STEP_MERGE_CRS` = `true` の場合のみ追加）{CR_PATH}/03_change-requirements/CRS-{CR}.md, {CR_PATH}/03_change-requirements/review/03_change-requirements-review.md],
+  REDO_TEXT: 作り直す（今の成果物は `work/backup/` に退避する。§3 の回答や人の修正は引き継がれない）,
+  FLOW: （`STEP_MERGE_CRS` = `true` の場合）`merged` ／（それ以外）`normal`
+→ let `ENTRY_ACTION`, `GATE_LABEL`, `DONE_UNITS`, `BEGUN_UNITS`, `SAVED_NOTES`, `OUTPUTS_CHANGED`, `STALE_REVIEWS`.
+If `ENTRY_ACTION` = `stop`: stop here.
+Read `~/.claude/skills/xddp-common/procedures/resume-units.md`（以降の各手順で守る）.
+
+**成果物を作る単位を始めるときに、取り消す記録と退避するレビューファイル**（「## Resume Units」の決まり3）:
+
+| 経路 | 単位 | `drop --unit-prefix` に渡す名前 | 退避するレビューファイル |
+|---|---|---|---|
+| `normal` | `ana` | `ana review: gate: final: rulebook` | `{CR_PATH}/02_analysis/review/02_analysis-review.md` |
+| `merged` | `ana` | `ana crs review: rulebook` | `{CR_PATH}/03_change-requirements/review/03_change-requirements-review.md` |
+| `merged` | `crs` | `crs review: rulebook` | `{CR_PATH}/03_change-requirements/review/03_change-requirements-review.md` |
+
 ## Step 0: Import Knowledge from DOCS_DIR
 
 > **Role split with existing Step A0:**
@@ -63,9 +83,12 @@ Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Resolve Step Profile" wi
    （ANA への記録は Step A で xddp-analyst-agent が行う。Step 0 実行時点で ANA ファイルは未生成のため）。
 
 ## Step 0.5: Mark In-Progress
+（`ENTRY_ACTION` = `resume_gate` なら、この Step は行わない）
 Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
-  CR_PATH: {CR_PATH}, STEP_NUM: 2, STATE: 🔄 進行中, DETAIL_STEP: `Step A: ANA生成中`
+  CR_PATH: {CR_PATH}, STEP_NUM: 2, STATE: 🔄 進行中,
+  DETAIL_STEP: （`ENTRY_ACTION` = `start` の場合）`Step A: ANA生成中` ／（`resume` の場合）`再開（{DONE_UNITS の最後} の次から）`。`DONE_UNITS` が空なら `再開`
 
+`ENTRY_ACTION` = `start` のときだけ:
 Read `~/.claude/skills/xddp-common/procedures/snapshot-phase-baseline.md`, apply "## Snapshot Phase Baseline" with:
   CR_PATH: {CR_PATH}, STEP_NUM: 2
 
@@ -101,7 +124,8 @@ If `STEP_MERGE_CRS` = `true`:
   1. Read `~/.claude/skills/xddp-02-analysis/templates/02_req-analysis-memo-template.md`
      （テンプレート存在確認のフェイルファストプリチェック。読み取り内容は変数に捕捉せず、ファイル不在時は
      Read 自体のエラーで停止する）。
-  2. Use the **Agent tool** with `subagent_type=xddp-analyst-agent` and pass:
+  2. （手順2・3 は単位 `ana`。入力: `{CR_PATH}/01_requirements/`、出力: `{CR_PATH}/02_analysis/ANA-{CR}.md`。`done` なら飛ばす）
+     Use the **Agent tool** with `subagent_type=xddp-analyst-agent` and pass:
        ```
        CR_NUMBER: {CR}
        REQUIREMENTS_DIR: {CR_PATH}/01_requirements/
@@ -119,9 +143,10 @@ If `STEP_MERGE_CRS` = `true`:
        ```
      → generates `{CR_PATH}/02_analysis/ANA-{CR}.md`（軽量 ANA。出力範囲は `xddp-analyst-agent.md` の
      `LIGHT_DOC` 定義に従う）。
-  3. Wait for the agent to complete and confirm the file was created.
+  3. Wait for the agent to complete and confirm the file was created. 単位 `ana` を `done` にする。
   3b. 「## Step B1.5: Confirm Ambiguities」の手順をそのまま実行する
       （答えを CRS の生成に使うため、仕様エージェントを呼ぶ前に行う）。
+      単位 `crs` が `done` なら、尋ねずに同じ節の「件数だけを求めるとき」を行う。
   4. Resolve Glossary Paths for the spec-writer:
        Let `GLOSSARY_PATHS` = 次の候補パスのうち実在するファイルの絶対パスを ` ; ` で連結した1行:
          - `{DOCS}/glossary.md`
@@ -129,7 +154,8 @@ If `STEP_MERGE_CRS` = `true`:
          - If `IS_MULTI`: `{DOCS}/cross/knowledge/glossary.md`
        該当ファイルが1件もない場合、`GLOSSARY_PATHS` は空文字列とする。
        （`AFFECTED_REPOS` は Step 0 手順2 で解決済みの値をそのまま用いる）
-  5. Use the **Agent tool** with `subagent_type=xddp-spec-writer-agent` and pass `MODE: create`:
+  5. （手順5・6 は単位 `crs`。入力: `{CR_PATH}/01_requirements/`・`{CR_PATH}/02_analysis/ANA-{CR}.md`、出力: `{CR_PATH}/03_change-requirements/CRS-{CR}.md`。`done` なら飛ばす）
+     Use the **Agent tool** with `subagent_type=xddp-spec-writer-agent` and pass `MODE: create`:
        ```
        CR_NUMBER: {CR}
        MODE: create
@@ -153,8 +179,9 @@ If `STEP_MERGE_CRS` = `true`:
      If any element of `LINT_RESULTS.crs.issues` has `"level": "error"`: report the errors to the user and stop
      （fixer を介さず即座に停止する。`LINT_RESULTS.ok` は常に `true` を返すフィールドのため判定に
      使わない。実際の構造検査結果は `LINT_RESULTS.crs.issues` 配列の `"level": "error"` 要素の有無で
-     判定する）。
-  7. Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
+     判定する）。止めるときは「再実行して「続きから」を選ぶと CRS を作り直します（今の CRS は `work/backup/` に移します）」と添える。
+     エラーが無ければ、単位 `crs` を `done` にする。
+  7. （手順8 のレビューループを飛ばすときは行わない）Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
        CR_PATH: {CR_PATH}, STEP_NUM: 2, STATE: 🔄 進行中, DETAIL_STEP: `Step A-profile: AIレビュー中（{CR_PROFILE}）`
   7b. Let `CRS_NEXT_DOCUMENT_TYPE` = `CRS_NEXT_DOC`（CRS を次に受け取る文書。`DEVELOPMENT_MODE` と工程5の扱いからスクリプトが決めている）。
   8. Read `~/.claude/skills/xddp-common/procedures/review-loop.md`, apply "## Review Loop" with:
@@ -179,6 +206,7 @@ If `STEP_MERGE_CRS` = `true`:
        PROGRESS_STEP_NUM: 2
        EXTRA_REVIEWER_PARAMS:
          LIGHT_REVIEW: `true`
+       RESUMABLE: true
   9. Read `~/.claude/skills/xddp-common/procedures/regenerate-crs-excel.md`, apply "## Regenerate CRS Excel" with:
        CR_PATH: {CR_PATH}
        CR: {CR}
@@ -187,12 +215,13 @@ If `STEP_MERGE_CRS` = `true`:
      蓄積する知識ベース更新処理であり、この経路でも省略しない。CRS レビュー完了後・progress.md 更新前の
      本手順の位置で実行する）。
   11. Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
-       CR_PATH: {CR_PATH}, STEP_NUM: 2, STATE: ✅ 完了, DETAIL_STEP: `-`,
-       ARTIFACT_LINK: `[ANA-{CR}.md](02_analysis/ANA-{CR}.md)`
-  12. Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
        CR_PATH: {CR_PATH}, STEP_NUM: 3, STATE: ⏭️ スキップ（工程2に統合）, DETAIL_STEP: `-`,
        ARTIFACT_LINK: `[CRS-{CR}.md](03_change-requirements/CRS-{CR}.md)`
-  12b. Set next command → `/xddp-04-specout {CR}`
+       （工程2 を ✅ にすると再開の記録が消えるので、工程3 を先に更新する）
+  12. Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
+       CR_PATH: {CR_PATH}, STEP_NUM: 2, STATE: ✅ 完了, DETAIL_STEP: `-`,
+       ARTIFACT_LINK: `[ANA-{CR}.md](02_analysis/ANA-{CR}.md)`,
+       NEXT_COMMAND: `/xddp-04-specout {CR}`
        （`DEVELOPMENT_MODE` によらず `/xddp-04-specout` を案内する。`new` の場合はそこで工程4a・4b（工程5を飛ばす
        プロファイルなら工程5も）のスキップが記録され、次の工程へ案内が連鎖する）
   13. Tell the user:
@@ -207,6 +236,8 @@ Else（`STEP_MERGE_CRS` = `false`）:
   下記の Step A 以降にそのまま進む。
 
 ## Step A: Generate Analysis Memo
+
+単位 `ana`（入力: `{CR_PATH}/01_requirements/`、出力: `{CR_PATH}/02_analysis/ANA-{CR}.md`）。`done` なら飛ばす。
 
 Use the **Agent tool** with `subagent_type=xddp-analyst-agent` and pass:
 ```
@@ -224,10 +255,11 @@ CLASSIFICATION_TASK: |
   {pass CLASSIFICATION_TASK content as-is}
 ```
 
-Wait for the agent to complete and confirm the file was created.
+Wait for the agent to complete and confirm the file was created. 単位 `ana` を `done` にする。
 
 ## Step B: Review Loop
 
+（レビューループを飛ばすときは、次の Progress Update を行わない）
 Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
   CR_PATH: {CR_PATH}, STEP_NUM: 2, STATE: 🔄 進行中, DETAIL_STEP: `Step B: AIレビュー中`
 
@@ -249,10 +281,14 @@ Read `~/.claude/skills/xddp-common/procedures/review-loop.md`, apply "## Review 
     （DOMAIN_REF_PATHS が空でない場合のみ追加）DOMAIN_REF_PATHS: {各要素を ` ; ` で連結した1行}
   PROGRESS_CR_PATH: {CR_PATH}
   PROGRESS_STEP_NUM: 2
+  RESUMABLE: true
 
 ## Step B1.5: Confirm Ambiguities
 
 ANA §3 の「要確認」の行を人に尋ね、答えを ANA に書く。
+
+**件数だけを求めるとき**（`ENTRY_ACTION` = `resume_gate`、または単位 `gate:Step B2` が `done` のとき）: 手順1 の `list` だけを実行し、
+終了コード `0` なら `UNANSWERED_COUNT` = 0、`1` なら `questions` のうち `answered` が `false` の数を `UNANSWERED_COUNT` として、この Step を終える（尋ねない）。
 
 1. Run via Bash:
    `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-02-analysis/scripts/ana_questions.py list --ana-file {CR_PATH}/02_analysis/ANA-{CR}.md`
@@ -275,6 +311,7 @@ ANA §3 の「要確認」の行を人に尋ね、答えを ANA に書く。
    ```
    `{回答}` は、`A` なら `解釈A`、`B` なら `解釈B`、自由な文章ならその文章をそのまま渡す（言い換えない）。
    文章に `XDDP_ANSWER_EOF` だけの行が含まれる場合は、その行を除いて渡し、除いたことを人に伝える。
+   `answer` を1件実行するごとに、ANA を `refresh` する（「## Resume Units」の決まり8）。
 5. 残った未回答の件数を Let `UNANSWERED_COUNT` とする。1 以上なら人に伝える:
    > 未回答の {UNANSWERED_COUNT} 件は、変更要求仕様書で「❓ 未決」になり、「5. 未決事項」に1行ずつ載ります
    > （テスト要求を要求にするかの行は、要求を書かずに「5. 未決事項」にだけ載ります）。
@@ -285,6 +322,7 @@ ANA §3 の「要確認」の行を人に尋ね、答えを ANA に書く。
 
 ## Step B2: Human Review Gate
 
+単位 `gate:Step B2` が `done` ならゲートを開かず、`CHANGED` = `SAVED_NOTES` の `gate:Step B2` の `changed` とする。それ以外は:
 Read `~/.claude/skills/xddp-common/procedures/human-review-gate.md`, apply "## Human Review Gate" with:
   CR_PATH: {CR_PATH}
   STEP_NUM: 2
@@ -293,9 +331,14 @@ Read `~/.claude/skills/xddp-common/procedures/human-review-gate.md`, apply "## H
     - 成果物: `{CR_PATH}/02_analysis/ANA-{CR}.md`
     - AIレビュー結果: `{CR_PATH}/02_analysis/review/02_analysis-review.md`
   REVISE_COMMAND: `/xddp-revise {CR} analysis`
+  RESUMABLE: true
+  RESUME: （`ENTRY_ACTION` = `resume_gate` の場合）true ／（それ以外）false
+  GATE_OUTPUTS: [{CR_PATH}/02_analysis/ANA-{CR}.md, {CR_PATH}/02_analysis/review/02_analysis-review.md]
 → let `CHANGED`.
 
-If `CHANGED`:
+`last_round`: レビューループを飛ばしたときは、レビューファイルの「レビュー回数」の値とする（ファイルが無ければ 0）。
+
+If `CHANGED`（単位 `final:Step B2:02_analysis/review/02_analysis-review.md` が `done` なら飛ばす）:
 Read `~/.claude/skills/xddp-common/procedures/final-review-pass.md`, apply "## Final Review Pass" with:
   DOCUMENT_TYPE: ANA
   NEXT_DOCUMENT_TYPE: CRS
@@ -303,6 +346,8 @@ Read `~/.claude/skills/xddp-common/procedures/final-review-pass.md`, apply "## F
   REFERENCE_FILES: [{CR_PATH}/01_requirements/ (直下の .md)]
   REVIEW_ROUND: (last_round + 1)
   OUTPUT_FILE: {CR_PATH}/02_analysis/review/02_analysis-review.md
+  RESUMABLE: true
+  STEP_LABEL: `Step B2`
 
 ## Step B3: Extract project-rulebook Candidates
 
@@ -312,6 +357,8 @@ Read `~/.claude/skills/xddp-common/procedures/final-review-pass.md`, apply "## F
 > ⚠️ **並行 CR がある場合は xddp-02-analysis の Step B3 を逐次実行してください。**
 > 複数の CR が同時に Step B3 を実行すると `project-rulebook.md`・`project-rulebook-{repo}.md` の同一ファイルに競合する可能性があります。
 > 並行 CR が進行中の場合は、他 CR の Step B3 完了後に本 CR の Step B3 を実行してください。
+
+単位 `rulebook`（出力なし）。`done` なら飛ばす。人の答え（「スキップ」・候補0件・下の手順で飛ばす場合を含む）を反映し終えたら `done` にする。
 
 1. Check whether `{XDDP_DIR}/project-rulebook.md` exists.
    - If not found: tell the user "project-rulebook.md が見つかりませんでした（`{XDDP_DIR}/project-rulebook.md`）。
@@ -401,8 +448,8 @@ Read `~/.claude/skills/xddp-common/procedures/final-review-pass.md`, apply "## F
 ## Step C: Update progress.md
 Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
   CR_PATH: {CR_PATH}, STEP_NUM: 2, STATE: ✅ 完了, DETAIL_STEP: `-`,
-  ARTIFACT_LINK: `[ANA-{CR}.md](02_analysis/ANA-{CR}.md)`
-Set next command → `/xddp-03-req {CR}`.
+  ARTIFACT_LINK: `[ANA-{CR}.md](02_analysis/ANA-{CR}.md)`,
+  NEXT_COMMAND: `/xddp-03-req {CR}`
 
 ## Step D: Report in Japanese
 Summary: review rounds completed, final issue count, next command.

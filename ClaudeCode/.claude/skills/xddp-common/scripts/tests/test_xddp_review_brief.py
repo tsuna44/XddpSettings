@@ -370,11 +370,17 @@ class ReviewBriefTestCase(unittest.TestCase):
             "03_change-requirements/CRS-X.md": False,
             "03_change-requirements/TM-X.md": False,
             "03_change-requirements/work": False,
-            "02_analysis/work/x.md": False,  # {repo} 階層の無い他の工程の work/ は外さない
+            "05_architecture/work/x.md": False,  # {repo} 階層の無い他の工程の work/ は外さない
         }
         for rel, expected in cases.items():
             with self.subTest(rel=rel):
                 self.assertEqual(mod._is_work_file(rel), expected)
+
+    def test_analysis_backup_and_resume_record_excluded(self):
+        self.assertTrue(mod._is_work_file("02_analysis/work/backup/20260101-000000/ANA-X.md"))
+        self.assertFalse(mod._is_work_file("02_analysis/ANA-X.md"))
+        self.assertTrue(mod._is_control_file(self.root / ".step-resume-2.json", self.root))
+        self.assertFalse(mod._is_control_file(self.root / "02_analysis" / ".step-resume-2.json", self.root))
 
     def test_crs_work_dir_excluded_from_ranking(self):
         self._write("03_change-requirements/work/crs-deletions/2026-12-20-1/03_change-requirements/TM-X.md",

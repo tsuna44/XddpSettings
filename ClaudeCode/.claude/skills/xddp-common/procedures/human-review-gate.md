@@ -23,6 +23,10 @@ apply して使用する。「レビュー完了」入力後の最終AIレビュ
   （例: 05.arch の SP-ID 照合警告。`ARTIFACTS_TEXT` と同様に展開済みの最終テキストとして渡す）
 - `OPTION_NOTE`（任意）: 修正方法ブロックの後、締めの入力案内の前に挿入する追加テキスト
   （例: 05.arch の `--detail` オプション案内）
+- `RESUMABLE`（任意, default: `false`）: `true` の場合、ゲートを抜けたことを再開の記録に残す。
+  `~/.claude/skills/xddp-common/procedures/resume-units.md` を Read 済みの工程だけが渡す
+- `RESUME`（任意, default: `false`）: `true` の場合、止まっていたゲートの続きから行う（前に取ったスナップショットと比べる）
+- `GATE_OUTPUTS`（`RESUMABLE` のとき必須）: その工程の成果物とレビューファイルのパスの一覧（成果物を先頭に書く）
 
 **Output:** `CHANGED`（true/false。ユーザーがファイルを直接編集または `/xddp-revise` を実行したかどうか）
 
@@ -57,19 +61,26 @@ apply して使用する。「レビュー完了」入力後の最終AIレビュ
    レビューと修正が完了したら「**レビュー完了**」と入力してください。
    変更がなければそのまま「**レビュー完了**」と入力してください。
    ```
-2.5. CR フォルダ全体のスナップショットを取得する（ユーザーの確認待ちに入る前に実行すること）:
+2.5. （`RESUME` = `true` なら行わない）CR フォルダ全体のスナップショットを取得する（ユーザーの確認待ちに入る前に実行すること）:
    Run via Bash:
-   `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_gate_snapshot.py snapshot --root {CR_PATH} --out {CR_PATH}/.gate-snapshot.json`
+   `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_gate_snapshot.py snapshot --root {CR_PATH} --step {STEP_NUM} --label "{STEP_LABEL}" --out {CR_PATH}/.gate-snapshot.json`
    If the script is not found: tell the user to run `setup.sh` and stop. If it errors: display stderr and stop.
    （手順1.5で生成済みの `.review-brief.md` はこの時点で既に確定しており、このスナップショットの
    ベースラインに含まれる。`.phase-baseline-*.json` と併せて誤 `CHANGED` の原因にはならない。）
 3. Wait for the user to confirm.
 4. `CHANGED` の判定: Run via Bash:
    `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_gate_snapshot.py diff --snapshot {CR_PATH}/.gate-snapshot.json`
+   `RESUME` = `true` なら、末尾に `--step {STEP_NUM} --label "{STEP_LABEL}" --only {工程のフォルダ}` を付ける
+   （`{工程のフォルダ}` は、`GATE_OUTPUTS` の先頭のファイルがある `{CR_PATH}` 直下のフォルダ。例: `02_analysis`。
+   スナップショットが無い・別のゲートのものなら、スクリプトが `changed` = true を返す）。
    出力 JSON の `changed`（true/false）を `CHANGED` として採用する（`changed_files` は必要に応じて参考情報として利用する）。
    ユーザーの発言が具体的な修正内容に言及しているのに `changed=false` の場合のみ
    （CR フォルダ外のファイル編集の検出漏れ対策）、「ファイルを変更しましたか？」と確認してから判定を上書きする。
-5. Return `CHANGED`.
+5. `RESUMABLE` が `true` なら、この順に行う:
+   a. 単位 `gate:{STEP_LABEL}` を `done` にする（出力は `GATE_OUTPUTS` のうち、あるファイルだけ。`--notes-stdin` で `{"changed": {CHANGED}}` を残す。値は `true`／`false`）。
+   b. Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
+      CR_PATH: {CR_PATH}, STEP_NUM: {STEP_NUM}, STATE: 🔄 進行中, DETAIL_STEP: `{STEP_LABEL}: 最終確認中`
+6. Return `CHANGED`.
 
 **理由（設計判断の記録）:**
 `DETAIL_STEP` を `STEP_LABEL` 経由の動的組み立てにしたのは、`xddp-status/SKILL.md` の表示例

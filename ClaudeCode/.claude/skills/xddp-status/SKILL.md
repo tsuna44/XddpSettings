@@ -42,10 +42,18 @@ If `progress.md` に `## CR 中止` セクションが存在する場合:
   - 状態が ⬜ 未着手 / ✅ 完了 の行は 詳細ステップ を省略してよい
   - 状態が 🔄 / 👀 / 🔁 / ⏸ の行は 詳細ステップ を必ず表示する
   - 例: `| 5 | 実装方式検討 | 👀 レビュー待ち | Step B2: 人レビュー待ち | ... |`
+{下の「続きから再開できる工程」に当たる工程があれば、その行}
 
 完了: {X} / 15 行（工程1〜11・サブ工程含む）
 ⚡ 次のコマンド: /xddp-XX-YYY {CR番号}
 ```
+
+**続きから再開できる工程:** 状態が 🔄・👀・⏸ の工程ごとに（中止済み CR は飛ばす）、Run via Bash:
+`PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_progress.py entry --cr-path {CRフォルダ} --step {工程番号}`
+`resume.supported` が true で、`resume.available` が true か `gate_waiting` が null でなければ、1行添える:
+> ↩️ `{工程のコマンド}` を再実行すると、続きから始められることがあります（工程2 は `/xddp-02-analysis {CR番号}`、工程3 は `/xddp-03-req {CR番号}`）
+
+スクリプトが無い・失敗したときは、この行だけを省く。
 
 ## 3. Check for unresolved review warnings
 In the already-read progress.md content, scan the `## 備考・メモ` section for lines

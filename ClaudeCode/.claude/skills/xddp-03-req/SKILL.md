@@ -27,23 +27,37 @@ If `MERGED_INTO_2` = `true`:
   1. If `{CR_PATH}/03_change-requirements/CRS-{CR}.md` exists:
        Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
          CR_PATH: {CR_PATH}, STEP_NUM: 3, STATE: ⏭️ スキップ（工程2に統合）, DETAIL_STEP: `-`,
-         ARTIFACT_LINK: `[CRS-{CR}.md](03_change-requirements/CRS-{CR}.md)`
+         ARTIFACT_LINK: `[CRS-{CR}.md](03_change-requirements/CRS-{CR}.md)`,
+         NEXT_COMMAND: `/xddp-04-specout {CR}`
      Else（CRS 未生成＝工程2をまだ実行していない場合）:
        Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
-         CR_PATH: {CR_PATH}, STEP_NUM: 3, STATE: ⏭️ スキップ（工程2に統合）, DETAIL_STEP: `-`
+         CR_PATH: {CR_PATH}, STEP_NUM: 3, STATE: ⏭️ スキップ（工程2に統合）, DETAIL_STEP: `-`,
+         NEXT_COMMAND: `/xddp-04-specout {CR}`
        （`ARTIFACT_LINK` を渡さない＝成果物列は `-` のまま。工程2実行時に §3.3 の書き込みで付与される）
-  2. 次に実行すべきコマンド → `/xddp-04-specout {CR}`
-     （progress.md の当該欄を実際の次工程に揃える）
-  3. ユーザーに通知:
+  2. ユーザーに通知:
      > CR プロファイル `{CR_PROFILE}` の設定により、工程3（変更要求仕様書作成）は工程2で統合済みです。
      > **次のコマンド:** `/xddp-04-specout {CR}`
-  4. Stop.
+  3. Stop.
+
+## Step -0.5: Step Entry
+（`MERGED_INTO_2` = `false` の場合のみ到達）
+Read `~/.claude/skills/xddp-common/procedures/step-entry.md`, apply "## Step Entry" with:
+  CR: {CR}, CR_PATH: {CR_PATH}, STEP_NUM: 3, CR_PROFILE: {CR_PROFILE}, DEVELOPMENT_MODE: {DEVELOPMENT_MODE},
+  TARGET_FILES: [{CR_PATH}/03_change-requirements/CRS-{CR}.md, {CR_PATH}/03_change-requirements/review/03_change-requirements-review.md]
+→ let `ENTRY_ACTION`, `GATE_LABEL`, `DONE_UNITS`, `BEGUN_UNITS`, `SAVED_NOTES`, `OUTPUTS_CHANGED`, `STALE_REVIEWS`.
+If `ENTRY_ACTION` = `stop`: stop here.
+Read `~/.claude/skills/xddp-common/procedures/resume-units.md`（以降の各手順で守る）.
+
+単位 `crs` を始めるとき（「## Resume Units」の決まり3）: `drop --unit-prefix` に渡す名前は `crs review: gate: final:`、退避するレビューファイルは
+`{CR_PATH}/03_change-requirements/review/03_change-requirements-review.md`。
 
 ## Step 0: Mark In-Progress
-（`MERGED_INTO_2` = `false` の場合のみ到達）
+（`ENTRY_ACTION` = `resume_gate` なら、この Step は行わない）
 Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
-  CR_PATH: {CR_PATH}, STEP_NUM: 3, STATE: 🔄 進行中, DETAIL_STEP: `Step A: CRS生成中`
+  CR_PATH: {CR_PATH}, STEP_NUM: 3, STATE: 🔄 進行中,
+  DETAIL_STEP: （`ENTRY_ACTION` = `start` の場合）`Step A: CRS生成中` ／（`resume` の場合）`再開（{DONE_UNITS の最後} の次から）`。`DONE_UNITS` が空なら `再開`
 
+`ENTRY_ACTION` = `start` のときだけ:
 Read `~/.claude/skills/xddp-common/procedures/snapshot-phase-baseline.md`, apply "## Snapshot Phase Baseline" with:
   CR_PATH: {CR_PATH}, STEP_NUM: 3
 
@@ -64,6 +78,8 @@ Let `GLOSSARY_PATHS` = 次の候補パスのうち実在するファイルの**�
 
 ## Step A: Generate CRS
 
+単位 `crs`（入力: `{CR_PATH}/01_requirements/`・`{CR_PATH}/02_analysis/ANA-{CR}.md`、出力: `{CR_PATH}/03_change-requirements/CRS-{CR}.md`）。`done` なら飛ばす。
+
 Use the **Agent tool** with `subagent_type=xddp-spec-writer-agent` and pass:
 ```
 CR_NUMBER: {CR}
@@ -77,9 +93,11 @@ TODAY: {TODAY}
 （GLOSSARY_PATHS が空でない場合のみ追加）GLOSSARY_PATHS: {GLOSSARY_PATHS}
 AUTHOR_NOTE: 初版作成
 ```
+Confirm the CRS file was created. 単位 `crs` を `done` にする。
 
 ## Step B: Review Loop (up to `REVIEW_MAX_ROUNDS.CRS` rounds)
 
+（レビューループを飛ばすときは、次の Progress Update を行わない。`CRS_NEXT_DOCUMENT_TYPE` は飛ばすときも決める）
 Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
   CR_PATH: {CR_PATH}, STEP_NUM: 3, STATE: 🔄 進行中, DETAIL_STEP: `Step B: AIレビュー中`
 
@@ -103,6 +121,7 @@ Read `~/.claude/skills/xddp-common/procedures/review-loop.md`, apply "## Review 
     AUTHOR_NOTE: レビュー指摘修正 (round {round})
   PROGRESS_CR_PATH: {CR_PATH}
   PROGRESS_STEP_NUM: 3
+  RESUMABLE: true
 
 ## Step B2: Human Review Gate
 
@@ -111,6 +130,7 @@ Read `~/.claude/skills/xddp-common/procedures/check-open-items.md`, apply "## Ch
   ON_ERROR: continue
 → let `OPEN_COUNT`, `OPEN_ITEMS_NOTE`, `OPEN_IDS`.
 
+単位 `gate:Step B2` が `done` ならゲートを開かず、`CHANGED` = `SAVED_NOTES` の `gate:Step B2` の `changed` とする。それ以外は:
 Read `~/.claude/skills/xddp-common/procedures/human-review-gate.md`, apply "## Human Review Gate" with:
   CR_PATH: {CR_PATH}
   STEP_NUM: 3
@@ -120,9 +140,14 @@ Read `~/.claude/skills/xddp-common/procedures/human-review-gate.md`, apply "## H
     - 成果物: `{CR_PATH}/03_change-requirements/CRS-{CR}.md`
     - AIレビュー結果: `{CR_PATH}/03_change-requirements/review/03_change-requirements-review.md`
   REVISE_COMMAND: `/xddp-revise {CR} req`
+  RESUMABLE: true
+  RESUME: （`ENTRY_ACTION` = `resume_gate` の場合）true ／（それ以外）false
+  GATE_OUTPUTS: [{CR_PATH}/03_change-requirements/CRS-{CR}.md, {CR_PATH}/03_change-requirements/review/03_change-requirements-review.md]
 → let `CHANGED`.
 
-If `CHANGED`:
+`last_round`: レビューループを飛ばしたときは、レビューファイルの「レビュー回数」の値とする（ファイルが無ければ 0）。
+
+If `CHANGED`（単位 `final:Step B2:03_change-requirements/review/03_change-requirements-review.md` が `done` なら飛ばす）:
 Read `~/.claude/skills/xddp-common/procedures/final-review-pass.md`, apply "## Final Review Pass" with:
   DOCUMENT_TYPE: CRS
   NEXT_DOCUMENT_TYPE: {CRS_NEXT_DOCUMENT_TYPE}
@@ -130,6 +155,8 @@ Read `~/.claude/skills/xddp-common/procedures/final-review-pass.md`, apply "## F
   REFERENCE_FILES: [{CR_PATH}/01_requirements/ (直下の .md), {CR_PATH}/02_analysis/ANA-{CR}.md]
   REVIEW_ROUND: (last_round + 1)
   OUTPUT_FILE: {CR_PATH}/03_change-requirements/review/03_change-requirements-review.md
+  RESUMABLE: true
+  STEP_LABEL: `Step B2`
 
 ## Step C: Generate Excel Output (UR-016)
 
@@ -143,7 +170,7 @@ Read `~/.claude/skills/xddp-common/procedures/regenerate-crs-excel.md`, apply "#
 ## Step D: Update progress.md
 Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
   CR_PATH: {CR_PATH}, STEP_NUM: 3, STATE: ✅ 完了, DETAIL_STEP: `-`,
-  ARTIFACT_LINK: `[CRS-{CR}.md](03_change-requirements/CRS-{CR}.md)`
-Next command → `/xddp-04-specout {CR}`
+  ARTIFACT_LINK: `[CRS-{CR}.md](03_change-requirements/CRS-{CR}.md)`,
+  NEXT_COMMAND: `/xddp-04-specout {CR}`
 
 ## Step E: Report in Japanese

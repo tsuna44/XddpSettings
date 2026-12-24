@@ -32,7 +32,7 @@ Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Resolve HAS_CROSS" with:
 
 ## Regression Rerun Entry（`REST_ARGS` の先頭の語が `regression` の場合だけ）
 
-回帰の範囲のやり直し。progress.md の工程の状態は変えない。`REST_ARGS` の先頭の語が `regression` でなければこの節を飛ばして「## Step 0」へ進む。
+回帰の範囲のやり直し。progress.md の工程の状態は変えない。`REST_ARGS` の先頭の語が `regression` でなければこの節を飛ばして「## Step -1」へ進む。
 1. `--repo` の次の語を `REGRESSION_REPOS`（1件）とする。省略時は AFFECTED_REPOS の全件。
 2. 工程6a が `✅ 完了` または `🔄 進行中` で、`REGRESSION_REPOS` の各 repo の `{CR_PATH}/06_design/{repo}/CHD-{CR}.md` があることを確かめる。
    無ければ「先に /xddp-06-design {CR} を実行してください」と伝えて終わる。
@@ -42,8 +42,24 @@ Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Resolve HAS_CROSS" with:
    各バッチファイルのレビュー回数 `last_round` は `{CR_PATH}/06_design/{repo}/review/06_design-review-{UR_ID}[-{N}].md` の「レビュー回数」の値（ファイルが無ければ 0）。
    CRS の UR 抜粋 `crs-scope-{UR_ID}.md` が無ければ「## Step B」と同じコマンドで作る。
 4. 「## Step A2.5: Co-change Candidates」を `REGRESSION_RERUN: {REGRESSION_RERUN}` で `REGRESSION_REPOS` について行い、続けて「## Step A3: Regression Scope」を同じ引数で、続けて「## Step A3-review: Review Regression Rows」を行う（Step A2.5・Step A3 は repo の単位で止まらないので、失敗した repo があっても、書き換えたファイルはすべてレビューされる）。
-5. 日本語で報告して終わる（「## Step 0」以降は行わない）: `REGRESSION_REPOS` の各 repo の `COCHANGE_NOTES[repo]` と `REGRESSION_NOTES[repo]`、`COCHANGE_FAILED_REPOS` があれば「⚠️ 次の repo は一緒に直す候補を算出できませんでした: {repo と stderr}」（`kind: section4` の案内は下の Step A3 と同じ。`kind: engine` は「判定エンジンの確認が失敗しました（`SPECOUT_SLICE_PYTHON_BIN` の Python・`specout_slice.py` を確かめてください）。直したら /xddp-06-design {CR} regression --repo {repo} を実行してください」。`kind: candidates` とは案内を分ける）、書き換えたバッチファイル、Final Review Pass の結果のファイル、`A3_FAILED_REPOS` があれば失敗の種類ごとに「⚠️ 次の repo は回帰の範囲を算出できませんでした: {repo と stderr}」と次の案内（`kind: section4` は「/xddp-revise {CR} design で CHD §4 を直してから /xddp-06-design {CR} regression --repo {repo} を実行してください」、`kind: candidates` は「stderr の原因〔採用した波紋調査の状態ファイル・CHD のインデックスとバッチファイル等〕を確かめてください〔波紋調査の状態は /xddp-investigate {CR} list〕。直したら /xddp-06-design {CR} regression --repo {repo} を実行してください」）、
+5. 日本語で報告して終わる（「## Step -1」以降は行わない）: `REGRESSION_REPOS` の各 repo の `COCHANGE_NOTES[repo]` と `REGRESSION_NOTES[repo]`、`COCHANGE_FAILED_REPOS` があれば「⚠️ 次の repo は一緒に直す候補を算出できませんでした: {repo と stderr}」（`kind: section4` の案内は下の Step A3 と同じ。`kind: engine` は「判定エンジンの確認が失敗しました（`SPECOUT_SLICE_PYTHON_BIN` の Python・`specout_slice.py` を確かめてください）。直したら /xddp-06-design {CR} regression --repo {repo} を実行してください」。`kind: candidates` とは案内を分ける）、書き換えたバッチファイル、Final Review Pass の結果のファイル、`A3_FAILED_REPOS` があれば失敗の種類ごとに「⚠️ 次の repo は回帰の範囲を算出できませんでした: {repo と stderr}」と次の案内（`kind: section4` は「/xddp-revise {CR} design で CHD §4 を直してから /xddp-06-design {CR} regression --repo {repo} を実行してください」、`kind: candidates` は「stderr の原因〔採用した波紋調査の状態ファイル・CHD のインデックスとバッチファイル等〕を確かめてください〔波紋調査の状態は /xddp-investigate {CR} list〕。直したら /xddp-06-design {CR} regression --repo {repo} を実行してください」）、
    「TSP を作成済みなら /xddp-09-test {CR} を再実行してください」。
+
+## Step -1: Step Entry
+
+**工程5 が対象外のときの記録**（Step Entry の前に行う）: 次のすべてに当てはまれば、工程5 を `⏭️ スキップ（対象外）` にする。
+- `xddp_progress.py show --cr-path {CR_PATH} --step 4a` の `state` が `✅`・`⏭️` で始まり、`--step 5` の `state` が `⬜` で始まる
+  （`PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_progress.py show …`）
+- 工程5 の設定値 `STEP_CROSS_ONLY` が true（Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Resolve Step Profile" with `CR_PATH`, `STEP: 5`。`STEP_CROSS_ONLY` だけを使う）
+- `{CR_PATH}/04_specout/cross/SPO-{CR}-cross.md` が無い
+
+  Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
+    CR_PATH: {CR_PATH}, STEP_NUM: 5, STATE: ⏭️ スキップ（対象外）, DETAIL_STEP: `-`
+
+Read `~/.claude/skills/xddp-common/procedures/step-entry.md`, apply "## Step Entry" with:
+  CR: {CR}, CR_PATH: {CR_PATH}, STEP_NUM: 6a, CR_PROFILE: {CR_PROFILE}, DEVELOPMENT_MODE: {DEVELOPMENT_MODE}
+→ let `ENTRY_ACTION`（`start` か `stop`）.
+If `ENTRY_ACTION` = `stop`: stop here.
 
 ## Step 0: Reference Current Specs
 
@@ -736,8 +752,8 @@ Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
   CR_PATH: {CR_PATH}, STEP_NUM: 6a, STATE: ✅ 完了, DETAIL_STEP: `-`,
   ARTIFACT_LINK: `[06_design/](06_design/)`
 Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
-  CR_PATH: {CR_PATH}, STEP_NUM: 6b, STATE: ✅ 完了, DETAIL_STEP: `-`
-Next command → `/xddp-07-code {CR}`
+  CR_PATH: {CR_PATH}, STEP_NUM: 6b, STATE: ✅ 完了, DETAIL_STEP: `-`,
+  NEXT_COMMAND: `/xddp-07-code {CR}`
 
 ## Step F: Report in Japanese
 

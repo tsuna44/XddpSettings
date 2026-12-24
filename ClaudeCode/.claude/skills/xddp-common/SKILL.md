@@ -228,10 +228,11 @@ progress.md の指定ステップの状態・詳細ステップ・日付を更�
   ように工程進行中に成果物列だけを先行更新するケースにも使う）。
   `ARTIFACT_LINK` の書式は `xddp_progress.py` が検証する（不正な場合は非 0 終了して理由を表示する）。
   巻き戻し時に成果物列をクリアするには `-` を明示的に渡す（空文字は無視される）。
+- `NEXT_COMMAND`（任意）: 「## 次に実行すべきコマンド」に書くコマンド。指定時だけ書き換える
 
 **Process:**
 1. Run via Bash:
-   `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_progress.py update --cr-path {CR_PATH} --step {STEP_NUM} --state "{STATE}" [--detail "{DETAIL_STEP}"] [--artifact-link "{ARTIFACT_LINK}"]`
+   `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_progress.py update --cr-path {CR_PATH} --step {STEP_NUM} --state "{STATE}" [--detail "{DETAIL_STEP}"] [--artifact-link "{ARTIFACT_LINK}"] [--next-command "{NEXT_COMMAND}"]`
    （`STATE` = ✅ 完了 のとき、スクリプトが `## 備考・メモ` の `⚠️ 工程{STEP_NUM}:` 行を自動削除する）
 2. If the script is not found: tell the user to run `setup.sh` and stop.
    If it errors: display stderr to the user and stop.
@@ -274,6 +275,8 @@ CHD（変更設計書）がインデックス + UR別内容ファイルに分割
 - `invoke-reviewer.md` — Invoke Reviewer: xddp-reviewer への Agent tool 呼び出し共通手順
 - `review-loop.md` — Review Loop: AIレビュー→Fixer の反復ループ共通制御フロー
 - `human-review-gate.md` — Human Review Gate: 人レビューゲート共通フロー
+- `step-entry.md` — Step Entry: 工程の始めの確かめ（前の工程・続きからの再開）
+- `resume-units.md` — Resume Units: 作業の単位の記録と、終わった単位の飛ばし方
 - `check-open-items.md` — Check Open Items: CRS の未決・要検討の項目の列挙と案内文の作成
 - `final-review-pass.md` — Final Review Pass: 最終確認パス
 - `cross-artifact-review.md` — Cross Artifact Review: cross/ 成果物のAIレビュー→インライン修正フロー

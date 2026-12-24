@@ -582,16 +582,16 @@ progress.md の「## 工程11 更新仕様書ファイル一覧」「## 工程11
 Let `未処理ステップ一覧` = 全体ステップ一覧（UC・OV・MOD。`IS_MULTI` の場合のみ CROSS も含む）から `完了済みステップ` を除いたもの。
 （この算出式が正本であり、xddp-status 側の同名表示はこの式と同一のものを用いる。定義を2箇所に重複させず、`xddp-status` 側は progress.md に書き込まれた `完了済みステップ:` の値から都度同じ式で再計算する。）
 
-Step 11 のステータスと `次に実行すべきコマンド` フィールドは、分割実行を選択したか・全体完了したかで以下のように分岐して設定する（`次に実行すべきコマンド` は他工程（`xddp-01-init/SKILL.md`、`xddp-04-specout/SKILL.md`）と同じ「裸コマンド1行」形式に統一する）:
+Step 11 のステータスと次のコマンドは、分割実行を選択したか・全体完了したかで以下のように分岐して設定する:
 - **分割実行を選択した場合**:
   Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
-    CR_PATH: {CR_PATH}, STEP_NUM: 11, STATE: 🔄 進行中, DETAIL_STEP: `Step DONE: 分割実行中（未処理: {未処理ステップ一覧}）`
-  Set "次に実行すべきコマンド" → `/xddp-11-specs {CR}`
+    CR_PATH: {CR_PATH}, STEP_NUM: 11, STATE: 🔄 進行中, DETAIL_STEP: `Step DONE: 分割実行中（未処理: {未処理ステップ一覧}）`,
+    NEXT_COMMAND: `/xddp-11-specs {CR}`
 - **全体完了の場合**（分割実行マーカーを書き込まない、または既存マーカーを削除した場合）:
   Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
     CR_PATH: {CR_PATH}, STEP_NUM: 11, STATE: ✅ 完了, DETAIL_STEP: `-`,
-    ARTIFACT_LINK: `[latest-specs/](../latest-specs/)`
-  Set "次に実行すべきコマンド" → `/xddp-close {CR}`
+    ARTIFACT_LINK: `[latest-specs/](../latest-specs/)`,
+    NEXT_COMMAND: `/xddp-close {CR}`
 
 Step DONE 末尾の `Tell the user` ブロックも同じ分岐条件で出し分ける（`未処理ステップ一覧` は上で算出済みの値をそのまま使う）:
 

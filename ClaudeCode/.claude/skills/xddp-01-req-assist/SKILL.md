@@ -322,7 +322,7 @@ Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/
    ARTIFACT_LINK: `[REQ-{CR}.md](01_requirements/REQ-{CR}.md)`
 2. progress.md の「## 次に実行すべきコマンド」を `/xddp-02-analysis {CR}` に書き換える（Edit）。
    `## 備考・メモ` の工程1の案内文（`ℹ️ 工程1:` で始まる行）を次の文言に置き換える:
-   `ℹ️ 工程1: REQ-{CR}.md は /xddp-01-req-assist が調査報告の確定した判断から下書きしたものです。内容を仕上げ、終わったら本ファイルの工程1のステータスを手動で ✅ 完了 に更新してください。`
+   `ℹ️ 工程1: REQ-{CR}.md は /xddp-01-req-assist が調査報告の確定した判断から下書きしたものです。内容を仕上げ、終わったら /xddp-02-analysis {CR} を実行してください（始めに編集が終わったかを確認し、工程1を ✅ 完了 にします）。`
 3. Run `{RA} changes` → 「## Show Temporary Changes」に従って一覧を示し、残っていれば progress.md の `## 備考・メモ` に次の行を足す
    （Edit。同じ書き出しの行が既にあれば置き換える。片付けた後の削除は人）:
    - `ledger` があれば: `⚠️ 工程1: 試行で入れた一時的な変更が {件数} 件片付いていません（{TRIALS_DIR} の試行ファイル）。工程2以降へ進む前に片付けてください。`
@@ -333,7 +333,7 @@ Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/
    （事例の下書き。方式と確認の結果は `xddp-close` で足して昇格を尋ねる）。
 5. Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_profile.py list --workspace-root {WORKSPACE_ROOT}` → 使える CR プロファイルの一覧。
 6. Tell the user（日本語）:
-   - `{REQ_FILE}` を調査報告の確定した判断から下書きした。内容を仕上げ、終わったら progress.md の工程1を ✅ 完了にして `/xddp-02-analysis {CR}` へ進む。
+   - `{REQ_FILE}` を調査報告の確定した判断から下書きした。内容を仕上げ、終わったら `/xddp-02-analysis {CR}` を実行する（始めに編集が終わったかを確認し、工程1を ✅ 完了 にする）。
    - `REQ_REQUIRED` の各小見出し（`{section}` の中の「{heading}」）は消さずに仕上げる。「対策の方向性」は工程5 の方式検討の制約になる。Step 5 で欠け・残りが直らなかった場合はその一覧。
    - 直す箇所の数（§6 の原因の箇所 + §9 の D-4 で直すと決めた横展開の箇所）と CR プロファイルの一覧を示し、プロファイルを切り替える場合は工程2の前に `/xddp-set-profile {CR} {プロファイル名}` を実行するよう案内する。
    - 報告: `{REPORT_FILE}`、AI レビュー結果: `{REVIEW_OUTPUT_FILE}`。報告の母体コードの読みは工程4（スペックアウト）の代わりにはならない。

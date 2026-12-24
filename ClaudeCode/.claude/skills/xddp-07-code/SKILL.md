@@ -30,6 +30,13 @@ Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Resolve HAS_CROSS" with:
 → let `HAS_CROSS`.
 （本工程は直前工程＝design の cross CHD の有無で cross 処理要否を判断する）
 
+## Step -3: Step Entry
+
+Read `~/.claude/skills/xddp-common/procedures/step-entry.md`, apply "## Step Entry" with:
+  CR: {CR}, CR_PATH: {CR_PATH}, STEP_NUM: 7, CR_PROFILE: {CR_PROFILE}, DEVELOPMENT_MODE: {DEVELOPMENT_MODE}
+→ let `ENTRY_ACTION`（`start` か `stop`）.
+If `ENTRY_ACTION` = `stop`: stop here.
+
 ## Step -2: Open Items Gate
 
 Read `~/.claude/skills/xddp-common/procedures/check-open-items.md`, apply "## Check Open Items" with:
@@ -303,7 +310,8 @@ stderr）を直接引用する）:
     ARTIFACT_LINK: `[07_coding/](07_coding/)`
   Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
     CR_PATH: {CR_PATH}, STEP_NUM: 8, STATE: ✅ 完了, DETAIL_STEP: `-`,
-    ARTIFACT_LINK: `[08_code-review/](08_code-review/)`
+    ARTIFACT_LINK: `[08_code-review/](08_code-review/)`,
+    NEXT_COMMAND: `/xddp-09-test {CR}`
 
   **VCS commit:**
   Read `~/.claude/skills/xddp-common/procedures/vcs-auto-commit.md`, apply "## VCS Auto-Commit" with:
@@ -312,7 +320,6 @@ stderr）を直接引用する）:
   置くのは意図的な配置——`git commit` の失敗（`user.email` 未設定・pre-commit フック拒否等）で
   コード変更・静的検証がすべて成功しているのに工程完了が progress.md に記録されないまま停止する
   事態を避けるため。設計判断の詳細は `docs/adr/ADR-0011-vcs-abstraction.md` Decision 20 を参照）
-- Next command → `/xddp-09-test {CR}`
 
 **If ❌ NG (any repo):**
 - Read NG list and classify each:

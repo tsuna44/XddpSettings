@@ -78,7 +78,7 @@ If IDS is specified: filter OPEN_ITEMS to those whose `#` matches any value in I
   If no items remain after filtering: report "指定された ID に該当する未対応指摘が見つかりませんでした" and stop.
   (Partial match is intentional — found items are applied; missing IDs are skipped with a warning.)
 
-If OPEN_ITEMS is empty: report "未対応の指摘はありません" and stop.
+If OPEN_ITEMS is empty: 本ファイルの「## 5.7. Align progress.md」の手順を行い、report "未対応の指摘はありません" and stop.
 
 Display OPEN_ITEMS as a table and tell the user:
 > 以下の指摘を成果物に反映します。よろしいですか？（修正不要な項目があれば番号で除外を指示してください）
@@ -133,6 +133,22 @@ Read `~/.claude/skills/xddp-common/procedures/propagate-crs-changes.md`, apply "
   VCS_TYPE: {VCS_TYPE}, VCS_BASE_BRANCH: {VCS_BASE_BRANCH}, VCS_AUTO_BRANCH: {VCS_AUTO_BRANCH}, VCS_BRANCH_PREFIX: {VCS_BRANCH_PREFIX},
   STEP_NUM: 3, CAN_DEFER: true, ASK_DEFERRED: true, INCLUDE_ADDITIONS: true
 → let `PROPAGATION_NOTE`.
+
+## 5.7. Align progress.md
+
+`DOC_TYPE` が `analysis`・`req`・`specout`・`arch`・`design`・`test` のとき、順に `2`・`3`・`4a`・`5`・`6a`・`9` を `STEP` とする。それ以外の `DOC_TYPE` では行わない。
+工程の状態は変えない（完了にするのは各工程のスキル）。スクリプトが失敗したら、stderr を ⚠️ で示して続ける。
+
+1. `REVIEW_FILE` があり、`## 2. 指摘事項と対応内容` の表に `⬜ 未対応` の 🔴・🟡 が残っていなければ、Run via Bash:
+   `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_progress.py note-remove --cr-path {CR_PATH} --review-file {REVIEW_FILE}`
+   （このレビューファイルの「未解決指摘あり」の行だけが消える）
+2. Run via Bash:
+   `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_progress.py entry --cr-path {CR_PATH} --step {STEP}`
+   `gate_waiting` が null でなければ、報告に添える:
+   > 工程{STEP} は人のレビュー待ちのままです。別のセッションでゲートが開いていれば、そこで「レビュー完了」と入力してください。
+   > {`resume.supported` が true の場合} 開いていなければ `{工程のコマンド}` を再実行し、「続きから始める」が出たら選んでください（作り直しません）。
+
+   `{工程のコマンド}` は、`2` なら `/xddp-02-analysis {CR}`、`3` なら `/xddp-03-req {CR}`。
 
 ## 6. Report in Japanese
 

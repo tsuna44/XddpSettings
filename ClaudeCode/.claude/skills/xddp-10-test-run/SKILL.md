@@ -201,7 +201,8 @@ Let `MEASURED_COVERAGE`（repo毎）= 各 TRS の Section 1 の表のうち、`T
   Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
     CR_PATH: {CR_PATH}, STEP_NUM: 10b, STATE: ✅ 完了, DETAIL_STEP: `N/A`
   Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
-    CR_PATH: {CR_PATH}, STEP_NUM: 10c, STATE: ✅ 完了, DETAIL_STEP: `N/A`
+    CR_PATH: {CR_PATH}, STEP_NUM: 10c, STATE: ✅ 完了, DETAIL_STEP: `N/A`,
+    NEXT_COMMAND: `/xddp-11-specs {CR}`
 
   **VCS commit:**
   Read `~/.claude/skills/xddp-common/procedures/resolve-vcs-target-repos.md`, apply "## Resolve VCS Target Repos" with:
@@ -212,7 +213,6 @@ Let `MEASURED_COVERAGE`（repo毎）= 各 TRS の Section 1 の表のうち、`T
   （`xddp-10-test-run` には工程7のような Step -1 が無く `VCS_TARGET_REPOS` が未解決のため、コミット
   直前に解決する。コミットを progress.md 更新の**後**に置く理由は `xddp-07-code/SKILL.md`「Step C
   完了時のコミット」の同名注記と同一——`docs/adr/ADR-0011-vcs-abstraction.md` Decision 20 参照）
-- Next command → `/xddp-11-specs {CR}`
 
 **If all TCs pass but MEASURED_COVERAGE < COV_THRESHOLD% (any repo):**
 - List repos/files below threshold with their actual coverage %.
@@ -229,7 +229,8 @@ Let `MEASURED_COVERAGE`（repo毎）= 各 TRS の Section 1 の表のうち、`T
       CR_PATH: {CR_PATH}, STEP_NUM: 10a, STATE: ✅ 完了, DETAIL_STEP: `カバレッジ目標未達（人承認済み）`,
       ARTIFACT_LINK: `[10_test-results/](10_test-results/)`
     Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
-      CR_PATH: {CR_PATH}, STEP_NUM: 10b, STATE: ✅ 完了, DETAIL_STEP: `N/A`
+      CR_PATH: {CR_PATH}, STEP_NUM: 10b, STATE: ✅ 完了, DETAIL_STEP: `N/A`,
+      NEXT_COMMAND: `/xddp-11-specs {CR}`
 
     **VCS commit:**
     Read `~/.claude/skills/xddp-common/procedures/resolve-vcs-target-repos.md`, apply "## Resolve VCS Target Repos" with:
@@ -240,7 +241,7 @@ Let `MEASURED_COVERAGE`（repo毎）= 各 TRS の Section 1 の表のうち、`T
     （コミットメッセージ・挿入位置規約は上記「全 TC パス・カバレッジ達成」ブロックの VCS commit と
     同一。カバレッジ未達でも「全 TC パス」という状態自体がコミット対象であるため、メッセージは
     分けない）
-    and continue to next command.
+    → Step C へ進む。
   - If B: Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
       CR_PATH: {CR_PATH}, STEP_NUM: 10a, STATE: ⏸ 中断, DETAIL_STEP: `Step B: テスト追加待ち`
     tell the user to run `/xddp-revise {CR} test` to add test cases, then re-run `/xddp-10-test-run {CR}` to execute the updated test suite（TSP 再レビューは不要）; stop.

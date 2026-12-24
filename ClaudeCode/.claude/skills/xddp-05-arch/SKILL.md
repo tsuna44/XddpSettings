@@ -73,6 +73,14 @@ Let `FROM_STEP_C` = (`REST_ARGS` に `--from-step-c` が含まれる). If `FROM_
   通過済み）、Step 0〜B3 を飛ばして Step C から行う。それ以外は「`--from-step-c` は Step C の途中で止まった場合にだけ使えます。
   `/xddp-05-arch {CR}` を実行してください」と伝えて停止する。
 
+## Step -2: Step Entry
+
+`STEP_CROSS_ONLY` = `true` かつ `HAS_CROSS` = false（この工程を飛ばすだけ）なら行わない。それ以外は:
+Read `~/.claude/skills/xddp-common/procedures/step-entry.md`, apply "## Step Entry" with:
+  CR: {CR}, CR_PATH: {CR_PATH}, STEP_NUM: 5, CR_PROFILE: {CR_PROFILE}, DEVELOPMENT_MODE: {DEVELOPMENT_MODE}
+→ let `ENTRY_ACTION`（`start` か `stop`）.
+If `ENTRY_ACTION` = `stop`: stop here.
+
 ## Step -1: CR_PROFILE Check
 
 If `STEP_CROSS_ONLY` = `true`:
@@ -86,33 +94,32 @@ If `STEP_CROSS_ONLY` = `true`:
         対象外）。
      c. 本ファイルの「## Step C: Feed Architecture Decision Back to CRS」の手順をそのまま実行し、
         cross DSN で確定したインタフェース仕様・新規制約等を CRS へ反映する（per-repo の Step A が
-        未実行のため per-repo DSN ファイルは存在しない。Step C 側の読み込みには存在確認を追加済み
-        — 本節末尾参照。本プランレビュー指摘 #1 の是正）。
+        未実行のため per-repo DSN ファイルは存在しない。Step C は、ある DSN だけを読む）。
      d. 本ファイルの「## Step D: Regenerate CRS Excel (UR-016)」の手順をそのまま実行する（Step C で
         CRS が更新された場合のみ実行、という既存条件のとおり）。
      e. Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
           CR_PATH: {CR_PATH}, STEP_NUM: 5, STATE: ⏭️ スキップ（cross DSN のみ生成）,
           DETAIL_STEP: `-`,
-          ARTIFACT_LINK: `[cross/DSN-{CR}-cross.md](05_architecture/cross/DSN-{CR}-cross.md)`
-        （`## Step E: Update progress.md` は使わない。理由は本節冒頭「採用する対策」参照 —
+          ARTIFACT_LINK: `[cross/DSN-{CR}-cross.md](05_architecture/cross/DSN-{CR}-cross.md)`,
+          NEXT_COMMAND: `/xddp-06-design {CR}`
+        （`## Step E: Update progress.md` は使わない。
         `xddp-set-profile/SKILL.md` の判定文字列との整合を保つため）。
-     f. 次に実行すべきコマンド → `/xddp-06-design {CR}`
-     g. ユーザーに通知:
+     f. ユーザーに通知:
         > CR プロファイル `{CR_PROFILE}` の設定により、工程5（実装方式検討）の per-repo 方式比較はスキップし、
         > リポジトリ間インタフェース契約（cross DSN）のみ生成しました。cross DSN の内容は
         > CRS へフィードバック済みです
         > （工程6a の cross CHD・工程9 の cross TSP・工程11 の `latest-specs/cross/interfaces/` が
         > これを必要とするため）。
         > **次のコマンド:** `/xddp-06-design {CR}`
-     h. Stop.
+     g. Stop.
   2. Else（`HAS_CROSS` = false。シングルリポジトリ構成、または cross SPO が存在しない場合）:
      a. Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
-          CR_PATH: {CR_PATH}, STEP_NUM: 5, STATE: ⏭️ スキップ（対象外）, DETAIL_STEP: `-`
-     b. 次に実行すべきコマンド → `/xddp-06-design {CR}`
-     c. ユーザーに通知:
+          CR_PATH: {CR_PATH}, STEP_NUM: 5, STATE: ⏭️ スキップ（対象外）, DETAIL_STEP: `-`,
+          NEXT_COMMAND: `/xddp-06-design {CR}`
+     b. ユーザーに通知:
         > CR プロファイル `{CR_PROFILE}` の設定により、工程5（実装方式検討）はスキップします。
         > **次のコマンド:** `/xddp-06-design {CR}`
-     d. Stop.
+     c. Stop.
 
 ## Step 0: Reference Current Specs
 
@@ -591,8 +598,8 @@ Read `~/.claude/skills/xddp-common/procedures/regenerate-crs-excel.md`, apply "#
 ## Step E: Update progress.md
 Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
   CR_PATH: {CR_PATH}, STEP_NUM: 5, STATE: ✅ 完了, DETAIL_STEP: `-`,
-  ARTIFACT_LINK: `[05_architecture/](05_architecture/)`
-Next command → `/xddp-06-design {CR}`
+  ARTIFACT_LINK: `[05_architecture/](05_architecture/)`,
+  NEXT_COMMAND: `/xddp-06-design {CR}`
 
 ## Step F: Report in Japanese
 

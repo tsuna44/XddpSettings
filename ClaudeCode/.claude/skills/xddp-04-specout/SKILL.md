@@ -47,15 +47,14 @@ If `DEVELOPMENT_MODE` = `new`:
 1. Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
      CR_PATH: {CR_PATH}, STEP_NUM: 4a, STATE: ⏭️ スキップ（対象外）, DETAIL_STEP: `-`
    Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
-     CR_PATH: {CR_PATH}, STEP_NUM: 4b, STATE: ⏭️ スキップ（対象外）, DETAIL_STEP: `-`
+     CR_PATH: {CR_PATH}, STEP_NUM: 4b, STATE: ⏭️ スキップ（対象外）, DETAIL_STEP: `-`,
+     NEXT_COMMAND: （`STEP5_CROSS_ONLY` = `true` の場合）`/xddp-06-design {CR}` ／（それ以外）`/xddp-05-arch {CR}`
    - If `STEP5_CROSS_ONLY` = `true`:
        Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
          CR_PATH: {CR_PATH}, STEP_NUM: 5, STATE: ⏭️ スキップ（対象外）, DETAIL_STEP: `-`
        （`new` では cross SPO が生成されないため §3.8 の cross DSN 分岐に入らず、工程5は完全に
        スキップされる。この経路では `/xddp-05-arch` を起動しないため、ここで記録しないと工程5が
        `⬜ 未着手` のまま残る）
-   - 次に実行すべきコマンド → （`STEP5_CROSS_ONLY` = `true` の場合）`/xddp-06-design {CR}` ／
-     （それ以外）`/xddp-05-arch {CR}`
    - Run via Bash:
      `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_progress.py history-add --cr-path {CR_PATH} --step 4a --text "ℹ️ 工程4a・4b: DEVELOPMENT_MODE=new のためスキップ（母体コードが存在しないため波及調査を省略）"`
 2. Tell the user (Japanese):
@@ -69,6 +68,13 @@ If `DEVELOPMENT_MODE` = `new`:
 
 （`REPOS_MAP`/`REPOS_KEYS`/`IS_MULTI`/`DOCS`/`EXCLUDE_PATTERNS`/`INCLUDE_EXTENSIONS`/`MAX_WAVE_DEPTH` は
 CR Resolution で取得済みのためここでの再読み取りは不要）
+
+## Step -0.5: Step Entry
+
+Read `~/.claude/skills/xddp-common/procedures/step-entry.md`, apply "## Step Entry" with:
+  CR: {CR}, CR_PATH: {CR_PATH}, STEP_NUM: 4a, CR_PROFILE: {CR_PROFILE}, DEVELOPMENT_MODE: {DEVELOPMENT_MODE}
+→ let `ENTRY_ACTION`（`start` か `stop`）.
+If `ENTRY_ACTION` = `stop`: stop here.
 
 ## Step 0: Identify Affected Repositories
 
@@ -582,8 +588,8 @@ For each setup 対象 repo（discovery-setup を起動しなかった repo を�
     > `/xddp-investigate {CR} ripple --adopt --repo {repo} {シンボル…}` で波紋調査を足せます。
   - 手順3 へ進む。
 - 「中断する」: Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
-    CR_PATH: {CR_PATH}, STEP_NUM: 4a, STATE: ⏸ 中断, DETAIL_STEP: `Step A-Seed: シード確認で中断`
-  progress.md の「## 次に実行すべきコマンド」欄に `/xddp-04-specout {CR}` を記録する。
+    CR_PATH: {CR_PATH}, STEP_NUM: 4a, STATE: ⏸ 中断, DETAIL_STEP: `Step A-Seed: シード確認で中断`,
+    NEXT_COMMAND: `/xddp-04-specout {CR}`
   下調べ資料のパス（各 repo の `SPO-{CR}.md`・`modules/`）を示し、次を案内して終了する（工程4b へ進まない）:
   > `/xddp-04-specout {CR}` を再実行すると、下調べ資料と候補表をそのまま使ってシード確認から再開します
   > （エントリポイントを引数で指定した場合は候補表に追記されます）。
@@ -1231,7 +1237,9 @@ Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
   （STATE = ✅ 完了 のため、スクリプトが `## 備考・メモ` の `⚠️ 工程4a:` 行を自動削除する）
 Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
   CR_PATH: {CR_PATH}, STEP_NUM: 4b, STATE: ✅ 完了, DETAIL_STEP: `-`,
-  ARTIFACT_LINK: `[CRS-{CR}.md](03_change-requirements/CRS-{CR}.md)`
+  ARTIFACT_LINK: `[CRS-{CR}.md](03_change-requirements/CRS-{CR}.md)`,
+  NEXT_COMMAND: （`ESCALATION_SUGGESTED` = true の場合）渡さない ／
+    （`STEP5_CROSS_ONLY` = `true` かつ `HAS_CROSS` = false の場合）`/xddp-06-design {CR}` ／（それ以外）`/xddp-05-arch {CR}`
 
 If `ESCALATION_SUGGESTED` = true（Step C5 が工程5を行うプロファイルへの切替を勧めた場合）:
   工程5のスキップ記録は行わない（`⬜ 未着手` のまま残す）。人がプロファイルを確定するまで
@@ -1247,9 +1255,6 @@ Else if `STEP5_CROSS_ONLY` = `true` and `HAS_CROSS` = false:
   Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
     CR_PATH: {CR_PATH}, STEP_NUM: 5, STATE: ⏭️ スキップ（対象外）, DETAIL_STEP: `-`
   （この経路では `/xddp-05-arch` を起動しないため、工程5のスキップを記録する箇所が他に存在しない）
-  Next command → `/xddp-06-design {CR}`
-Else:
-  Next command → `/xddp-05-arch {CR}`
 （`STEP5_CROSS_ONLY` = `true` でも `HAS_CROSS` = true の場合は工程5で cross DSN のみ生成するため `/xddp-05-arch` を案内する）
 
 ## Step E: Report in Japanese

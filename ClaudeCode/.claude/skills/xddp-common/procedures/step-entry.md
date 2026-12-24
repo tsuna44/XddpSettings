@@ -1,0 +1,109 @@
+# Step Entry
+
+> xddp-common の共通プロシージャ。呼び出し元スキルから apply される。
+
+## Step Entry
+
+工程の始めに、前の工程が終わっているかと、自分の工程が途中まで進んでいるかを確かめる共通手順。
+状態を進行中にする前（VCS・下流の成果物・progress.md を変える手順よりも前）に apply する。
+状態と件数はスクリプトが読み、進めるかは人が決める。
+
+**Input:**
+- `CR`, `CR_PATH`
+- `STEP_NUM`: progress.md 上の工程番号
+- `CR_PROFILE`, `DEVELOPMENT_MODE`: 「## CR Resolution」で決まった値
+- `TARGET_FILES`（任意, default: 空）: 作り直すと上書きされる成果物と、そのレビューファイル。続きから再開できる工程だけが渡す
+- `REDO_TEXT`（任意）: 手順4 の選択肢 `2` の文を差し替える
+- `FLOW`（任意, default: `normal`）: 工程の手順の経路（`normal`／`merged`）。`merged` は人レビューのゲートの無い経路
+
+**Output:**
+- `ENTRY_ACTION`: `start`（始めから）／`resume`（続きから）／`resume_gate`（人レビューのゲートから）／`stop`（止める）
+- `GATE_LABEL`: `resume_gate` のときのゲートのラベル
+- `DONE_UNITS`・`BEGUN_UNITS`・`SAVED_NOTES`・`OUTPUTS_CHANGED`: 再開の記録（終わった単位・書きかけの単位・残した値・記録の後に変わった成果物）
+- `STALE_REVIEWS`: AI レビューが終わった後に人が直した成果物
+
+`{RS}` = `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_resume.py`
+`{XP}` = `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_progress.py`
+「履歴に残す」は、次を Run via Bash:
+```
+{XP} history-add --cr-path {CR_PATH} --step {STEP_NUM} --text-stdin <<'XDDP_HISTORY_EOF'
+{文}
+XDDP_HISTORY_EOF
+```
+
+**Process:**
+
+1. Run via Bash:
+   `{XP} entry --cr-path {CR_PATH} --step {STEP_NUM} --profile {CR_PROFILE} --mode {DEVELOPMENT_MODE} --flow {FLOW}`
+   If the script is not found: tell the user to run `setup.sh` and stop. If it errors: display stderr and stop.
+   - 出力の `self`・`prev_incomplete`・`prev_open_findings`・`gate_waiting`・`req`・`resume` を以降で使う。
+   - `DONE_UNITS` = `resume.done`、`BEGUN_UNITS` = `resume.begun`、`SAVED_NOTES` = `resume.notes`、`OUTPUTS_CHANGED` = `resume.outputs_changed`。
+   - `gate_waiting` があっても、`TARGET_FILES` の成果物（レビューファイルを除く）が1つでも無ければ、`gate_waiting` を null として扱う。
+
+2. **工程1 の確かめ**（`STEP_NUM` = 2 で、`prev_incomplete` が工程1 だけのとき）:
+   - `req.exists` が false: 「要求書がまだできていません」と伝えて `stop`（工程1 の状態は変えない）。
+     `req.next_command` が `/xddp-01-req-assist` で始まればそのコマンドを案内し、それ以外は `{CR_PATH}/01_requirements/` に要求書を置くよう伝える。
+   - `req.exists` が true で、`req.next_command` が `/xddp-01-req-assist` で始まる（要求書作成支援が途中）: 尋ねる。
+     > ⚠️ 要求書作成支援（工程1）が途中です。`01_requirements/` には要求書があります。
+     > 1. 止める（`{req.next_command}` で支援を続ける）
+     > 2. 承知で進める（今ある要求書で要求分析を始める。工程1 を ✅ にする）
+
+     `1`: `stop`。`2`: 「📝 工程2: 要求書作成支援（工程1）の途中で、承知で開始（{今日の日付}）」を履歴に残し、工程1 を ✅ にして続ける。
+   - それ以外: 「要求書の編集は終わっていますか」と尋ねる。「終わった」なら工程1 を ✅ にして続ける。「まだ」なら `stop`。
+   - `req.notes` が空でなければ、上の2つの問いかけにその行をそのまま示し、「✅ にした後もこの警告は残ります。先に片付ける場合は止めてください」と添える。
+   - 工程1 を ✅ にするコマンド:
+     `{XP} update --cr-path {CR_PATH} --step 1 --state "✅ 完了" --detail "-" --keep-notes --next-command "/xddp-02-analysis {CR}"`
+
+3. **前の工程の確かめ**（`STEP_NUM` = 2 では行わない）: `prev_incomplete` か `prev_open_findings` が空でなければ、一覧を示して尋ねる。
+   空の側の行は書かない。`prev_open_findings` だけのときは、1行目を「⚠️ 前の工程に、未対応の指摘が残っています。」とする。
+   > ⚠️ 前の工程が終わっていません。
+   > - 工程{step} {name}: {state}（{detail}）
+   > - 未対応の指摘: 🔴 {critical} 件・🟡 {minor} 件（{file}）
+   >
+   > 1. 止める（前の工程を仕上げてから再実行する）
+   > 2. 承知で進める
+
+   `1`: `stop`（progress.md を変えない）。
+   `2`: 「📝 工程{STEP_NUM}: 前の工程が残ったまま、承知で開始（{今日の日付}。対象: {示した一覧を1行にしたもの}）」を履歴に残して続ける。
+
+4. **自分の工程の確かめ:** `resume.supported` が true で、`self.state` が `⬜` で始まらず、`resume.available` が true・`gate_waiting` が null でない・`TARGET_FILES` のどれかがある、のどれかに当たれば、尋ねる。
+   > この工程は途中まで進んでいます（{self.state}・{self.detail}）。
+   > 終わっている作業: {`DONE_UNITS` を「ANA の作成、AI レビュー1回目」のような言葉にしたもの。記録が無いゲート待ちでは「人のレビューの前まで」}
+   > {resume.broken が true の場合} ⚠️ 再開の記録が読めないため、終わっている作業を確かめられません。
+   > {resume.inputs_changed が空でない場合} ⚠️ 止まっている間に、元の資料が変わっています: {resume.inputs_changed}
+   > 　続きから始めると、終わっている作業にはこの変更が入りません。
+   > {OUTPUTS_CHANGED が空でない場合} ℹ️ 成果物が直されています（そのまま残します）: {OUTPUTS_CHANGED}
+   >
+   > 1. 続きから始める（終わっている作業は飛ばす）
+   > 2. {REDO_TEXT。無ければ「作り直す（今の成果物は `work/backup/` に退避する。人の修正は引き継がれない）」}
+   > 3. やめる
+   >
+   > 別のセッションでこの工程が動いていれば、「3」を選んでください。
+
+   **選択肢 `1` を出す条件:** `resume.available` が true か `gate_waiting` が null でないとき。ただし次の場合は出さない。
+   - `self.state` が `✅` で始まる: 1行目を「この工程は終わっています。」とする。
+   - `self.state` が `⏭️` で始まる: 1行目を「この工程は飛ばしています（{self.state}）。成果物は既にあります。」とする。
+   - `resume.flow_changed` が true: 「CR プロファイルの切り替えで工程の手順が変わったため、続きからは始められません」と添える。
+
+   出さないときも、番号は `2`・`3` のままにし、「続きから始めると〜」の行は書かない。
+
+   - `1`: `gate_waiting` が null でなければ `ENTRY_ACTION` = `resume_gate`、`GATE_LABEL` = `gate_waiting`。それ以外は `ENTRY_ACTION` = `resume`。
+     - `resume.inputs_changed` が空でなければ「📝 工程{STEP_NUM}: 元の資料の変更を反映せずに続きから再開（{今日の日付}。対象: {resume.inputs_changed}）」を履歴に残す。
+     - 記録が無い・壊れている（`resume.exists` が false か `resume.broken` が true）なら、下の `init` を行う。
+   - `2`: Run via Bash: `{RS} backup --cr-path {CR_PATH} --step {STEP_NUM} --files {TARGET_FILES を空白区切り}`
+     失敗したら stderr を示して停止する（退避できないまま作り直さない）。退避先を人に伝え、下の `init` を行い、`ENTRY_ACTION` = `start`。
+   - `3`: `stop`。
+
+   **`init`:** Run via Bash:
+   `{RS} init --cr-path {CR_PATH} --step {STEP_NUM} --profile {CR_PROFILE} --mode {DEVELOPMENT_MODE} --flow {FLOW}`
+   → `DONE_UNITS`・`BEGUN_UNITS`・`SAVED_NOTES`・`OUTPUTS_CHANGED` を出力の値で置き換える。失敗したら stderr を ⚠️ で示し、4つとも空にして続ける。
+
+5. 手順4 で尋ねなかったとき: `ENTRY_ACTION` = `start`。`resume.supported` が true なら、手順4 の `init` を行う。
+
+6. `STALE_REVIEWS` を決める。`ENTRY_ACTION` が `resume` 以外なら空。`resume` なら、`OUTPUTS_CHANGED` のうち次のどちらかに当たる成果物（レビューファイルは入れない）:
+   - その成果物のレビューの単位 `review:{レビューファイル}` が `DONE_UNITS` にある
+   - `gate:` で始まる単位が `DONE_UNITS` にある（ゲートより前の AI レビューは終わっている）
+
+   ただし、`gate:` で始まる単位が `DONE_UNITS` にあり、その `SAVED_NOTES` の `changed` が true で、`final:` で始まる単位が `DONE_UNITS` に無いときは空とする（この後の最終レビューが兼ねる）。
+
+7. Return.

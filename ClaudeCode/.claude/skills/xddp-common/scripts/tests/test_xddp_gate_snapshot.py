@@ -91,6 +91,48 @@ class GateSnapshotTestCase(unittest.TestCase):
         diff_result = self._run(["diff", "--snapshot", str(self.snap_path)])
         self.assertFalse(diff_result["changed"])
 
+    def _snapshot(self, *argv):
+        return self._run(["snapshot", "--root", str(self.root), "--out", str(self.snap_path), *argv])
+
+    def _diff(self, *argv):
+        return self._run(["diff", "--snapshot", str(self.snap_path), *argv])
+
+    def test_diff_with_step_and_label(self):
+        same = ["--step", "3", "--label", "Step B2"]
+        self._snapshot(*same)
+        self.assertFalse(self._diff(*same)["changed"])
+        for argv in (["--step", "2", "--label", "Step B2"], ["--step", "3", "--label", "Step A3"]):
+            with self.subTest(argv=argv):
+                r = self._diff(*argv)
+                self.assertEqual((r["changed"], r["reason"]), (True, "no-matching-snapshot"))
+        self._snapshot()  # step・label の無いスナップショット
+        self.assertEqual(self._diff(*same)["reason"], "no-matching-snapshot")
+        self.snap_path.write_text("{", encoding="utf-8")
+        self.assertEqual(self._diff(*same)["reason"], "no-matching-snapshot")
+        self.snap_path.unlink()
+        self.assertEqual(self._diff(*same)["reason"], "no-matching-snapshot")
+
+    def test_diff_only_compares_the_folder(self):
+        self._snapshot()
+        (self.root / "a.md").write_text("changed", encoding="utf-8")
+        folder = self.root / "03_change-requirements"
+        for only in ("03_change-requirements", str(folder) + "/"):
+            self.assertFalse(self._diff("--only", only)["changed"])
+        (folder / "CRS-CR-2026-999.md").write_text("changed", encoding="utf-8")
+        for only in ("03_change-requirements", str(folder)):
+            self.assertEqual(self._diff("--only", only)["changed_files"],
+                             ["03_change-requirements/CRS-CR-2026-999.md"])
+
+    def test_os_files_and_resume_record_are_ignored(self):
+        self._snapshot()
+        data = json.loads(self.snap_path.read_text(encoding="utf-8"))
+        data["files"]["old/.DS_Store"] = {"mtime": 0, "sha256": "x"}  # 除外する前に取ったスナップショット
+        self.snap_path.write_text(json.dumps(data), encoding="utf-8")
+        for name in (".DS_Store", ".step-resume-3.json", "03_change-requirements/.DS_Store",
+                     "03_change-requirements/~$CRS.xlsx"):
+            (self.root / name).write_text("x", encoding="utf-8")
+        self.assertEqual(self._diff()["changed_files"], [])
+
     def test_missing_snapshot_errors(self):
         parser = mod.build_parser()
         args = parser.parse_args(["diff", "--snapshot", str(self.root / "nope.json")])

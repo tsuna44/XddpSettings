@@ -8,13 +8,31 @@ LLM は結果JSONを確認するだけでよいようにする。
 
 Usage:
   python3 xddp_progress.py update --cr-path CR_PATH --step STEP --state STATE [--detail DETAIL] [--artifact-link LINK]
+                                  [--next-command TEXT] [--keep-notes]
+  python3 xddp_progress.py entry --cr-path CR_PATH --step STEP [--profile NAME] [--mode MODE] [--flow normal|merged]
   python3 xddp_progress.py note-add --cr-path CR_PATH --step STEP --text TEXT
-  python3 xddp_progress.py note-remove --cr-path CR_PATH --step STEP
+  python3 xddp_progress.py note-remove --cr-path CR_PATH (--step STEP | --review-file FILE)
   python3 xddp_progress.py history-add --cr-path CR_PATH --step STEP (--text TEXT | --text-stdin)
   python3 xddp_progress.py show --cr-path CR_PATH --step STEP
   python3 xddp_progress.py close-state --cr-path CR_PATH --state STATE [--detail DETAIL]
   python3 xddp_progress.py set-profile --cr-path CR_PATH --profile NAME
   python3 xddp_progress.py check-in-progress --cr-path CR_PATH
+
+update:
+  --next-command は「## 次に実行すべきコマンド」のコードブロックの中身を置き換える（節が無ければ警告して続ける）。
+  --keep-notes を付けると、✅ 完了 にしても `⚠️ 工程{STEP}:` の行を消さない。
+  再開できる工程（RESUMABLE_STEPS）を ✅・⏭️ にすると、その工程の再開の記録（xddp_resume.py）を消す。
+
+entry:
+  工程の始めの確かめに使う値を返す（progress.md は変えない）。self＝自分の状態、prev_incomplete＝表で上にある工程のうち
+  ✅・⏭️ でないもの、prev_open_findings＝実際の前の工程のレビューファイルに残る未対応の 🔴・🟡 の数（工程8 以降は数えない）、
+  gate_waiting＝人レビュー待ちのゲートのラベル（--flow merged では常に null）、req＝要求書の有無・次のコマンド・
+  `⚠️ 工程1:` の行、resume＝xddp_resume.py status の内容と supported・available。
+  Exit codes: 0=成功／1=progress.md か工程の行が無い
+
+note-remove:
+  --step は `⚠️ 工程{STEP}:` の行をすべて、--review-file は工程によらず「未解決指摘あり（FILE）」の行だけを消す。
+  Exit codes: 2=--step と --review-file の両方・どちらも無い
 
 history-add:
   「## 備考・メモ」に平文の履歴を1行足す（工程を ✅ 完了にしても消えない）。文は --text の値、または --text-stdin のときの
@@ -32,15 +50,25 @@ Output: 成功時は stdout に JSON 1オブジェクト（{"ok": true, ...}）�
 import argparse
 import datetime
 import json
+import os
 import re
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import md_tables  # noqa: E402
+import xddp_resume  # noqa: E402
 
 PROGRESS_TABLE_HEADER = "| # | 工程 | 担当 | 状態 | 詳細ステップ | 成果物 | 完了日 |"
 NOTES_HEADING = "## 備考・メモ"
 CLOSE_STATE_HEADING = "## xddp-close 進捗"
 LAST_UPDATED_PREFIX = "**最終更新：**"
 COMPLETE_STATE = "✅ 完了"
+NEXT_COMMAND_HEADING = "## 次に実行すべきコマンド"
+FINISHED_EMOJI = ("✅", "⏭️")
+# 続きから再開できる工程（作業の単位を xddp_resume.py で記録する工程）
+RESUMABLE_STEPS = ("2", "3")
 
 
 def _err(msg: str) -> None:
@@ -140,21 +168,82 @@ def _ensure_notes_section(lines: list):
     return start, start
 
 
-def _remove_warning_lines(lines: list, step: str) -> int:
+def _warning_prefix(step: str) -> str:
+    return f"⚠️ 工程{step}:"
+
+
+def _remove_note_lines(lines: list, matches) -> int:
     start, end = _find_section_bounds(lines, NOTES_HEADING)
     if start is None:
         return 0
-    prefix = f"⚠️ 工程{step}:"
     removed = 0
     i = start
     while i < end:
-        if lines[i].strip().startswith(prefix):
+        if matches(lines[i].strip()):
             del lines[i]
             end -= 1
             removed += 1
         else:
             i += 1
     return removed
+
+
+def _remove_warning_lines(lines: list, step: str) -> int:
+    prefix = _warning_prefix(step)
+    return _remove_note_lines(lines, lambda line: line.startswith(prefix))
+
+
+UNRESOLVED_NOTE_RE = re.compile(r"^⚠️ 工程[^:]+: 未解決指摘あり（(.+)）$")
+
+
+def _rel_to_cr(raw: str, cr_path: Path) -> str:
+    """レビューファイルのパスを CR フォルダからの相対パスに直す。
+
+    LLM が書くので、絶対パス・CR フォルダからの相対パス・ワークスペースからの相対パスのどれもありうる。
+    """
+    root = Path(os.path.abspath(cr_path))
+    p = Path(os.path.normpath(raw.strip().strip("`")))
+    if p.is_absolute():
+        for base, target in ((root, p), (root.resolve(), p.resolve())):
+            try:
+                return target.relative_to(base).as_posix()
+            except ValueError:
+                continue
+    if root.name in p.parts:
+        idx = len(p.parts) - 1 - p.parts[::-1].index(root.name)
+        return Path(*p.parts[idx + 1:]).as_posix()
+    return p.as_posix()
+
+
+def _code_block_bounds(lines: list, heading: str):
+    """見出しの節の最初のコードブロックの中身の範囲 (start, end)。節が無ければ None、ブロックが無ければ (節の終わり, None)。"""
+    start, end = _find_section_bounds(lines, heading)
+    if start is None:
+        return None
+    fences = [i for i in range(start, end) if lines[i].strip().startswith("```")]
+    if len(fences) < 2:
+        return end, None
+    return fences[0] + 1, fences[1]
+
+
+def _set_next_command(lines: list, text: str) -> bool:
+    bounds = _code_block_bounds(lines, NEXT_COMMAND_HEADING)
+    if bounds is None:
+        return False
+    start, end = bounds
+    command = " ".join(text.split())
+    if end is None:
+        lines[start:start] = ["```", command, "```", ""]
+    else:
+        lines[start:end] = [command]
+    return True
+
+
+def _next_command(lines: list) -> str:
+    bounds = _code_block_bounds(lines, NEXT_COMMAND_HEADING)
+    if bounds is None or bounds[1] is None:
+        return ""
+    return "\n".join(line.strip() for line in lines[bounds[0]:bounds[1]] if line.strip())
 
 
 ARTIFACT_LINK_RE = re.compile(r"^\[([^\]]+)\]\(([^)]+)\)$")
@@ -221,8 +310,17 @@ def cmd_update(args) -> None:
     cells[6] = _today() if args.state == COMPLETE_STATE else "-"
     lines[idx] = _join_row(cells)
     _update_last_updated(lines)
-    removed = _remove_warning_lines(lines, args.step) if args.state == COMPLETE_STATE else 0
+    removed = 0
+    if args.state == COMPLETE_STATE and not args.keep_notes:
+        removed = _remove_warning_lines(lines, args.step)
+    if args.next_command and not _set_next_command(lines, args.next_command):
+        link_warnings.append(f"「{NEXT_COMMAND_HEADING}」の節が無いため、次のコマンドを書けませんでした: {args.next_command}")
     _write(path, lines)
+    if args.step in RESUMABLE_STEPS and args.state.startswith(FINISHED_EMOJI):
+        try:
+            xddp_resume.remove(args.cr_path, args.step)
+        except OSError as e:
+            link_warnings.append(f"再開の記録を消せませんでした: {e}")
     for w in link_warnings:
         print(f"⚠️ {w}", file=sys.stderr)
     print(json.dumps({
@@ -244,7 +342,17 @@ def cmd_note_add(args) -> None:
 def cmd_note_remove(args) -> None:
     path = _progress_path(args.cr_path)
     lines = _read(path)
-    removed = _remove_warning_lines(lines, args.step)
+    if args.review_file is not None:
+        cr_path = Path(args.cr_path)
+        target = _rel_to_cr(args.review_file, cr_path)
+
+        def matches(line):
+            m = UNRESOLVED_NOTE_RE.match(line)
+            return bool(m) and _rel_to_cr(m.group(1), cr_path) == target
+
+        removed = _remove_note_lines(lines, matches)
+    else:
+        removed = _remove_warning_lines(lines, args.step)
     _write(path, lines)
     print(json.dumps({"ok": True, "removed_count": removed}, ensure_ascii=False))
 
@@ -310,6 +418,97 @@ def cmd_show(args) -> None:
         "ok": True, "step": cells[0], "phase": cells[1], "owner": cells[2],
         "state": cells[3], "detail": cells[4], "artifact": cells[5],
         "completed_date": cells[6],
+    }, ensure_ascii=False))
+
+
+# 工程 → (成果物のフォルダ, {repo} の階層があるか)。レビューの指摘を工程の間で引き継ぐ範囲だけを持つ
+REVIEW_DIRS = {
+    "2": ("02_analysis", False),
+    "3": ("03_change-requirements", False),
+    "4a": ("04_specout", True),
+    "5": ("05_architecture", True),
+    "6a": ("06_design", True),
+}
+CODING_STEP = "7"  # この工程より後の始めでは、前の工程の指摘を数えない（コーディング・検証には指摘の表が無い）
+GATE_WAITING_RE = re.compile(r"^(.+?):\s*人レビュー待ち$")
+OPEN_FINDING = "⬜ 未対応"
+
+
+def _open_findings(path: Path) -> tuple:
+    """レビューファイルの「## 2.」の表で、対応状況が ⬜ 未対応 の (🔴 の数, 🟡 の数)。"""
+    lines = path.read_text(encoding="utf-8").split("\n")
+    sec = md_tables.find_section(lines, md_tables.H2_NUM_RE, 2, "2")
+    critical = minor = 0
+    if not sec:
+        return critical, minor
+    severity = status = None
+    in_table = False
+    for i in range(sec[0] + 1, sec[1]):
+        if not md_tables.is_table_line(lines[i]):
+            in_table = False
+            continue
+        cells = md_tables.split_row(lines[i])
+        if not in_table:  # 表のヘッダー（「重要度の定義」の表には対応状況の列が無い）
+            in_table = True
+            severity, status = md_tables.col(cells, "重要度"), md_tables.col(cells, "対応状況")
+            continue
+        if severity is None or status is None or max(severity, status) >= len(cells):
+            continue
+        # 「✅ 対応済／⬜ 未対応／…」のままのテンプレートの行は数えない
+        if not cells[status].startswith(OPEN_FINDING) or "／" in cells[status]:
+            continue
+        if cells[severity].startswith("🔴"):
+            critical += 1
+        elif cells[severity].startswith("🟡"):
+            minor += 1
+    return critical, minor
+
+
+def _prev_open_findings(cr_path: Path, prev_steps: list) -> list:
+    if CODING_STEP in prev_steps:
+        return []
+    for step in reversed(prev_steps):
+        if step not in REVIEW_DIRS:
+            continue
+        folder, per_repo = REVIEW_DIRS[step]
+        files = sorted((cr_path / folder).glob(("*/" if per_repo else "") + "review/*review*.md"))
+        if not files:
+            continue
+        out = []
+        for f in files:
+            critical, minor = _open_findings(f)
+            if critical or minor:
+                out.append({"file": f.relative_to(cr_path).as_posix(), "critical": critical, "minor": minor})
+        return out
+    return []
+
+
+def cmd_entry(args) -> None:
+    cr_path = Path(args.cr_path)
+    lines = _read(_progress_path(args.cr_path))
+    start, end = _find_table_bounds(lines)
+    rows = [c for c in (_split_row(line) for line in lines[start:end]) if len(c) >= 5]
+    idx = next((i for i, c in enumerate(rows) if c[0] == args.step), None)
+    if idx is None:
+        _err(f"ステップ番号 {args.step} の行が見つかりません")
+    own = rows[idx]
+    resume, available = xddp_resume.compute_status(cr_path, args.step, args.profile, args.mode, args.flow)
+    gate = GATE_WAITING_RE.match(own[4]) if own[3].startswith("👀") and args.flow != "merged" else None
+    if gate and f"gate:{gate.group(1)}" in resume["done"]:
+        gate = None
+    nstart, nend = _find_section_bounds(lines, NOTES_HEADING)
+    notes = [] if nstart is None else [line.strip() for line in lines[nstart:nend]]
+    print(json.dumps({
+        "ok": True, "step": args.step,
+        "self": {"state": own[3], "detail": own[4]},
+        "prev_incomplete": [{"step": c[0], "name": c[1], "state": c[3], "detail": c[4]}
+                            for c in rows[:idx] if not c[3].startswith(FINISHED_EMOJI)],
+        "prev_open_findings": _prev_open_findings(cr_path, [c[0] for c in rows[:idx]]),
+        "gate_waiting": gate.group(1) if gate else None,
+        "req": {"exists": any(p.is_file() for p in (cr_path / "01_requirements").glob("*.md")),
+                "next_command": _next_command(lines),
+                "notes": [n for n in notes if n.startswith(_warning_prefix("1"))]},
+        "resume": {"supported": args.step in RESUMABLE_STEPS, "available": available, **resume},
     }, ensure_ascii=False))
 
 
@@ -400,7 +599,19 @@ def build_parser() -> argparse.ArgumentParser:
     p_update.add_argument("--detail", default=None,
                            help="省略時は既存の詳細ステップを変更しない（例: 🔁 差し戻し時に状態のみ更新する場合）")
     p_update.add_argument("--artifact-link", default=None)
+    p_update.add_argument("--next-command", default=None,
+                          help="「## 次に実行すべきコマンド」に書くコマンド。省略時は変えない")
+    p_update.add_argument("--keep-notes", action="store_true",
+                          help="✅ 完了 にしても ⚠️ 工程{STEP}: の行を消さない")
     p_update.set_defaults(func=cmd_update)
+
+    p_entry = sub.add_parser("entry")
+    p_entry.add_argument("--cr-path", required=True)
+    p_entry.add_argument("--step", required=True)
+    p_entry.add_argument("--profile", default=None)
+    p_entry.add_argument("--mode", default=None)
+    p_entry.add_argument("--flow", choices=xddp_resume.FLOWS, default=None)
+    p_entry.set_defaults(func=cmd_entry)
 
     p_note_add = sub.add_parser("note-add")
     p_note_add.add_argument("--cr-path", required=True)
@@ -410,7 +621,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_note_remove = sub.add_parser("note-remove")
     p_note_remove.add_argument("--cr-path", required=True)
-    p_note_remove.add_argument("--step", required=True)
+    target = p_note_remove.add_mutually_exclusive_group(required=True)
+    target.add_argument("--step")
+    target.add_argument("--review-file")
     p_note_remove.set_defaults(func=cmd_note_remove)
 
     p_history_add = sub.add_parser("history-add")
