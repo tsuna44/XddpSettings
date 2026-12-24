@@ -18,11 +18,13 @@ if openpyxl is not None:
 
 @unittest.skipIf(openpyxl is None, "openpyxl not installed")
 class TestExcelDump(unittest.TestCase):
-    def _write_and_dump(self, rows):
+    def _write_and_dump(self, rows, merges=()):
         wb = openpyxl.Workbook()
         ws = wb.active
         for row in rows:
             ws.append(row)
+        for cells in merges:
+            ws.merge_cells(cells)
         with tempfile.TemporaryDirectory() as tmp_dir:
             excel_path = Path(tmp_dir) / "test.xlsx"
             wb.save(excel_path)
@@ -34,6 +36,11 @@ class TestExcelDump(unittest.TestCase):
     def test_empty_cell_becomes_empty_string(self):
         output = self._write_and_dump([["a", None, "c"]])
         self.assertEqual(output, "a\t\tc\n")
+
+    def test_merged_cells_do_not_change_output(self):
+        # crs_md2excel.py は UR の行で C〜E、SR の行で D〜E を結合する
+        rows = [["【ユーザ要求】", "UR", "題", None, None, "確定"], ["【システム要求】", None, "SR", "題", None, "確定"]]
+        self.assertEqual(self._write_and_dump(rows, ["C1:E1", "D2:E2"]), self._write_and_dump(rows))
 
     def test_multiple_rows_and_columns(self):
         output = self._write_and_dump([["a1", "b1"], ["a2", "b2"]])

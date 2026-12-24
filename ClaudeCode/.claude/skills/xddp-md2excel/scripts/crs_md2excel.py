@@ -1,7 +1,26 @@
 """
 crs_md2excel.py — XDDP 変更要求仕様書 Markdown → Excel 変換スクリプト
 
-Usage: python crs_md2excel.py <CRS_MD_PATH> <OUTPUT_XLSX_PATH>
+Usage:
+  python crs_md2excel.py <CRS_MD_PATH> <OUTPUT_XLSX_PATH>       Excel を作る
+  python crs_md2excel.py --check-edits <XLSX> --crs <CRS_MD>    人が直したかを調べる（何も書かない）
+  python crs_md2excel.py --mark-imported <XLSX> --crs <CRS_MD>  取り込み済みにする（先に写しを残す）
+
+人が直した Excel を失わないための決まり:
+  - Excel を書くたびに、内容（全シートのセルの値とコメント。書式は含めない）と元の CRS のハッシュ、書式の版を
+    {出力先のフォルダ}/work/crs-excel-state.json に記録する。
+  - 作り直すとき、今ある Excel の内容が記録と違う（記録が無い・読めない場合を含む）なら、
+    {出力先のフォルダ}/work/crs-excel-edits/{名前}-{YYYYMMDD-HHMMSS}.xlsx に写してから書く。
+    写せなければ、上書きせずに終了コード 1。
+  - 直されておらず、これから書く内容と書式の版も同じなら、Excel を書き換えない。
+
+Output:
+  生成: stdout の1行目に `Generated: {パス}  (rows: N)`、書き換えなかったときは `Unchanged: {パス}  (rows: N)`。
+        続けて、あれば `⚠️ 直された Excel を退避しました: {パス}`、`⚠️ 高さの上限を超えて文が切れる行: …`。
+  --check-edits: {"exists": …, "edited": …, "crs_changed": …}
+        crs_changed は、Excel を作った後で CRS も変わったか（記録が無い・読めないときは true）。
+  --mark-imported: {"ok": true, "backup": 写しのパス}
+終了コード: 0＝成功、1＝実行時の誤り、2＝引数の誤り。
 
 CRS Markdown のパース自体は `xddp-common/scripts/crs_model.py`（`xddp-crs-view` と共有する
 共通パーサ）に委譲する。本ファイルは Excel レンダリングのみを担当する。
@@ -34,12 +53,14 @@ Excel row structure (6 columns: A–F):
   仕様グループ バナー行 (1行): C=【仕様グループ】  D=name
 
   UR 3〜4行セット (D9E1F2, bold):
+    全行で C〜E を結合する（値は C）
     Row1: A=【ユーザ要求】  B={CR}-UR-x  C=title  D=''  E=''  F=status
     Row2: A=''  B=理由  C=reason  ...
     Row3: A=''  B=説明  C=explanation  ...
     Row4（懸念があれば）: A=''  B=懸念・検討事項  C=kenen  ...
 
   SR 3〜4行セット (E7E6E6, bold):
+    全行で D〜E を結合する（値は D）
     Row1: A=【システム要求】  B=''  C={CR}-SR-x-y  D=title  ...  F=status
     Row2: A=''  B=''  C=理由  D=reason  ...
     Row3: A=''  B=''  C=説明  D=explanation  ...
@@ -53,14 +74,24 @@ Excel row structure (6 columns: A–F):
   SP 懸念   (FCE4D6): D=■ 懸念・検討事項  E=kenen  (省略可)
 
 Column widths: A=14, B=13, C=32, D=48, E=37.5, F=18
+行の高さは、列幅と文字数から見積もって設定する（Excel は結合セルを含む行の高さを自動調整しないため）。
 """
 
+import argparse
+import hashlib
+import json
+import math
 import os
+import re
+import shutil
 import sys
+import unicodedata
+from datetime import datetime
 from pathlib import Path
 
 import openpyxl
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+from openpyxl.utils import get_column_letter
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "xddp-common" / "scripts"))
 from crs_model import CrsStructureError, parse_crs_md  # noqa: E402
@@ -90,6 +121,16 @@ C_CATEGORY   = "2F5597"
 C_REQ_GROUP  = "8EA9DB"
 C_SPEC_GROUP = "B4C7E7"
 
+# 見た目（色・結合・列幅・行の高さ等）を変えたら上げる。内容が同じ Excel も作り直すため
+FORMAT_VERSION = 2
+
+LINE_HEIGHT = 15.0        # 1行の高さ（pt）
+MAX_ROW_HEIGHT = 409.0    # Excel の行の高さの上限（pt）
+ID_RE = re.compile(r"-(?:UR|SR|SP)-\d")
+
+STATE_FILE = "crs-excel-state.json"
+EDITS_DIR = "crs-excel-edits"
+
 def _fill(hex6): return PatternFill("solid", fgColor=hex6)
 def _al(wrap=True): return Alignment(horizontal="left", vertical="top", wrap_text=wrap, indent=0)
 def _bdr():
@@ -111,6 +152,158 @@ def _row(ws, row, values_colors_bolds, row_h=None, wrap=True):
     """Write one full row. values_colors_bolds = list of (value, color, bold)."""
     for col, (val, clr, bld) in enumerate(values_colors_bolds, 1):
         _cell(ws, row, col, val, clr, bld, row_h if col == 1 else None, wrap=wrap)
+
+
+def _merge_rows(ws, start, end, first_col, last_col=5):
+    """start 以上 end 未満の各行で、first_col〜last_col を1つに結合する。"""
+    for row in range(start, end):
+        ws.merge_cells(start_row=row, end_row=row, start_column=first_col, end_column=last_col)
+
+
+# ── 行の高さ ──────────────────────────────────────────────────────────────────
+
+def _line_count(text, width):
+    """幅 width（半角の文字数）で折り返したときの行数の見積もり。全角・Ambiguous は 2 と数える。"""
+    usable = max(width - 1, 2)   # セルの左右の余白の分
+    total = 0
+    for line in str(text).splitlines() or [""]:
+        w = sum(2 if unicodedata.east_asian_width(c) in "WFA" else 1 for c in line)
+        total += max(1, math.ceil(w / usable))
+    return total
+
+
+def fit_row_height(ws, row, spans, minimum=LINE_HEIGHT):
+    """行の高さを、入っている文に合わせて設定する。
+    spans = [(列, 幅)]。結合した列は幅の合計を渡す。Excel の上限を超えて文が切れるなら True を返す。"""
+    lines = max((_line_count(ws.cell(row, col).value, width) for col, width in spans
+                 if ws.cell(row, col).value not in (None, "")), default=1)
+    need = max(minimum, lines * LINE_HEIGHT)
+    ws.row_dimensions[row].height = min(need, MAX_ROW_HEIGHT)
+    return need > MAX_ROW_HEIGHT
+
+
+def _fit_sheet(ws):
+    """シートの全行の高さを設定し、上限を超えた行の番号を返す。設定済みの高さは最小値として残す。"""
+    widths = {c: ws.column_dimensions[get_column_letter(c)].width for c in range(1, ws.max_column + 1)}
+    merged = {(m.min_row, m.min_col): sum(widths[c] for c in range(m.min_col, m.max_col + 1))
+              for m in ws.merged_cells.ranges}
+    over = []
+    for row in range(1, ws.max_row + 1):
+        spans = [(c, merged.get((row, c), w)) for c, w in widths.items()]
+        if fit_row_height(ws, row, spans, ws.row_dimensions[row].height or LINE_HEIGHT):
+            over.append(row)
+    return over
+
+
+def _row_labels(ws, rows):
+    """行番号を、その行が属する UR・SR・SP の ID に置き換える。ID の無い行は「シート名 N行目」。"""
+    def block_id(r):
+        """ブロックの先頭行なら ID、ID を持たない区切りの行なら ""、どちらでもなければ None。"""
+        a = str(ws.cell(r, 1).value or "")
+        if a in ("【ユーザ要求】", "【システム要求】", "【仕様】"):
+            return next((str(ws.cell(r, c).value) for c in (2, 3)
+                         if ID_RE.search(str(ws.cell(r, c).value or ""))), "")
+        if a or ws.cell(r, 2).value == "【要求グループ】" or ws.cell(r, 3).value == "【仕様グループ】":
+            return ""
+        return None
+
+    labels, current = {}, ""
+    for r in range(1, ws.max_row + 1):
+        found = block_id(r)
+        if found is not None:
+            current = found
+        elif ws.cell(r + 1, 1).value == "【仕様】":   # SP のタイトル行は ID の行の1つ上にある
+            current = block_id(r + 1)
+        labels[r] = current
+    return list(dict.fromkeys(labels[r] or f"{ws.title} {r}行目" for r in rows))
+
+
+# ── 人が直した Excel の照合と退避 ─────────────────────────────────────────────
+
+def _content_hash(path):
+    """Excel の全シートのセルの値とコメントのハッシュ。書式は含めない（保存し直しただけでは変わらない）。"""
+    wb = openpyxl.load_workbook(path)
+    content = []
+    for ws in wb.worksheets:
+        cells = []
+        for row in ws.iter_rows():
+            for c in row:
+                note = c.comment.text if c.comment else ""
+                if c.value in (None, "") and not note:
+                    continue
+                value = "" if c.value is None else str(c.value)
+                cells.append([c.coordinate] + [s.replace("\r\n", "\n").replace("\r", "\n") for s in (value, note)])
+        content.append([ws.title, cells])
+    wb.close()
+    return hashlib.sha256(json.dumps(content, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def _file_hash(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def _state_path(xlsx):
+    return Path(xlsx).parent / "work" / STATE_FILE
+
+
+def _load_state(xlsx):
+    """この Excel の記録。無い・読めない・別のファイルの記録なら空。"""
+    try:
+        state = json.loads(_state_path(xlsx).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(state, dict) or state.get("file") != Path(xlsx).name:
+        return {}
+    return state
+
+
+def _save_state(xlsx, content, crs, fmt):
+    path = _state_path(xlsx)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps({"file": Path(xlsx).name, "content_sha256": content, "crs_sha256": crs,
+                               "format_version": fmt}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def _is_edited(xlsx, state):
+    if not state.get("content_sha256"):
+        return True
+    try:
+        return _content_hash(xlsx) != state["content_sha256"]
+    except Exception:  # noqa: BLE001 — 壊れた Excel の例外は種類が決まらない。読めなければ直されたものとして残す
+        return True
+
+
+def _backup(xlsx):
+    """Excel を work/crs-excel-edits/ に写し、写しのパスを返す。"""
+    src = Path(xlsx)
+    folder = src.parent / "work" / EDITS_DIR
+    folder.mkdir(parents=True, exist_ok=True)
+    base = f"{src.stem}-{datetime.now():%Y%m%d-%H%M%S}"
+    dst, n = folder / f"{base}{src.suffix}", 2
+    while dst.exists():
+        dst, n = folder / f"{base}-{n}{src.suffix}", n + 1
+    shutil.copy2(src, dst)
+    return dst
+
+
+def check_edits(xlsx, crs_md):
+    state = _load_state(xlsx)
+    exists = Path(xlsx).exists()
+    try:
+        crs_changed = _file_hash(crs_md) != state.get("crs_sha256")
+    except OSError:
+        crs_changed = True
+    return {"exists": exists, "edited": exists and _is_edited(xlsx, state), "crs_changed": crs_changed}
+
+
+def mark_imported(xlsx, crs_md):
+    content, crs = _content_hash(xlsx), _file_hash(crs_md)
+    fmt = _load_state(xlsx).get("format_version")
+    backup = _backup(xlsx)
+    _save_state(xlsx, content, crs, fmt)
+    return {"ok": True, "backup": str(backup)}
 
 
 # ── Public API ────────────────────────────────────────────────────────────────
@@ -154,6 +347,7 @@ def add_ur_row(ws, row, ur_id, title, reason, explanation="", status="", kenen="
               ("",                  C_UR, True),
               ("",                  C_UR, True)])
         r += 1
+    _merge_rows(ws, row, r, 3)
     return r
 
 
@@ -191,6 +385,7 @@ def add_sr_row(ws, row, sr_id, title, reason, explanation="", status="", kenen="
               ("",                  C_SR, True),
               ("",                  C_SR, True)])
         r += 1
+    _merge_rows(ws, row, r, 4)
     return r
 
 
@@ -244,8 +439,7 @@ def add_sp_rows(ws, start_row, sp_id, title, before, after, biko="", kenen="", s
           (title,   C_SP, False),
           ("",      C_SP, False),
           ("",      C_SP, False),
-          ("",      C_SP, False)],
-         wrap=False)
+          ("",      C_SP, False)])
     r += 1
 
     if spec:
@@ -487,6 +681,7 @@ def _add_sp_list(ws, r, sp_list):
 
 def build_excel_from_md(md_path: str, out_path: str) -> None:
     """CRS Markdown を Excel に変換して out_path に保存する。"""
+    crs_hash = _file_hash(md_path)
     data = parse_crs_md(md_path)
 
     wb = openpyxl.Workbook()
@@ -526,21 +721,76 @@ def build_excel_from_md(md_path: str, out_path: str) -> None:
     if data['history']:
         add_history_sheet(wb, data['history'])
 
-    wb.save(out_path)
-    print(f"Generated: {out_path}  (rows: {r - 1})")
+    too_long = [label for sheet in wb.worksheets for label in _row_labels(sheet, _fit_sheet(sheet))]
+    changed, backup = _write_workbook(wb, out_path, crs_hash)
+
+    print(f"{'Generated' if changed else 'Unchanged'}: {out_path}  (rows: {r - 1})")
+    if backup:
+        print(f"⚠️ 直された Excel を退避しました: {backup}")
+    if too_long:
+        print(f"⚠️ 高さの上限を超えて文が切れる行: {'、'.join(too_long)}")
+
+
+def _write_workbook(wb, out_path, crs_hash):
+    """人が直した Excel を退避してから書く。(書き換えたか, 退避先か None) を返す。"""
+    out = Path(out_path)
+    tmp = _state_path(out).with_name(f"tmp-{out.stem}.xlsx")   # openpyxl は .xlsx 以外の拡張子を読まない
+    tmp.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        wb.save(tmp)
+        content = _content_hash(tmp)
+        backup = None
+        if out.exists():
+            state = _load_state(out)
+            if _is_edited(out, state):
+                backup = _backup(out)
+            elif state["content_sha256"] == content and state.get("format_version") == FORMAT_VERSION:
+                if state.get("crs_sha256") != crs_hash:
+                    _save_state(out, content, crs_hash, FORMAT_VERSION)
+                return False, None
+        os.replace(tmp, out)
+        _save_state(out, content, crs_hash, FORMAT_VERSION)
+        return True, backup
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 # ── Entry point ──────────────────────────────────────────────────────────────
 
-if __name__ == "__main__":
-    if len(sys.argv) < 3:
-        sys.exit("Usage: python crs_md2excel.py <CRS_MD_PATH> <OUTPUT_XLSX_PATH>")
-    md_path, out_path = sys.argv[1], sys.argv[2]
-    if not out_path.lower().endswith(".xlsx"):
-        sys.exit(f"Error: OUTPUT_XLSX_PATH must end with .xlsx — got: {out_path!r}")
-    if not os.path.exists(md_path):
-        sys.exit(f"Error: Markdown file not found: {md_path!r}")
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("md_path", nargs="?", metavar="CRS_MD_PATH")
+    ap.add_argument("out_path", nargs="?", metavar="OUTPUT_XLSX_PATH")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--check-edits", metavar="XLSX")
+    mode.add_argument("--mark-imported", metavar="XLSX")
+    ap.add_argument("--crs", metavar="CRS_MD")
+    a = ap.parse_args(argv)
+
+    xlsx = a.check_edits or a.mark_imported
+    if xlsx:
+        if not a.crs or a.md_path:
+            ap.error("--check-edits・--mark-imported には --crs だけを付けてください")
+        try:
+            result = check_edits(xlsx, a.crs) if a.check_edits else mark_imported(xlsx, a.crs)
+        except Exception as e:  # noqa: BLE001 — 壊れた Excel の例外は種類が決まらない
+            sys.exit(f"Error: {xlsx} を処理できませんでした: {e}")
+        print(json.dumps(result, ensure_ascii=False))
+        return
+
+    if not a.md_path or not a.out_path or a.crs:
+        ap.error("CRS_MD_PATH と OUTPUT_XLSX_PATH を指定してください")
+    if not a.out_path.lower().endswith(".xlsx"):
+        sys.exit(f"Error: OUTPUT_XLSX_PATH must end with .xlsx — got: {a.out_path!r}")
+    if not os.path.exists(a.md_path):
+        sys.exit(f"Error: Markdown file not found: {a.md_path!r}")
     try:
-        build_excel_from_md(md_path, out_path)
+        build_excel_from_md(a.md_path, a.out_path)
     except CrsStructureError as e:   # 親の無い UR・SR・SP がある。出力ファイルは書かない（前の版は残る）
         sys.exit(str(e))
+    except OSError as e:   # 退避できない・書き込めない
+        sys.exit(f"Error: Excel を書けませんでした: {e}")
+
+
+if __name__ == "__main__":
+    main()
