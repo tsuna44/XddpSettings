@@ -22,7 +22,7 @@ CRS_FULL = f"""# CRS
 
 ## 1. 概要
 
-## 2. USDM 要求仕様
+## 2. 要求と仕様（USDM）
 
 ### ＜機能要求＞
 
@@ -438,6 +438,10 @@ class GuardTestCase(Base):
     def test_cr_missing(self):
         self.w("03_change-requirements/CRS-CR-T.md", CRS_DROPPED + "\n- **SP-009-001.010**: z\n")
         self._expect_guard()
+
+    def test_sp_item_outside_section2_is_dropped(self):
+        self.w("03_change-requirements/CRS-CR-T.md", CRS_DROPPED + f"\n## 6. 気づき\n\n- **{SP2}**: 外\n")
+        self.assertIn(SP2, self.scan()["dropped_ids"])
 
     def test_no_sp(self):
         self.w("03_change-requirements/CRS-CR-T.md", "# CRS\n\n## 2. USDM\n\n#### CR-T-UR-001 a\n")

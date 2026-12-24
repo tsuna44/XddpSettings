@@ -87,8 +87,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import chd_files  # noqa: E402
 import crs_added_refs as car  # noqa: E402
+import crs_model  # noqa: E402
 import md_tables as mt  # noqa: E402
-from artifact_lint import CRS_SP_ITEM_NO_CR_RE, CRS_SP_ITEM_RE  # noqa: E402
 from crs_dropped_refs import InputError, id_re, ids_in, read_crs_ids  # noqa: E402
 
 RECORD_DIR = Path("03_change-requirements") / "work" / "crs-rewrites"
@@ -96,10 +96,7 @@ RECORDS_FILE = "records.json"
 DEFERRED_FILE = "deferred.json"
 CONSUMER_RE = re.compile(r"^(dsn|chd|tsp|code):(.+)$")
 
-SPEC_GROUP_RE = re.compile(r"^\*\*＜.+＞\*\*\s*$")
-HRULE_RE = re.compile(r"^\s*-{3,}\s*$")
 FIELD_RE = re.compile(r"^\s*[-*+]\s+\*\*([^*：:]+?)(?:[：:]\*\*|\*\*\s*[：:])")
-SP_TITLE_RE = re.compile(r"^\s*-\s+\*\*\S+\*\*[：:]\s*(.*)$")
 MD_MARK_RE = re.compile(r"\*\*|__|`|~~")
 LIST_MARK_RE = re.compile(r"^\s*[-*+]\s+")
 SPACE_RE = re.compile(r"\s+")
@@ -133,39 +130,28 @@ def sha_of(lines: list) -> str:
 
 
 def sp_bodies(crs_lines: list, sp_ids: set) -> dict:
-    """SP-ID → {"title", "text"（生の行）}。sp_ids にある SP だけ。"""
+    """SP-ID → {"title", "text"（生の行）}。sp_ids にある SP だけ。
+
+    SP の行の範囲は crs_model.read_usdm が決める。備考・懸念・検討事項・ステータスの項目（続きの行を含む）は除く。
+    """
     out = {}
-    i = 0
-    n = len(crs_lines)
-    while i < n:
-        m = CRS_SP_ITEM_RE.match(crs_lines[i])
-        if not m or m.group(1) not in sp_ids:
-            i += 1
+    for sp in crs_model.read_usdm(crs_lines).sps:
+        if sp.sp_id not in sp_ids:
             continue
-        sp = m.group(1)
-        tm = SP_TITLE_RE.match(crs_lines[i])
-        title = tm.group(1).strip() if tm else ""
-        text = [crs_lines[i].rstrip()]
+        text = [crs_lines[sp.start].rstrip()]
         skip = False
-        j = i + 1
-        while j < n:
-            ln = crs_lines[j]
-            if (CRS_SP_ITEM_RE.match(ln) or CRS_SP_ITEM_NO_CR_RE.match(ln) or mt.HEADING_RE.match(ln)
-                    or SPEC_GROUP_RE.match(ln) or HRULE_RE.match(ln)):
-                break
+        for ln in crs_lines[sp.start + 1:sp.end]:
             f = FIELD_RE.match(ln)
             if f:
                 skip = _excluded_field(f.group(1))
             if not skip:
                 text.append(ln.rstrip())
-            j += 1
         while text and not text[-1].strip():
             text.pop()
-        if sp in out:
-            out[sp]["text"].extend(text)
+        if sp.sp_id in out:
+            out[sp.sp_id]["text"].extend(text)
         else:
-            out[sp] = {"title": title, "text": text}
-        i = j
+            out[sp.sp_id] = {"title": sp.title, "text": text}
     return out
 
 
@@ -175,8 +161,7 @@ class Crs:
         rx = id_re(cr)
         sp_ids = {i for i in ids if "-SP-" in i and rx.fullmatch(i)}
         lines = (cr_path / "03_change-requirements" / f"CRS-{cr}.md").read_text(encoding="utf-8").split("\n")
-        sec = mt.find_section(lines, mt.H2_NUM_RE, 2, "2")
-        self.bodies = sp_bodies(lines[sec[0]:sec[1]] if sec else [], sp_ids)
+        self.bodies = sp_bodies(lines, sp_ids)
         self.sps = sorted(self.bodies)
 
     def sha(self, sp: str) -> str:

@@ -1362,7 +1362,7 @@ CRS_TRACE = """# 変更要求仕様書
 
 ## 1. 文書概要
 
-## 2. USDM 要求仕様
+## 2. 要求と仕様（USDM）
 
 ### ＜機能要求＞
 
@@ -1395,7 +1395,7 @@ CRS_NO_SEC2 = """# 変更要求仕様書
 # §2 に形式B の SP があるが、SP の行が CRS_SP_ITEM_RE の形でない CRS。
 CRS_SP_BAD_FORMAT = """# 変更要求仕様書
 
-## 2. USDM 要求仕様
+## 2. 要求と仕様（USDM）
 
 #### CR-2026-970-UR-001 テスト用UR
 
@@ -1405,7 +1405,7 @@ CRS_SP_BAD_FORMAT = """# 変更要求仕様書
 # §2 に SP が無い CRS（UR・SR だけ）。
 CRS_NO_SP = """# 変更要求仕様書
 
-## 2. USDM 要求仕様
+## 2. 要求と仕様（USDM）
 
 #### CR-2026-970-UR-001 テスト用UR
 
@@ -1603,7 +1603,7 @@ class TestTraceIds(unittest.TestCase):
         for phase in ("04", "09"):
             ws = self._mkart(self._ws(crs=CRS_NO_SEC2), phase)
             v, a = self._trace(ws, phase)
-            self.assertTrue(any("strict" in x for x in v), phase)  # _parse_crs の全文で期待値を求める
+            self.assertTrue(any("strict" in x for x in v), phase)  # crs_model.crs_sp_ids の全文で期待値を求める
             self.assertTrue(any("§2 から ID を取れない" in x for x in a), phase)
         ws = self._mkart(self._ws(crs=CRS_NO_SEC2), "06")
         v, a = self._trace(ws, "06")
@@ -1629,7 +1629,7 @@ class TestTraceIds(unittest.TestCase):
         self.assertEqual(len(v), 1)
         self.assertIn("CR-2026-970-SP-001-001.003", v[0])
         self.assertNotIn("CR-2026-970-SP-001-001.002", v[0])
-        # 06: 04 と同じ SP 項目（artifact_lint.crs_sp_ids）なので、項目全体を消した .002 は入らない
+        # 06: 04 と同じ SP 項目（crs_model.crs_sp_ids）なので、項目全体を消した .002 は入らない
         self.assertEqual(sf._expected_strict_sps("06", CRS_STRUCK.split("\n"), TRACE_CR),
                          {"CR-2026-970-SP-001-001.001", "CR-2026-970-SP-001-001.003"})
         # 09: 印だけの SP を §2 の理由つきで外すと advisory、理由なしで外すと違反

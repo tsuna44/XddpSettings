@@ -16,7 +16,6 @@ Usage:
   fixed    : `確定` を含む
   unset    : 空（ステータスの行が無い場合を含む）
   unknown  : それ以外
-`ur_id` が空の UR（親 UR を持たない SR のまとまりを表す仮の UR）は数えない（配下の SR・SP は数える）。
 
 「5. 未決事項」の行のうち、いずれかのセルに `{` を含む行（見本の行）と、全てのセルが空とみなす値
 （空文字列・`-`・`—`・`なし`・`（なし）`・`該当なし`）の行は数えない。
@@ -36,7 +35,7 @@ Output（stdout に JSON 1オブジェクト。終了コード 0・1 のとき�
 Exit codes:
   0 : open_count が 0
   1 : open_count が 1 以上
-  2 : 使用法の誤り、ファイルが無い・読めない、parse_crs_md が例外を投げた
+  2 : 使用法の誤り、ファイルが無い・読めない、parse_crs_md が例外を投げた（親の無い UR・SR・SP 等）
       （stderr にメッセージ。stdout には何も出さない）
 """
 
@@ -85,8 +84,7 @@ def classify_status(status: str) -> str:
 def _iter_items(urs):
     """CRS の出現順に (level, id, title, status, kenen) を返す。"""
     for ur in urs:
-        if ur.ur_id:
-            yield "UR", ur.ur_id, ur.title, ur.status, ur.kenen
+        yield "UR", ur.ur_id, ur.title, ur.status, ur.kenen
         for sp in ur.direct_sp_list:
             yield "SP", sp.sp_id, sp.title, sp.status, sp.kenen
         for sr in ur.sr_list:

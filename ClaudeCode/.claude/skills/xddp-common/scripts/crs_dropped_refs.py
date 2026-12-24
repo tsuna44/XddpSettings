@@ -64,8 +64,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import artifact_lint  # noqa: E402
 import chd_files  # noqa: E402
+import crs_model  # noqa: E402
 import md_tables  # noqa: E402
 from md_tables import (  # noqa: E402,F401
     H2_NUM_RE, H3_NUM_RE, HEADING_RE, HISTORY_HEADING_RE, INT_RE, SEP_ROW_RE, VERSION_LINE_RE,
@@ -872,7 +872,7 @@ def read_crs_ids(cr_path: Path, cr: str) -> set:
     lines = crs.read_text(encoding="utf-8").split("\n")
     if not any(re.match(r"^## 2\.", ln) for ln in lines):
         raise InputError(f"CRS に「## 2.」の節がありません: {crs}")
-    got = artifact_lint.crs_ids(lines)
+    got = crs_model.crs_ids(lines)
     if got["cr_missing"]:
         raise InputError("CRS に CR プレフィクスを欠く ID があります（CRS の ID を読めないので派生を行いません）: "
                          + ", ".join(got["cr_missing"]))

@@ -97,6 +97,7 @@ Read the target file. Apply each item in OPEN_ITEMS:
 - Minimal, targeted edits only — do not rewrite unaffected sections.
 - Maintain document structure, numbering, and TM consistency.
 - `DOC_TYPE` が `req` で、UR・SR・SP をやめる項目は、`~/.claude/skills/xddp-03-req/templates/03_change-req-spec-template.md` の記述ルール「削除」に従って削除する（取り消し線で残さない。「## 5. Increment version」の変更履歴の行に、消した ID・タイトル・理由を書く）。
+- `DOC_TYPE` が `req` で、L15（親の無い UR・SR・SP）の指摘は、同じテンプレートの記述ルール「親の無い UR・SR・SP」に従って直す。番号と違う親に入れるか、番号から親を求められないときの親、UR の ID の無い見出しをどの UR にするか決まらないときは、人に尋ねる。
 
 ## 3.5. Ensure output directory exists
 

@@ -20,7 +20,7 @@ SPX = "CR-T-SP-002-001.010"   # 足した UR の SP
 
 CRS = f"""# CRS
 
-## 2. USDM 要求仕様
+## 2. 要求と仕様（USDM）
 
 ### ＜機能要求＞
 
@@ -207,6 +207,17 @@ class Base(unittest.TestCase):
     def add_repo_b(self, rows, sections=None, name="CHD-CR-T-UR-001.md", ur=UR1):
         self.w("06_design/repoB/CHD-CR-T.md", index([idx_row(ur, name)]))
         self.w(f"06_design/repoB/{name}", chd(ur, sections or [], rows))
+
+
+class ScanGuardTest(Base):
+    def test_orphan_stops_with_reason(self):
+        self.w("03_change-requirements/CRS-CR-T.md",
+               CRS.replace(f"#### {UR1}", f"- **{CR}-SP-001-001.040**: 早い\n\n#### {UR1}"))
+        code, out = self.run_cli("scan", "--cr-path", str(self.cp), "--cr", CR, "--repos", "repoA",
+                                 "--max-sp-per-file", "10")
+        self.assertEqual((code, out), (1, None))
+        self.assertIn(f"{CR}-SP-001-001.040", self.last_err)
+        self.assertIn(f"番号に合う親 {SR1} は CRS にあります", self.last_err)
 
 
 class ScanChdTest(Base):

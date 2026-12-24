@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import arch_sp_funcmap as mod  # noqa: E402
 
-CRS = """## 2. USDM 要求仕様
+CRS = """## 2. 要求と仕様（USDM）
 
 ### ＜機能要求＞
 
@@ -80,7 +80,7 @@ class ArchSpFuncmapTestCase(unittest.TestCase):
         self.assertEqual(r["extra"], [])
 
     def test_crs_without_sp(self):
-        r = self._run(crs="## 2. USDM 要求仕様\n\nSP なし\n")
+        r = self._run(crs="## 2. 要求と仕様（USDM）\n\nSP なし\n")
         self.assertEqual(r["crs_count"], 0)
         self.assertEqual(r["missing"], [])
 

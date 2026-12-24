@@ -411,10 +411,10 @@ graph TD
             args.func(args)
 
 
-# ── CRS 構造チェック（L1〜L14）用フィクスチャ ──────────────────────────────────
+# ── CRS 構造チェック（L1〜L15）用フィクスチャ ──────────────────────────────────
 # ID 形式は形式 B（CR 名前空間先頭。例 CR-2026-970-UR-001）。
 
-CRS_CLEAN = """## 2. USDM 要求仕様
+CRS_CLEAN = """## 2. 要求と仕様（USDM）
 
 ### ＜機能要求＞
 
@@ -668,6 +668,52 @@ class CrsLintTestCase(unittest.TestCase):
         self.assertEqual(result["crs"]["issues"], [])
         # 新形式（CR プレフィクス付き）は L13 を発火しない（no-fire）
         self.assertNotIn("L13", self._checks(result))
+
+    # ── L15（親の無い UR・SR・SP）──
+    ORPHANS = ("### ＜機能要求＞\n\n- **CR-T-SP-001-001.010**: 早い\n  - **After：** x\n\n"
+               "###### CR-T-SR-002-001 早い\n\n- **CR-T-SP-002-001.010**: 下\n  - **After：** y\n\n"
+               "#### CR-T-UR-001 一つめ\n\n- **理由：** r\n")
+
+    def _of(self, content, check):
+        return [i for i in self._run_crs(content)["crs"]["issues"] if i["check"] == check]
+
+    def test_l15_matches_parse_error(self):
+        got = self._of("## 2. 要求と仕様（USDM）\n\n" + self.ORPHANS, "L15")
+        # 親の無い SR の下の SP は挙がらない
+        self.assertEqual([(i["level"], i["id"]) for i in got],
+                         [("error", "CR-T-SP-001-001.010"), ("error", "CR-T-SR-002-001")])
+        with self.assertRaises(ValueError) as cm:
+            mod.crs_model.parse_crs_md(str(self.root / "CRS.md"))
+        for i in got:
+            self.assertIn("- " + i["message"], str(cm.exception).split("\n"))
+
+    def test_l15_ur_before_first_category(self):
+        ur = "#### CR-T-UR-001 一つめ\n\n- **理由：** r\n\n"
+        self.assertEqual([i["id"] for i in self._of(ur + "### ＜機能要求＞\n", "L15")], ["CR-T-UR-001"])
+        checks = self._checks(self._run_crs(ur))      # カテゴリが0件なら L8 だけ
+        self.assertIn("L8", checks)
+        self.assertNotIn("L15", checks)
+
+    def test_l15_h4_without_ur_id(self):
+        text = "### ＜機能要求＞\n\n#### 対象外の宣言\n\n###### CR-T-SR-009-001 x\n\n- **理由：** r\n"
+        issues = self._run_crs(text)["crs"]["issues"]
+        self.assertEqual([(i["check"], i["id"]) for i in issues], [("L15", "対象外の宣言")])   # ID の空の L2 も出ない
+        fixed = text.replace("対象外の宣言", "CR-T-UR-009 x を今回の CR の対象外にしたい\n\n- **理由：** r")
+        self.assertEqual(self._run_crs(fixed)["crs"]["issues"], [])
+
+    def test_ur_without_cr_prefix_is_l13_only(self):
+        issues = self._run_crs("### ＜機能要求＞\n\n#### UR-001 一つめ\n")["crs"]["issues"]
+        self.assertEqual([i["check"] for i in issues], ["L13"])
+
+    def test_l13_outside_section2(self):
+        got = self._of(CRS_CLEAN + "\n## 6. 気づき\n\n- **SP-009-001.010**: 外\n", "L13")
+        self.assertEqual([i["id"] for i in got], ["SP-009-001.010"])
+
+    def test_section2_title_does_not_matter(self):
+        self.assertEqual(CRS_CLEAN.count("## 2. 要求と仕様（USDM）"), 1)
+        for text in (CRS_CLEAN, CRS_CLEAN + "\n#### 宣言\n"):
+            old = text.replace("## 2. 要求と仕様（USDM）", "## 2. USDM 要求仕様")
+            self.assertEqual(self._run_crs(text)["crs"], self._run_crs(old)["crs"])
 
     def test_non_crs_doc_type_skips(self):
         result = self._run_crs(CRS_CLEAN, doc_type="ANA")
@@ -1114,46 +1160,7 @@ SPO_RUNS_UNADOPTED = json.dumps({"cr": "CR-2026-970", "repo": "repoA", "runs": [
 
 
 class SpIdReaderTestCase(unittest.TestCase):
-    """SP-ID を読む公開関数（SPO 検査 F1 と工程5 の arch_sp_funcmap.py が共有する）。"""
-
-    CRS = """## 2. USDM 要求仕様
-
-### ＜機能要求＞
-
-#### CR-T-UR-001 一つめ
-
-- **理由：** r
-
-##### ＜グループ＞
-
-- **分割軸：** 構成分割
-
-###### CR-T-SR-001-001 下位
-
-- **理由：** r
-
-**＜仕様＞**
-
-- **CR-T-SP-001-001.010**: a
-  - **After：** x
-- **CR-T-SP-001-001.020**: b
-  - **After：** y
-
-#### CR-T-UR-002 二つめ（1階層。SR を作らない）
-
-- **理由：** r
-
-**＜仕様＞**
-
-- **CR-T-SP-002-001.010**: c
-  - **After：** z
-
-## 3. 補足
-
-| ID | 備考 |
-|---|---|
-| CR-T-SP-009-009.010 | 表の行は SP ではない |
-"""
+    """funcmap の SP-ID を読む公開関数（SPO 検査 F1 と工程5 の arch_sp_funcmap.py が共有する）。"""
 
     FUNCMAP = """# funcmap
 
@@ -1164,25 +1171,6 @@ class SpIdReaderTestCase(unittest.TestCase):
 | CR-T-SP-001-001.010 | b.c |
 | `CR-T-SP-002-001.010` | c.c |
 """
-
-    def test_crs_sp_ids_list_items_only(self):
-        self.assertEqual(mod.crs_sp_ids(self.CRS.split("\n")),
-                         ["CR-T-SP-001-001.010", "CR-T-SP-001-001.020", "CR-T-SP-002-001.010"])
-
-    def test_crs_sp_ids_dedup(self):
-        crs = self.CRS + "\n- **CR-T-SP-001-001.010**: dup\n"
-        self.assertEqual(mod.crs_sp_ids(crs.split("\n")).count("CR-T-SP-001-001.010"), 1)
-
-    def test_crs_ids(self):
-        got = mod.crs_ids(self.CRS.split("\n"))
-        self.assertEqual(got["ur"], ["CR-T-UR-001", "CR-T-UR-002"])
-        self.assertEqual(got["sp"], ["CR-T-SP-001-001.010", "CR-T-SP-001-001.020", "CR-T-SP-002-001.010"])
-        self.assertEqual(got["cr_missing"], [])
-        self.assertTrue(all(s.startswith("CR-T-SR-") for s in got["sr"]))
-
-    def test_crs_ids_cr_missing(self):
-        crs = self.CRS + "\n- **SP-003-001.010**: no prefix\n"
-        self.assertEqual(mod.crs_ids(crs.split("\n"))["cr_missing"], ["SP-003-001.010"])
 
     def test_funcmap_sp_ids(self):
         self.assertEqual(mod.funcmap_sp_ids(self.FUNCMAP.split("\n")),
@@ -1663,6 +1651,10 @@ class IdsTestCase(unittest.TestCase):
         r = mod.lint_file(self._write(self.cr / "03_change-requirements" / f"CRS-{self.CR}.md", crs), "CRS")
         self.assertIn("L13", [i["check"] for i in r["crs"]["issues"]])
         self.assertEqual(r["ids"]["issues"], [])
+
+    def test_i3_sp_item_outside_section2_is_not_in_crs(self):
+        crs = self._crs("- **CR-2026-970-SP-009-001.010**: 2章の外の項目")
+        self.assertEqual(self._errs(crs, "CRS"), [("I3", "CR-2026-970-SP-009-001.010")])
 
     def test_i1_full_ids_and_placeholders_pass(self):
         self.assertEqual(self._errs(self._chd(

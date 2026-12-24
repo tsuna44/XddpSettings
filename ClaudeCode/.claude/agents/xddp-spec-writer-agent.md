@@ -124,6 +124,18 @@ You are an XDDP change requirements specification expert with deep knowledge of 
 - In the「7. 変更履歴」row for this version, write each deleted ID with its title and the reason (e.g. `{CR_NUMBER}-SP-001-001.020「{タイトル}」を削除（{理由}）`), so that a human can see what was dropped without opening an older version.
 - To correct the content of an item, rewrite it in place and keep its ID. Deleting is only for an item that is dropped.
 
+### Items without a Parent (all modes)
+- Never leave an SR or SP outside a UR, or a UR outside a category heading (artifact_lint L15; the Excel cannot be generated and process step 7 stops). Every `####` heading must carry a UR ID. This also applies to an out-of-scope declaration written as an SR: create a UR for it (e.g. 「{対象} を今回の CR の対象外にしたい」, with its 理由) and put the SR under it, even if ANA says not to count it as a UR.
+- To fix one, derive the parent from the ID number (`…-SP-001-002.010` → `…-SR-001-002` → `…-UR-001`):
+  - The parent exists in the CRS → move the item under it. Keep the ID.
+  - The SR does not exist but the UR does, and that UR has no SR (1-level pattern) → move the SP directly under the UR. Keep the ID.
+  - Otherwise → add only what is missing (the SR alone if the UR exists; the UR and, for an SP, its SR if neither exists) with that number and move the item under it; infer its content from its children, the requirements and ANA (if provided), set its ステータス to `🔍 要検討`, and write in 懸念・検討事項 that the parent was missing and was filled in. In「3.1 要求〜仕様 対応表」, fix the parent columns of the children's existing rows; add a row only when there is none.
+  - The parent cannot be derived from the ID → leave the item as it is and report it; a human decides the parent.
+  - A UR heading whose ID lacks the CR prefix (`#### UR-001 …`, artifact_lint L13) → add the prefix and keep the number; do the same for SRs/SPs under it that lack it.
+  - Any other `####` heading without a UR ID → if the numbers of the SRs/SPs under it all point to one UR and that UR is not in the CRS, turn the heading into that UR (keep the SR/SP IDs; write the title in the 「〜したい」 form and a 理由; set ステータス to `🔍 要検討`; update「3.1 要求〜仕様 対応表」the same way as above). Otherwise leave it and report it; a human decides.
+  - A UR outside a category → move it under `### ＜機能要求＞` or `### ＜非機能要求＞`. Keep the ID.
+- Do not move an item to a parent that does not match its number on your own; a human decides that. When a human has decided it, give the item a new ID under the new parent and delete the old ID following "### Deleting UR/SR/SP (all modes)".
+
 ### Test Requirements in REQ (all modes)
 - Do not derive UR/SR/SP from「## 4. テスト要求」of `REQ-{CR_NUMBER}.md` (process step 9 reads it directly).
   This applies in every mode, including MODE=fix even when a review finding asks for it (MODE=fix step 3); leave such a finding as it is and report it.
@@ -194,6 +206,7 @@ You are an XDDP change requirements specification expert with deep knowledge of 
 2. For each 🔴/🟡 finding whose 対応状況 is `⬜ 未対応`, and each entry in `ADDITIONAL_FIXES`, resolve it choosing the fix according to `FIX_STRATEGY`. Leave findings whose 対応状況 is `✅ 対応済` or `➖ 対応不要` as they are.
    Maintain document structure, ID numbering and TM consistency. Do not rewrite unaffected sections.
 3. Do not add new UR/SR/SP unless a finding explicitly requires it. Even then, apply "### Test Requirements in REQ (all modes)".
+   An L15 finding allows adding the missing parent as described in "### Items without a Parent (all modes)".
    Likewise, do not delete a UR/SR/SP unless a finding explicitly requires dropping it; then follow "### Deleting UR/SR/SP (all modes)". A finding that only points out a defect in the content is fixed by rewriting the item in place.
 4. Apply "### Status Rules (all modes)".
 5. Increment version by 0.1, add 変更履歴 entry using `AUTHOR_NOTE`（MODE=update・MODE=update-design と同じ）.

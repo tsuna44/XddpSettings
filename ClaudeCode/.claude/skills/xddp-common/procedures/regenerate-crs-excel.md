@@ -18,7 +18,8 @@ CRS Markdown から確認用 Excel を再生成する共通手順。各スキル
 3. Run via Bash:
    - `MD2EXCEL_PYTHON_BIN` が設定されている場合: `"{MD2EXCEL_PYTHON_BIN}" ~/.claude/skills/xddp-md2excel/scripts/crs_md2excel.py {CRS_PATH} {EXCEL_PATH}`
    - 未設定の場合（デフォルト）: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-md2excel/scripts/crs_md2excel.py {CRS_PATH} {EXCEL_PATH}`
-4. If `crs_md2excel.py` not found: tell the user to run `setup.sh`. If errors（`ModuleNotFoundError: No module named 'openpyxl'` を含む）: display to user, and if `MD2EXCEL_PYTHON_BIN` is unset, additionally suggest configuring it in `xddp.config.md`「## 5. 実行環境設定」.
+4. If `crs_md2excel.py` not found: tell the user to run `setup.sh`. If errors: display to user. Only when the error is `ModuleNotFoundError: No module named 'openpyxl'` and `MD2EXCEL_PYTHON_BIN` is unset, additionally suggest configuring it in `xddp.config.md`「## 5. 実行環境設定」.
+   スクリプトが失敗したら、エラーに続けて「⚠️ Excel を作り直せませんでした。{EXCEL_PATH} は前の版のままです（まだ無ければ作られていません）」と人に伝える。工程は止めない。手順 5 は行わない。
 5. Report output path and UR/SR/SP counts from script stdout.
 
 > **Design policy:** The sole definition of the Excel format is in `~/.claude/skills/xddp-md2excel/SKILL.md` and `~/.claude/skills/xddp-md2excel/scripts/crs_md2excel.py`.

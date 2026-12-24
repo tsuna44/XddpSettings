@@ -4,7 +4,7 @@ arch_sp_funcmap.py — CRS の SP-ID と funcmap の機能ID を照合する CLI
 CRS（変更要求仕様書）の SP（リスト項目）の ID と、SPO の funcmap（`SPO-{CR}-funcmap.md`）の「機能ID」列の SP-ID を比べ、
 過不足を JSON で出す。意味の判断を含まない決定的処理。
 
-SP-ID は、工程4 の SPO 検査 F1 と同じ関数（`xddp-common/scripts/artifact_lint.py` の `crs_sp_ids`・`funcmap_sp_ids`）で読む。
+SP-ID は、工程4 の SPO 検査 F1 と同じ関数（`xddp-common/scripts/` の `crs_model.py` の `crs_sp_ids`・`artifact_lint.py` の `funcmap_sp_ids`）で読む。
 
 Usage:
   python3 arch_sp_funcmap.py --crs CRS_PATH --funcmap FUNCMAP_PATH
@@ -27,10 +27,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "xddp-common" / "scripts"))
 
 import artifact_lint  # noqa: E402
+import crs_model  # noqa: E402
 
 
 def compare(crs_path: str, funcmap_path: str) -> dict:
-    crs = artifact_lint.crs_sp_ids(Path(crs_path).read_text(encoding="utf-8").split("\n"))
+    crs = crs_model.crs_sp_ids(Path(crs_path).read_text(encoding="utf-8").split("\n"))
     has_table, fm = artifact_lint.funcmap_sp_ids(Path(funcmap_path).read_text(encoding="utf-8").split("\n"))
     return {"ok": True, "crs_count": len(crs), "funcmap_table": has_table, "funcmap_count": len(fm),
             "missing": [i for i in crs if i not in fm], "extra": [i for i in fm if i not in crs]}

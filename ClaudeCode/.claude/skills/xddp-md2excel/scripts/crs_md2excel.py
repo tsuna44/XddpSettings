@@ -7,7 +7,7 @@ CRS Markdown のパース自体は `xddp-common/scripts/crs_model.py`（`xddp-cr
 共通パーサ）に委譲する。本ファイルは Excel レンダリングのみを担当する。
 
 Expected CRS Markdown structure (USDM Canonical heading system — H1〜H6 のみ使用):
-  ## 2. USDM 要求仕様
+  ## 2. 要求と仕様（USDM）
     ### ＜カテゴリ名＞                          (H3。機能要求／非機能要求)
       #### {CR}-UR-xxx タイトル                (H4。形式 B: CR 名前空間先頭。例 CR-2026-970-UR-001)
         ##### ＜要求グループ名＞                (H5)
@@ -63,7 +63,7 @@ import openpyxl
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "xddp-common" / "scripts"))
-from crs_model import parse_crs_md, SPItem, SRItem, URItem, CategoryItem  # noqa: E402
+from crs_model import CrsStructureError, parse_crs_md  # noqa: E402
 
 
 # ── Palette ──────────────────────────────────────────────────────────────────
@@ -540,4 +540,7 @@ if __name__ == "__main__":
         sys.exit(f"Error: OUTPUT_XLSX_PATH must end with .xlsx — got: {out_path!r}")
     if not os.path.exists(md_path):
         sys.exit(f"Error: Markdown file not found: {md_path!r}")
-    build_excel_from_md(md_path, out_path)
+    try:
+        build_excel_from_md(md_path, out_path)
+    except CrsStructureError as e:   # 親の無い UR・SR・SP がある。出力ファイルは書かない（前の版は残る）
+        sys.exit(str(e))

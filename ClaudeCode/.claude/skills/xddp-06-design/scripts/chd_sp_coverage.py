@@ -2,7 +2,7 @@
 chd_sp_coverage.py — CRS×CHD トレーサビリティマトリクスの SP カバレッジ照合 CLI
 
 CRS の SP（リスト項目）の ID（`EXPECTED_SP_IDS`。SPO 検査 F1・工程5 と同じく
-`xddp-common/scripts/artifact_lint.py` の `crs_sp_ids` で読む）と、各リポジトリの CHD
+`xddp-common/scripts/crs_model.py` の `crs_sp_ids` で読む）と、各リポジトリの CHD
 （変更設計書）「## 4. トレーサビリティマトリクス」に記載された SP-ID（変更ファイル列が `-` でない行、
 `COVERED_SP_IDS`）を突き合わせ、欠落 SP-ID（`MISSING`）を JSON で出力する。CHD ファイルの解決は
 `xddp-common/SKILL.md`「## Discover CHD Files」と同じロジック（インデックスファイルの
@@ -25,8 +25,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "xddp-common" / "scripts"))
 
-import artifact_lint  # noqa: E402
 import chd_files  # noqa: E402
+import crs_model  # noqa: E402
 
 
 def _sp_id_re(cr: str) -> "re.Pattern":
@@ -60,10 +60,10 @@ def _split(raw: str) -> list:
 
 
 def extract_expected_sp_ids(crs_path: Path, cr: str) -> list:
-    """CRS の SP（リスト項目）の ID を返す。SPO 検査 F1・工程5 と同じ読み方（artifact_lint.crs_sp_ids）。"""
+    """CRS の SP（リスト項目）の ID を返す。SPO 検査 F1・工程5 と同じ読み方（crs_model.crs_sp_ids）。"""
     if not crs_path.exists():
         _err(f"CRS ファイルが見つかりません: {crs_path}")
-    return sorted(artifact_lint.crs_sp_ids(crs_path.read_text(encoding="utf-8").split("\n")))
+    return sorted(crs_model.crs_sp_ids(crs_path.read_text(encoding="utf-8").split("\n")))
 
 
 def extract_covered_sp_ids(content_file: Path, cr: str) -> list:

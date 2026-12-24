@@ -18,10 +18,11 @@ xddp-reviewer（AIレビュアー）へ渡す前段の機械検査。検出の�
 - Mermaid ブロック基本構文: 図種別キーワードの有無・空ブロック検出・括弧/引用符の対応・
   `-->` 系エッジ記法の明白な破損（全 DOCUMENT_TYPE 共通）。
 - Markdown テーブル: ヘッダ行と本体行の列数一致（全 DOCUMENT_TYPE 共通）。
-- CRS 構造チェック: `--doc-type CRS` のときのみ実施する USDM 構造の決定的検査（L1〜L14）。
+- CRS 構造チェック: `--doc-type CRS` のときのみ実施する USDM 構造の決定的検査（L1〜L15）。読み取りは `crs_model.read_usdm`。
   理由の必須性・ID一意性・仕様グループ配下のSP存在・グループ名 `＜＞` 表記・「等」等の曖昧表現・
   SP本文の重複・否定表現候補・分割軸の列挙値・要求3階層の兆候（SR-a-b-c）・H7見出しの不在（L12）・
-  CR プレフィクスを欠く要求 ID の検出（L13 fail-loud）・「2.」の節の取り消し線の残り（L14 warning）を検出する。ID 形式は形式 B（CR 名前空間先頭。
+  CR プレフィクスを欠く要求 ID の検出（L13 fail-loud）・「2.」の節の取り消し線の残り（L14 warning）・
+  親の無い UR・SR・SP（L15。UR の ID の無い `####` 見出しを含む）を検出する。ID 形式は形式 B（CR 名前空間先頭。
   例 `CR-2026-970-UR-001`・`CR-2026-970-SR-001-001`・`CR-2026-970-SP-001-001.010`）。
   見出し体系は USDM Canonical（カテゴリ=H3 ＜＞・UR=H4・要求グループ=H5 ＜＞・SR=H6・仕様グループ=太字行・SP=リスト項目）。
   出典: AFFORDD USDM小冊子（基礎編4.5.3-4.5.5・4.2.4・3.1-3.2）・AFFORDD usdm-schema v1.1.0。
@@ -82,6 +83,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import crs_model  # noqa: E402
 import docs_layout  # noqa: E402
 import impact_hypotheses  # noqa: E402
 
@@ -100,27 +102,8 @@ MERMAID_FENCE_RE = re.compile(r"^```mermaid\s*$")
 FENCE_END_RE = re.compile(r"^```\s*$")
 KEY_LINE_RE = re.compile(r"^([A-Za-z0-9_-]+):(.*)$")
 
-# ── CRS 構造チェック用パターン（USDM Canonical heading system。H1〜H6 のみ使用し H7 は使わない）──
-# crs_md2excel.py parse_crs_md と同じ見出し→種別マッピングを持つ。
-CRS_CATEGORY_RE = re.compile(r"^### ＜(.+)＞")          # H3 カテゴリ（機能要求／非機能要求）
-CRS_H4_RE = re.compile(r"^#### (.*)")                   # H4 UR（または親URなしプレースホルダ）
-CRS_H5_RE = re.compile(r"^##### (.*)")                  # H5 要求グループ
-CRS_H6_RE = re.compile(r"^###### (.*)")                 # H6 SR
-CRS_SPEC_GROUP_RE = re.compile(r"^\*\*(＜.+＞)\*\*\s*$")  # 仕様グループ（太字行。名前は ＜＞ 込みで捕捉）
-# SP（リスト項目）: 形式 B（CR 名前空間先頭）。CR 部（\S+）＋種別インフィクス -SP- ＋数字始まりの
-# ローカル番号でアンカーし、CR の内部構造を仮定しない（CR 番号の形式はプロジェクトごとに異なりうる）。
-CRS_SP_ITEM_RE = re.compile(r"^\s*-\s+\*\*(\S+-SP-\d\S*)\*\*[：:]")
-CRS_H7_MARKER_RE = re.compile(r"^####### ")            # H7 検出用（新体系では不在であるべき L12）
-# UR/SR も同様に CR プレフィクス（非空）＋種別インフィクスでアンカー。旧形式 `UR-001`（種別が先頭・
-# CR プレフィクスなし）はマッチせず、形式 B だけを正規 ID とすることを regex で担保する。
-CRS_UR_ID_RE = re.compile(r"^(\S+-UR-\d\S*)\s*(.*)")
-CRS_SR_ID_RE = re.compile(r"^(\S+-SR-\d\S*)\s*(.*)")
-# CR プレフィクスを欠く（種別プレフィクスが先頭の）旧形式 ID 検出用（L13 fail-loud）。
-# これらは正規の ID として扱わず、黙殺せず error として顕在化させる。
-CRS_UR_NO_CR_RE = re.compile(r"^UR-\d")
-CRS_SR_NO_CR_RE = re.compile(r"^SR-\d")
-CRS_SP_ITEM_NO_CR_RE = re.compile(r"^\s*-\s+\*\*(SP-\d\S*)\*\*[：:]")
-CRS_FIELD_RE = re.compile(r"^\s*-\s+\*\*([^*：:]+)[：:]\*\*\s*(.*)$")
+# ── CRS 構造チェック用パターン（CRS の構造を読む正規表現は crs_model.py にある）──
+CRS_H7_MARKER_RE = re.compile(r"^####### ")            # H7 検出用（H1〜H6 だけを使うので不在であるべき。L12）
 CRS_GROUP_NAME_RE = re.compile(r"^＜.+＞$")
 CRS_NOISE_TERMS = ("等", "その他", "T.B.D.", "TBD", "etc")
 CRS_SPLIT_AXES = {"時系列分割", "構成分割", "状態分割", "共通分割"}
@@ -345,141 +328,8 @@ def _crs_is_negation(text: str) -> bool:
     return _crs_normalize(text).rstrip("。」）)").endswith("しない")
 
 
-def _parse_crs(lines: list) -> dict:
-    """CRS Markdown を構造化する。crs_md2excel.py parse_crs_md と同じ見出し規則を用いる。
-
-    Returns dict: categories / urs / srs / req_groups / spec_groups / sps / all_ids。
-    """
-    categories = []
-    urs = []          # {id, reason}
-    srs = []          # {id, reason, group_idx}
-    req_groups = []   # {name, split_axis, sr_count}
-    spec_groups = []  # {name, sp_count}
-    sps = []          # {id, before, after, spec}
-    all_ids = []      # 出現順の全ID（UR/SR/SP）
-    cr_missing = []   # CR プレフィクスを欠く（種別が先頭の）ID（L13 fail-loud 用）
-
-    cur = None            # ('ur'|'sr'|'sp', index) — フィールド行の帰属先
-    cur_group_idx = None  # 現在の要求グループ（UR切替でリセット）
-    cur_spec_idx = None   # 現在の仕様グループ
-
-    for raw in lines:
-        line = raw.rstrip("\n")
-
-        # カテゴリ（H3 ＜…＞）: 機能要求／非機能要求の要求種別軸
-        m = CRS_CATEGORY_RE.match(line)
-        if m:
-            categories.append(m.group(1).strip())
-            cur = None
-            cur_group_idx = None
-            cur_spec_idx = None
-            continue
-
-        # 仕様グループ（太字行 **＜…＞**）: H7 廃止に伴い見出しではなく太字行で表す
-        m = CRS_SPEC_GROUP_RE.match(line)
-        if m:
-            spec_groups.append({"name": m.group(1).strip(), "sp_count": 0})
-            cur_spec_idx = len(spec_groups) - 1
-            cur = None
-            continue
-
-        # SP（リスト項目 - **SP-…**: …）: 属性 field 行より先に評価する（#26 の順序契約）
-        m = CRS_SP_ITEM_RE.match(line)
-        if m:
-            sps.append({"id": m.group(1), "before": "", "after": "", "spec": ""})
-            all_ids.append(m.group(1))
-            cur = ("sp", len(sps) - 1)
-            if cur_spec_idx is not None:
-                spec_groups[cur_spec_idx]["sp_count"] += 1
-            continue
-        # CR プレフィクスを欠く SP 項目（`- **SP-…**：`）は正規 SP として扱わず記録する（L13）
-        nm = CRS_SP_ITEM_NO_CR_RE.match(line)
-        if nm:
-            cr_missing.append(nm.group(1))
-            continue
-
-        # UR（H4）: UR-プレフィックスなら実UR、それ以外は親URなしプレースホルダ
-        m = CRS_H4_RE.match(line)
-        if m:
-            body = m.group(1).strip()
-            um = CRS_UR_ID_RE.match(body)
-            if um:
-                urs.append({"id": um.group(1), "reason": ""})
-                all_ids.append(um.group(1))
-                cur = ("ur", len(urs) - 1)
-            else:
-                if CRS_UR_NO_CR_RE.match(body):
-                    # CR プレフィクスを欠く UR 見出し（`#### UR-001 …`）を記録（L13）
-                    cr_missing.append(body.split()[0])
-                cur = None  # UR-プレフィックスでない h4（プレースホルダグループ等）
-            cur_group_idx = None
-            cur_spec_idx = None
-            continue
-
-        # 要求グループ（H5 ＜…＞）
-        m = CRS_H5_RE.match(line)
-        if m:
-            req_groups.append({"name": m.group(1).strip(), "split_axis": None, "sr_count": 0})
-            cur_group_idx = len(req_groups) - 1
-            cur_spec_idx = None
-            cur = None
-            continue
-
-        # SR（H6）: 要求グループが H5 へ移ったため H6 は SR 専用
-        m = CRS_H6_RE.match(line)
-        if m:
-            body = m.group(1).strip()
-            sm = CRS_SR_ID_RE.match(body)
-            if sm:
-                srs.append({"id": sm.group(1), "reason": "", "group_idx": cur_group_idx})
-                all_ids.append(sm.group(1))
-                cur = ("sr", len(srs) - 1)
-                if cur_group_idx is not None:
-                    req_groups[cur_group_idx]["sr_count"] += 1
-                cur_spec_idx = None
-            else:
-                if CRS_SR_NO_CR_RE.match(body):
-                    # CR プレフィクスを欠く SR 見出し（`###### SR-001-001 …`）を記録（L13）
-                    cr_missing.append(body.split()[0])
-                cur = None
-            continue
-
-        fm = CRS_FIELD_RE.match(line)
-        if not fm:
-            continue
-        marker = fm.group(1).strip()
-        value = fm.group(2).strip()
-        if cur is not None:
-            kind, idx = cur
-            if kind == "ur" and marker == "理由":
-                urs[idx]["reason"] = value
-            elif kind == "sr" and marker == "理由":
-                srs[idx]["reason"] = value
-            elif kind == "sp":
-                if marker == "Before":
-                    sps[idx]["before"] = value
-                elif marker == "After":
-                    sps[idx]["after"] = value
-                elif marker == "仕様":
-                    sps[idx]["spec"] = value
-        # 分割軸は要求グループ見出し直後（cur=None）に現れる
-        if marker == "分割軸" and cur_group_idx is not None:
-            req_groups[cur_group_idx]["split_axis"] = value
-
-    return {
-        "categories": categories,
-        "urs": urs,
-        "srs": srs,
-        "req_groups": req_groups,
-        "spec_groups": spec_groups,
-        "sps": sps,
-        "all_ids": all_ids,
-        "cr_missing": cr_missing,
-    }
-
-
 def _lint_crs(lines: list, doc_type: str) -> dict:
-    """CRS 構造チェック（L1〜L14）。`--doc-type CRS` 以外では applicable=False。"""
+    """CRS 構造チェック（L1〜L15）。`--doc-type CRS` 以外では applicable=False。"""
     result = {"applicable": False}
     if doc_type != "CRS":
         return result
@@ -489,66 +339,65 @@ def _lint_crs(lines: list, doc_type: str) -> dict:
     def add(check, level, message, ident=""):
         issues.append({"check": check, "level": level, "id": ident, "message": message})
 
-    data = _parse_crs(lines)
+    doc = crs_model.read_usdm(lines)
 
     # L1: SP本文（Before/After）に「等」「その他」「T.B.D.」「TBD」「etc」を含む
-    for sp in data["sps"]:
-        body = f"{sp['before']} {sp['after']} {sp['spec']}"
+    for sp in doc.sps:
+        body = f"{sp.before} {sp.after} {sp.spec}"
         low = body.lower()
         for term in CRS_NOISE_TERMS:
             if (term.lower() in low) if term == "etc" else (term in body):
-                add("L1", "warning", f"SP本文に曖昧表現「{term}」を含みます（基礎編4.5.5）", sp["id"])
+                add("L1", "warning", f"SP本文に曖昧表現「{term}」を含みます（基礎編4.5.5）", sp.sp_id)
                 break
 
-    # L2: UR の理由が空でない
-    for ur in data["urs"]:
-        if not ur["reason"]:
-            add("L2", "error", "UR の理由が空です（理由は必須）", ur["id"])
+    # L2: UR の理由が空でない（UR の ID の無い H4 は L13・L15 で見る）
+    for ur in doc.urs:
+        if ur.ur_id and not ur.reason:
+            add("L2", "error", "UR の理由が空です（理由は必須）", ur.ur_id)
 
     # L3: SR の理由が空でない（強制2層＝要求グループ内SR単一のときは除外）
-    for sr in data["srs"]:
-        if sr["reason"]:
+    for sr in doc.srs:
+        if sr.reason:
             continue
-        gidx = sr["group_idx"]
-        forced_two_layer = gidx is not None and data["req_groups"][gidx]["sr_count"] == 1
+        forced_two_layer = sr.group_idx is not None and doc.req_groups[sr.group_idx]["sr_count"] == 1
         if not forced_two_layer:
-            add("L3", "warning", "SR の理由が空です（強制2層以外では記載を推奨）", sr["id"])
+            add("L3", "warning", "SR の理由が空です（強制2層以外では記載を推奨）", sr.sr_id)
 
     # L4: 各仕様グループ配下に SP が1件以上
-    for g in data["spec_groups"]:
+    for g in doc.spec_groups:
         if g["sp_count"] == 0:
-            add("L4", "error", f"仕様グループ「{g['name']}」配下に SP がありません", g["name"])
+            add("L4", "error", f"仕様グループ「{g['heading']}」配下に SP がありません", g["heading"])
 
     # L5: SR の ID が3セグメント以上（SR-a-b-c＝要求3階層の兆候）
     #     形式 B では ID に CR プレフィクスが付くため、ID から `SR-` 以降のローカル番号部のみを
     #     取り出し、その数値セグメント数で判定する（CR プレフィクスを 3 階層と誤検知しない）。
-    for sr in data["srs"]:
-        m = re.search(r"SR-(\d+(?:-\d+)*)", sr["id"])
+    for sr in doc.srs:
+        m = re.search(r"SR-(\d+(?:-\d+)*)", sr.sr_id)
         segs = m.group(1).split("-") if m else []
         if len(segs) >= 3:
-            add("L5", "error", "SR の ID が3階層構造（SR-a-b-c）です（要求3階層は禁止）", sr["id"])
+            add("L5", "error", "SR の ID が3階層構造（SR-a-b-c）です（要求3階層は禁止）", sr.sr_id)
 
     # L6: SP本文（Before+After+仕様）の重複（正規化後の完全一致）
     seen_bodies = {}
-    for sp in data["sps"]:
-        after_n = _crs_normalize(sp["after"])
-        spec_n = _crs_normalize(sp["spec"])
+    for sp in doc.sps:
+        after_n = _crs_normalize(sp.after)
+        spec_n = _crs_normalize(sp.spec)
         # 変更モードでは After、new モードでは仕様が本体。
         # After と仕様の両方が空・「なし」・未編集プレースホルダ {…} の場合のみ判定から除外
         after_empty = not after_n or after_n == "なし" or after_n.startswith("{")
         spec_empty = not spec_n or spec_n == "なし" or spec_n.startswith("{")
         if after_empty and spec_empty:
             continue
-        key = _crs_normalize(sp["before"]) + "\x00" + after_n + "\x00" + spec_n
+        key = _crs_normalize(sp.before) + "\x00" + after_n + "\x00" + spec_n
         if key in seen_bodies:
-            add("L6", "warning", f"SP本文が {seen_bodies[key]} と重複しています（ペースト作文の疑い）", sp["id"])
+            add("L6", "warning", f"SP本文が {seen_bodies[key]} と重複しています（ペースト作文の疑い）", sp.sp_id)
         else:
-            seen_bodies[key] = sp["id"]
+            seen_bodies[key] = sp.sp_id
 
     # L7: ID（UR/SR/SP）が文書全体で一意
     seen_ids = set()
     dup_ids = set()
-    for i in data["all_ids"]:
+    for i in doc.all_ids:
         if i in seen_ids:
             dup_ids.add(i)
         seen_ids.add(i)
@@ -556,31 +405,29 @@ def _lint_crs(lines: list, doc_type: str) -> dict:
         add("L7", "error", "ID が文書内で重複しています", i)
 
     # L8: カテゴリ（### ＜…＞）が1件以上
-    if not data["categories"]:
+    if not doc.categories:
         add("L8", "error", "カテゴリ（### ＜…＞）が1件もありません", "")
 
     # L9: グループ名が ^＜.+＞$ にマッチ
-    for g in data["req_groups"]:
-        if not CRS_GROUP_NAME_RE.match(g["name"]):
-            add("L9", "warning", f"要求グループ名が ＜＞ 表記ではありません: {g['name']!r}", g["name"])
-    for g in data["spec_groups"]:
-        if not CRS_GROUP_NAME_RE.match(g["name"]):
-            add("L9", "warning", f"仕様グループ名が ＜＞ 表記ではありません: {g['name']!r}", g["name"])
+    for label, groups in (("要求", doc.req_groups), ("仕様", doc.spec_groups)):
+        for g in groups:
+            if not CRS_GROUP_NAME_RE.match(g["heading"]):
+                add("L9", "warning", f"{label}グループ名が ＜＞ 表記ではありません: {g['heading']!r}", g["heading"])
 
     # L10: SP本文の述語が「〜しない」で終わる（否定表現の候補）
-    for sp in data["sps"]:
-        for field_val in (sp["before"], sp["after"], sp["spec"]):
+    for sp in doc.sps:
+        for field_val in (sp.before, sp.after, sp.spec):
             if _crs_is_negation(field_val):
-                add("L10", "warning", "SP本文が否定表現「〜しない」で終わります（else側の仕様併記を確認）", sp["id"])
+                add("L10", "warning", "SP本文が否定表現「〜しない」で終わります（else側の仕様併記を確認）", sp.sp_id)
                 break
 
     # L11: 分割軸の値が列挙値のいずれか（未編集プレースホルダ {…} は対象外）
-    for g in data["req_groups"]:
-        axis = g["split_axis"]
+    for g in doc.req_groups:
+        axis = g["axis"]
         if axis is None or axis.startswith("{") or not axis:
             continue
         if axis not in CRS_SPLIT_AXES:
-            add("L11", "warning", f"分割軸の値が列挙外です: {axis!r}", g["name"])
+            add("L11", "warning", f"分割軸の値が列挙外です: {axis!r}", g["heading"])
 
     # L12: H7見出し（#######）の不在（見出しレベルと要素種別の1対1・CommonMarkはH6まで）
     #      新体系では仕様グループは太字行・SPはリスト項目で表すため H7 は使用しない（docs/refs/usdm-canonical-schema-rules.md 9.9-1）
@@ -595,12 +442,12 @@ def _lint_crs(lines: list, doc_type: str) -> dict:
     #      形式 B だけを正規 ID とするため `#### UR-001`・`- **SP-001-001.001**：` 等は正規 ID として
     #      解析されず黙って消える。これを error として顕在化させ、生成側の CR プレフィクス付与漏れが
     #      lint 段階で発覚するようにする。
-    for ident in data["cr_missing"]:
+    for ident in doc.cr_missing:
         add("L13", "error",
             "要求 ID に CR プレフィクスがありません（形式 B: {CR}-UR/SR/SP-…。例 CR-2026-970-UR-001）",
             ident)
 
-    # L14: 「2. USDM 要求仕様」に取り消し線（~~）が残っている（やめた要素は削除する）
+    # L14: 「2. 要求と仕様（USDM）」に取り消し線（~~）が残っている（やめた要素は削除する）
     #      フェンス（``` / ~~~）の中と、行内のコードスパン（`…`）の中は見ない
     in_fence = False
     for raw in _extract_h2_section(lines, re.compile(r"^## 2\. ")):
@@ -612,6 +459,15 @@ def _lint_crs(lines: list, doc_type: str) -> dict:
             continue
         if "~~" in re.sub(r"`[^`]*`", "", s):
             add("L14", "warning", "取り消し線があります（やめた要素は取り消し線で残さず削除する）", s[:60])
+
+    # L15: 親の無い UR・SR・SP、UR の ID の無い H4（crs_model.parse_crs_md が止まる条件）
+    #      カテゴリが1件も無いときのカテゴリの無い UR は L8、CR プレフィクスの無い UR は L13 が出るので出さない
+    for o in doc.orphans:
+        if o["reason"] == "no_category" and not doc.categories:
+            continue
+        if o["reason"] == "no_id" and crs_model.CRS_UR_NO_CR_RE.match(o["heading"]):
+            continue
+        add("L15", "error", crs_model.orphan_message(doc, o), o["id"] or o["heading"])
 
     result["issues"] = issues
     return result
@@ -782,41 +638,6 @@ def _spo_col(header: list, prefix: str):
     return None
 
 
-def crs_sp_ids(lines: list) -> list:
-    """CRS の SP-ID を出現順・重複なしで返す（SP のリスト項目から。`_parse_crs` の `sps`）。
-
-    SPO 検査 F1・`xddp-05-arch/scripts/arch_sp_funcmap.py`・`xddp-06-design/scripts/chd_sp_coverage.py` が使う。
-    """
-    ids = []
-    for sp in _parse_crs(lines)["sps"]:
-        if sp["id"] not in ids:
-            ids.append(sp["id"])
-    return ids
-
-
-def crs_ids(lines: list) -> dict:
-    """CRS の UR・SR・SP の ID（それぞれ出現順・重複なし）と CR プレフィクスを欠く ID を返す。
-
-    `{"ur": [...], "sr": [...], "sp": [...], "cr_missing": [...]}`。`_parse_crs` と同じ読み方。
-    `crs_dropped_refs.py`（CRS から消えた要素の下流への残りの一覧）が使う。
-    """
-    data = _parse_crs(lines)
-
-    def uniq(items):
-        out = []
-        for i in items:
-            if i not in out:
-                out.append(i)
-        return out
-
-    return {
-        "ur": uniq(u["id"] for u in data["urs"]),
-        "sr": uniq(s["id"] for s in data["srs"]),
-        "sp": uniq(s["id"] for s in data["sps"]),
-        "cr_missing": uniq(data["cr_missing"]),
-    }
-
-
 def funcmap_sp_ids(lines: list):
     """funcmap の「機能ID」列の SP-ID を (表が有ったか, 出現順・重複なしの一覧) で返す。
 
@@ -966,7 +787,7 @@ def _lint_spo(lines: list, doc_type: str, path: Path) -> dict:
                 crs_path = _spo_find_crs(path)
                 sp_ids = []
                 if crs_path is not None and crs_path.exists():
-                    sp_ids = crs_sp_ids(crs_path.read_text(encoding="utf-8").split("\n"))
+                    sp_ids = crs_model.crs_sp_ids(crs_path.read_text(encoding="utf-8").split("\n"))
                 if not sp_ids:
                     add("F1", "warning", "CRS が無い、または SP を列挙できないため F1（funcmap の SP 網羅）を検査不可")
                 else:
@@ -1215,7 +1036,7 @@ def _id_context(path: Path) -> dict:
         crs_lines = _read_lines(cr_dir / "03_change-requirements" / f"CRS-{cr_dir.name}.md")
     except (OSError, UnicodeDecodeError):
         crs_lines = []
-    ids = crs_ids(crs_lines)
+    ids = crs_model.crs_ids(crs_lines)
     ctx["crs_ids"] = {i for kind in ("ur", "sr", "sp") for i in ids[kind]}
     ctx["crs_history"] = {i for _, line, hist in _id_scan_lines(crs_lines) if hist for i in full_re.findall(line)}
     for req in sorted((cr_dir / "01_requirements").glob("*.md")):
@@ -1231,10 +1052,10 @@ def _id_context(path: Path) -> dict:
 
 def _is_l13_position(line: str) -> bool:
     """CRS の L13 が見る、構造上の位置の CR プレフィクスの欠落か（I1 と二重に出さないため）。"""
-    ur, sr = CRS_H4_RE.match(line), CRS_H6_RE.match(line)
-    return bool((ur and CRS_UR_NO_CR_RE.match(ur.group(1).strip()))
-                or (sr and CRS_SR_NO_CR_RE.match(sr.group(1).strip()))
-                or CRS_SP_ITEM_NO_CR_RE.match(line))
+    ur, sr = crs_model.CRS_H4_RE.match(line), crs_model.CRS_H6_RE.match(line)
+    return bool((ur and crs_model.CRS_UR_NO_CR_RE.match(ur.group(1).strip()))
+                or (sr and crs_model.CRS_SR_NO_CR_RE.match(sr.group(1).strip()))
+                or crs_model.CRS_SP_ITEM_NO_CR_RE.match(line))
 
 
 def _id_form_issues(lines: list, ctx: dict, skip_quotes: bool = False, is_crs: bool = False) -> list:

@@ -22,7 +22,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "xddp-common" / "scripts"))
-from crs_model import parse_crs_md  # noqa: E402
+from crs_model import CrsStructureError, parse_crs_md  # noqa: E402
 
 STATUS_ORDER = ['❓ 未決', '⚠️ 懸念あり', '🔍 要検討', '確定', '']
 
@@ -436,7 +436,10 @@ def main():
     ap.add_argument('--no-color', action='store_true')
     a = ap.parse_args()
 
-    data = parse_crs_md(a.md)
+    try:
+        data = parse_crs_md(a.md)
+    except CrsStructureError as e:   # 親の無い UR・SR・SP がある。出力ファイルは書かない
+        sys.exit(str(e))
     meta = _extract_meta(a.md)
     cr_name = meta.get('対象CR') or re.sub(r'^CRS-', '', Path(a.md).stem)
 

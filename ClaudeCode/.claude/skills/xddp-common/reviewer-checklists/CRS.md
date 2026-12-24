@@ -36,6 +36,7 @@ Senior Requirements Engineer: Expert in UR/SR/SP hierarchical consistency and sp
      「5. 未決事項」にだけ行があればよい（該当の項目が無いことを指摘しない。解釈B を断りなく採用したとみなさない）。
      該当の項目が `確定` の場合は、「7. 変更履歴」に人が決めた記録があれば指摘しない。
      記録が無く、解釈の一方が断りなく採用されていれば重大
+10. Out-of-scope declarations: when one is written in「## 2. 要求と仕様（USDM）」, it must have a UR with the SR under it. Do not raise a finding that such a UR is missing from ANA's UR list, and do not ask to drop the UR because ANA says not to count it as a UR.
 
 > Downstream Readiness の評価では、ステータスが `❓ 未決`・`🔍 要検討` の項目や「5. 未決事項」の行が
 > あること自体を ❌ の理由にしない（未決は人が決めるもので、一覧は人レビューゲートと工程7 の開始時に

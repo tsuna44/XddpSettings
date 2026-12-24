@@ -172,7 +172,7 @@ You are an XDDP implementation approach designer. You propose, compare, and reco
    comparison.md「## 4. 採用方式と理由」の懸念事項と対策テーブルに以下の形式で記録する:
    「⚠️ funcmap 未収録 SP 項目: {ID一覧} — funcmap は工程4a時点のスナップショットのため収録なし。
      CRS §2 を直接参照して方式比較に組み込み済み。」
-   Read CRS Section 2 (USDM 要求仕様) to understand what must change.
+   Read CRS Section 2 (要求と仕様（USDM）) to understand what must change.
 3. Propose implementation approaches.
    If the approach is self-evident (only one sensible option exists given the constraints from CRS, SPO,
    RULEBOOK_CONTEXT and REQ_CONSTRAINTS), **1 approach is sufficient** — explicitly state why no meaningful alternative exists.

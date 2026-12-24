@@ -1,4 +1,5 @@
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -13,7 +14,7 @@ CRS_TEXT = """**タイトル：** サンプルCRS
 **版数：** 1.0
 **作成日：** 2026-09-13
 
-## 2. USDM 要求仕様
+## 2. 要求と仕様（USDM）
 
 ### ＜機能要求＞
 
@@ -102,6 +103,18 @@ class CrsViewTestCase(unittest.TestCase):
         self.assertIsNotNone(m)
         body = m.group(1)
         self.assertIn("if(!ta)return", body.replace(" ", ""))
+
+    def test_orphan_stops_and_keeps_previous_file(self):
+        self.md_path.write_text(CRS_TEXT.replace("#### CR-2026-970-UR-001 通常のUR\n", ""), encoding="utf-8")
+        out_path = self.root / "out.html"
+        out_path.write_text("previous", encoding="utf-8")
+        script = Path(__file__).resolve().parent.parent / "crs_view.py"
+        r = subprocess.run([sys.executable, str(script), str(self.md_path), "--out", str(out_path)],
+                           capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("CR-2026-970-SR-001-001", r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+        self.assertEqual(out_path.read_text(encoding="utf-8"), "previous")
 
 
 if __name__ == "__main__":

@@ -18,7 +18,7 @@ HEADER = """# 変更要求仕様書
 |------|------|
 | 変更理由 | テスト用 |
 
-## 2. USDM 要求仕様
+## 2. 要求と仕様（USDM）
 
 ### ＜機能要求＞
 
@@ -161,21 +161,21 @@ class CrsOpenItemsTestCase(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(data["open_count"], 1)
 
-    def test_10_placeholder_ur_not_listed(self):
+    def test_10_h4_without_ur_id_stops(self):
         block = """#### 対象外の宣言
 
 ###### CR-T-SR-009-001 対象外SR
 
-- **ステータス：** 確定
+- **ステータス：** ❓ 未決
 """
-        code, data, _, _ = self.run_list(HEADER + block + SAMPLE_S5)
-        self.assertEqual(code, 0)
-        self.assertEqual(data["items"], [])
-        self.assertEqual(data["unset"], [])
-        # 配下の SR は数える
-        code, data, _, _ = self.run_list(HEADER + block.replace("確定", "❓ 未決") + SAMPLE_S5)
-        self.assertEqual(code, 1)
-        self.assertEqual([i["id"] for i in data["items"]], ["CR-T-SR-009-001"])
+        code, _, out, err = self.run_list(HEADER + block + SAMPLE_S5)
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("この見出しを CR-T-UR-009 にして", err)
+
+    def test_10b_orphan_sp_stops(self):
+        code, _, out, err = self.run_list(HEADER + "- **CR-T-SP-001-001.020**: 早い\n\n" + ur_block() + SAMPLE_S5)
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("CR-T-SP-001-001.020", err)
 
     def test_11_missing_file(self):
         code, data, out, err = self.run_list(path=self.dir / "nope.md")

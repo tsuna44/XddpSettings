@@ -196,6 +196,7 @@ DEBUG_RUNS_ROOT = resolve_debug_runs_root()
 # smoke_full.py に重複実装しないためここでのみ依存する。8論点1参照）。
 sys.path.insert(0, str(REPO_ROOT / "ClaudeCode" / ".claude" / "skills" / "xddp-common" / "scripts"))
 import artifact_lint  # noqa: E402
+import crs_model  # noqa: E402
 # CHD §4 の SP の読み取り（工程6 の SP 網羅照合と同じ規則）も同じ方法で import する。
 sys.path.insert(0, str(REPO_ROOT / "ClaudeCode" / ".claude" / "skills" / "xddp-06-design" / "scripts"))
 import chd_sp_coverage  # noqa: E402
@@ -1210,14 +1211,13 @@ def _id_kind(id_: str, cr: str) -> str:
 def _expected_strict_sps(phase: str, crs_lines: list[str], cr: str) -> set[str]:
     """strict の期待する SP を、各工程の根拠のツールと同じ規則で求める。
 
-    04・09: `artifact_lint` F1 と同じ CRS の SP 項目（`_parse_crs`）。
-    06: `chd_sp_coverage.extract_expected_sp_ids` と同じ `artifact_lint.crs_sp_ids`（CR プレフィクスで絞らない）。
+    04・09: `artifact_lint` F1 と同じ CRS の SP 項目（`crs_model.crs_sp_ids`）。
+    06: `chd_sp_coverage.extract_expected_sp_ids` と同じ `crs_model.crs_sp_ids`（CR プレフィクスで絞らない）。
     """
     if phase == "06":
-        return set(artifact_lint.crs_sp_ids(crs_lines))
+        return set(crs_model.crs_sp_ids(crs_lines))
     full = _formb_id_re(cr)
-    return {sp["id"] for sp in artifact_lint._parse_crs(crs_lines)["sps"]
-            if full.fullmatch(sp["id"])}
+    return {i for i in crs_model.crs_sp_ids(crs_lines) if full.fullmatch(i)}
 
 
 def _read_text_lines(path: Path) -> list[str]:

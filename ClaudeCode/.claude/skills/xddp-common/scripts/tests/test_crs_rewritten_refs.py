@@ -21,7 +21,7 @@ SP3 = "CR-T-SP-001-001.030"
 def crs_text(sp1_after="値を 10 にする", sp1_extra="", sp2_after="b を返す", colon=":", status="確定"):
     return f"""# CRS
 
-## 2. USDM 要求仕様
+## 2. 要求と仕様（USDM）
 
 ### ＜機能要求＞
 
@@ -218,6 +218,17 @@ class BodyTest(Base):
         self.assertNotIn("**＜仕様２＞**", crs.bodies[SP2]["text"])
         self.assertNotIn("---", crs.bodies[SP3]["text"])
         self.assertNotIn(f"{CR}-SP-999-999.999", crs.bodies)
+
+    def test_body_excludes_notes_in_exact_lines(self):
+        """記録の sha の材料になる行。範囲は SP の行から仕様グループの太字行の手前まで。"""
+        lines = [f"- **{SP1}**: a", "  - **After：** x", "    - 続き", "  - **備考：** m", "    - 備考の続き",
+                 "  - **理由：** r", "", "**＜次＞**", "  - **After：** 別"]
+        self.assertEqual(mod.sp_bodies(lines, {SP1}), {SP1: {"title": "a", "text": [*lines[:3], lines[5]]}})
+        self.assertEqual(mod.sp_bodies(lines, set()), {})
+
+    def test_duplicated_sp_bodies_are_joined(self):
+        lines = [f"- **{SP1}**: a", f"- **{SP1}**: b"]
+        self.assertEqual(mod.sp_bodies(lines, {SP1}), {SP1: {"title": "a", "text": lines}})
 
     def test_fullwidth_colon_sp_line(self):
         self.set_crs(colon="：")

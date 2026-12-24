@@ -103,7 +103,7 @@ def extract_tm_rows(lines: list, ur_id: str):
 
 
 def build_output(section1: str, ur_id: str, ur_body: str, tm_heading, tm_header_lines: list, tm_rows: list) -> str:
-    parts = [section1, "", f"## 2. USDM 要求仕様（UR抜粋: {ur_id}）", ""]
+    parts = [section1, "", f"## 2. 要求と仕様（USDM・UR抜粋: {ur_id}）", ""]
     if ur_body:
         parts.append(ur_body)
         parts.append("")

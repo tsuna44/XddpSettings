@@ -1,3 +1,4 @@
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -13,12 +14,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 if openpyxl is not None:
     from crs_md2excel import build_excel_from_md, parse_crs_md  # noqa: E402
 
-UR_BLOCK_START = "【ユーザ要求】"  # add_ur_row()が全UR行セット（実UR・プレースホルダ共通）の
+UR_BLOCK_START = "【ユーザ要求】"  # add_ur_row()が全UR行セットの
                                     # 1行目・列Aに出力する固定ラベル。行ブロックの境界マーカーとして使う。
 
 CRS_TEXT_NORMAL = """# 変更要求仕様書
 
-## 2. USDM 要求仕様
+## 2. 要求と仕様（USDM）
 
 ### ＜機能要求＞
 
@@ -37,7 +38,7 @@ CRS_TEXT_NORMAL = """# 変更要求仕様書
 
 CRS_TEXT_ORPHAN_SR = """# 変更要求仕様書
 
-## 2. USDM 要求仕様
+## 2. 要求と仕様（USDM）
 
 ### ＜機能要求＞
 
@@ -61,7 +62,7 @@ CRS_TEXT_ORPHAN_SR = """# 変更要求仕様書
 
 CRS_TEXT_WITH_REASON = """# 変更要求仕様書
 
-## 2. USDM 要求仕様
+## 2. 要求と仕様（USDM）
 
 ### ＜機能要求＞
 
@@ -85,7 +86,7 @@ CRS_TEXT_WITH_REASON = """# 変更要求仕様書
 
 CRS_TEXT_WITH_SPEC_ONLY = """# 変更要求仕様書
 
-## 2. USDM 要求仕様
+## 2. 要求と仕様（USDM）
 
 ### ＜機能要求＞
 
@@ -107,7 +108,7 @@ CRS_TEXT_WITH_SPEC_ONLY = """# 変更要求仕様書
 
 CRS_TEXT_WITH_REQ_GROUP_AXIS = """# 変更要求仕様書
 
-## 2. USDM 要求仕様
+## 2. 要求と仕様（USDM）
 
 ### ＜機能要求＞
 
@@ -129,7 +130,7 @@ CRS_TEXT_WITH_REQ_GROUP_AXIS = """# 変更要求仕様書
 
 CRS_TEXT_WITH_SPEC_GROUPS = """# 変更要求仕様書
 
-## 2. USDM 要求仕様
+## 2. 要求と仕様（USDM）
 
 ### ＜機能要求＞
 
@@ -153,7 +154,7 @@ CRS_TEXT_WITH_SPEC_GROUPS = """# 変更要求仕様書
 
 CRS_TEXT_WITH_KENEN = """# 変更要求仕様書
 
-## 2. USDM 要求仕様
+## 2. 要求と仕様（USDM）
 
 ### ＜機能要求＞
 
@@ -177,7 +178,7 @@ CRS_TEXT_WITH_KENEN = """# 変更要求仕様書
 
 CRS_TEXT_ONE_LAYER = """# 変更要求仕様書
 
-## 2. USDM 要求仕様
+## 2. 要求と仕様（USDM）
 
 ### ＜機能要求＞
 
@@ -232,39 +233,17 @@ class CrsMd2ExcelTestCase(unittest.TestCase):
         # 要求グループ名が UR タイトルとして混入していないこと
         self.assertNotIn("要求グループ", data["urs"][0].title)
 
-    def test_sr_without_parent_ur_is_not_misattached(self):
-        ws = self._build(CRS_TEXT_ORPHAN_SR)
-
-        ur001_row = next(
-            r for r in range(1, ws.max_row + 1)
-            if ws.cell(r, 1).value == UR_BLOCK_START and ws.cell(r, 2).value == "CR-2026-970-UR-001"
-        )
-        # CR-2026-970-UR-001の次のUR行セット（実UR・プレースホルダいずれか。またはシート末尾）までの
-        # 範囲にCR-2026-970-SR-999-001が出現しないこと
-        next_ur_block_row = next(
-            (r for r in range(ur001_row + 1, ws.max_row + 1)
-             if ws.cell(r, 1).value == UR_BLOCK_START),
-            ws.max_row + 1,
-        )
-        sr_ids_under_ur001 = [
-            ws.cell(r, 3).value for r in range(ur001_row + 1, next_ur_block_row)
-        ]
-        self.assertNotIn("CR-2026-970-SR-999-001", sr_ids_under_ur001)
-
-        # CR-2026-970-SR-999-001自体はどこかに出力されている（サイレントに消えていない）こと
-        all_sr_ids = [ws.cell(r, 3).value for r in range(1, ws.max_row + 1)]
-        self.assertIn("CR-2026-970-SR-999-001", all_sr_ids)
-
-        # 親URなしグループの見出し行が、CR-2026-970-UR-001とは別の独立したUR行セットとして
-        # 出力されていること（＝サイレントにCR-2026-970-UR-001へ吸収されていないことの直接確認）
-        placeholder_row = next(
-            r for r in range(1, ws.max_row + 1)
-            if ws.cell(r, 1).value == UR_BLOCK_START
-            and ws.cell(r, 2).value in (None, "")
-            and ws.cell(r, 3).value and "スコープ宣言" in ws.cell(r, 3).value
-        )
-        self.assertGreater(placeholder_row, ur001_row)
-
+    def test_h4_without_ur_id_stops_and_keeps_previous_file(self):
+        md_path, out_path = self.root / "CRS-TEST.md", self.root / "out.xlsx"
+        md_path.write_text(CRS_TEXT_ORPHAN_SR, encoding="utf-8")
+        out_path.write_bytes(b"previous")
+        script = Path(__file__).resolve().parent.parent / "crs_md2excel.py"
+        r = subprocess.run([sys.executable, str(script), str(md_path), str(out_path)],
+                           capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("CR-2026-970-UR-999", r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+        self.assertEqual(out_path.read_bytes(), b"previous")
 
     def test_sp_reason_is_parsed(self):
         md_path = self.root / "CRS-TEST.md"

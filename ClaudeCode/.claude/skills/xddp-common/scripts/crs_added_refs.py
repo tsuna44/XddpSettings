@@ -26,7 +26,7 @@ chd の SP ごとに:
   deferred         deferred.json にある
 
 歯止め: CRS が無い・「## 2.」が無い・CR プレフィクスを欠く ID がある・SP が0件のとき、終了コード 1 で止まる
-（`crs_dropped_refs.read_crs_ids` と同じ）。
+（`crs_dropped_refs.read_crs_ids` と同じ）。親の無い UR・SR・SP があるときも、理由と直し方を stderr に出して終了コード 1 で止まる。
 
 記録（`{CR_PATH}/03_change-requirements/work/crs-additions/`）:
   {TODAY}-{連番}/     書き換える前のファイルの退避（CR フォルダからの相対パスのまま）。index-add・index-recount・
@@ -132,7 +132,10 @@ class Crs:
     def __init__(self, cr_path: Path, cr: str):
         crs_dropped_refs.read_crs_ids(cr_path, cr)   # 歯止め
         path = cr_path / "03_change-requirements" / f"CRS-{cr}.md"
-        data = crs_model.parse_crs_md(str(path))
+        try:
+            data = crs_model.parse_crs_md(str(path))
+        except crs_model.CrsStructureError as e:   # 親の無い UR・SR・SP がある
+            raise InputError(str(e))
         self.sps = []            # SP-ID（出現順）
         self.sp_title = {}
         self.sp_sr = {}

@@ -22,7 +22,7 @@ CRS_TEXT = """# 変更要求仕様書
 
 ---
 
-## 2. USDM 要求仕様
+## 2. 要求と仕様（USDM）
 
 > **記述ルール**
 > ここにガイダンスが入る。
@@ -158,7 +158,7 @@ class CrsUrScopeTestCase(unittest.TestCase):
         self.assertFalse(result["ur_found"])
         self.assertEqual(result["tm_rows"], 0)
         self.assertIn("変更理由", out_text)
-        self.assertNotIn("## 2. USDM 要求仕様", out_text)
+        self.assertNotIn("## 2.", out_text)
 
     def test_no_tm_section_yields_no_rows(self):
         result, out_text = self._run(CRS_TEXT, "CR-TEST-UR-001")
