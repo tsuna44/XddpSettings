@@ -89,6 +89,24 @@ class CrsViewTestCase(unittest.TestCase):
         self.assertIn("画面", out)
         self.assertIn("＜仕様グループA＞", out)
 
+    def test_html_shows_sr_explanation_and_tables(self):
+        sr = "###### CR-2026-970-SR-001-001 通常のSR\n"
+        text = CRS_TEXT.replace(sr, sr + "\n- **理由：** 理由文\n- **説明：** SRの説明<b>\n")
+        for head, cols, mark in (("## 4. 未決事項", 4, "未決の行"), ("## 5. 気づき・提案メモ", 4, "気づきの行"),
+                                 ("## 付記A. スコープ外事項", 4, "付記Aの行"), ("## 付記B. 前提条件", 4, "付記Bの行"),
+                                 ("## 付記C. 既存処理", 5, "付記Cの行"), ("## 6. 変更履歴", 4, "履歴の行")):
+            text += (f"\n{head}\n\n|" + " h |" * cols + "\n|" + "---|" * cols
+                     + f"\n| 1 | {mark}<i> |" + " x |" * (cols - 2) + "\n")
+        self.md_path.write_text(text, encoding="utf-8")
+        out = render_html(self._data(), _extract_meta(str(self.md_path)), "CR-2026-970")
+        self.assertIn("SRの説明&lt;b&gt;", out)
+        for mark in ("未決の行", "気づきの行", "付記Aの行", "付記Bの行", "付記Cの行", "履歴の行"):
+            self.assertIn(f"<td>{mark}&lt;i&gt;</td>", out)
+
+    def test_html_omits_empty_tables(self):
+        out = render_html(self._data(), _extract_meta(str(self.md_path)), "CR-2026-970")
+        self.assertNotIn("<table>", out)
+
     def test_export_md_matches_revise_table_shape(self):
         self.assertIn("## 2. 指摘事項と対応内容", JS)
         self.assertIn(

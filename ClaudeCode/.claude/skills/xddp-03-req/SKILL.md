@@ -48,7 +48,7 @@ Read `~/.claude/skills/xddp-common/procedures/step-entry.md`, apply "## Step Ent
 If `ENTRY_ACTION` = `stop`: stop here.
 Read `~/.claude/skills/xddp-common/procedures/resume-units.md`（以降の各手順で守る）.
 
-単位 `crs` を始めるとき（「## Resume Units」の決まり3）: `drop --unit-prefix` に渡す名前は `crs review: gate: final:`、退避するレビューファイルは
+単位 `crs` を始めるとき（「## Resume Units」の決まり3）: `drop --unit-prefix` に渡す名前は `crs review: gate: final: excel-import`、退避するレビューファイルは
 `{CR_PATH}/03_change-requirements/review/03_change-requirements-review.md`。
 
 ## Step 0: Mark In-Progress
@@ -123,6 +123,26 @@ Read `~/.claude/skills/xddp-common/procedures/review-loop.md`, apply "## Review 
   PROGRESS_STEP_NUM: 3
   RESUMABLE: true
 
+## Step B1.9: Generate Review Views
+
+Let `EXCEL_IMPORTED_BEFORE` = 単位 `excel-import` が `DONE_UNITS` にあれば true、無ければ false（最初から始めるときは false）。
+単位 `excel-import` は飛ばす判定に使わない。記録があっても、下と Step B2 の Excel の確認は行う。
+単位 `gate:Step B2` が `done` なら、この Step の残りを行わない（Excel の確認は Step B2 で行う）。
+
+`ENTRY_ACTION` が `resume` か `resume_gate` のときだけ、Excel の確認を行う:
+Read `~/.claude/skills/xddp-common/procedures/check-crs-excel-edits.md`, apply "## Check CRS Excel Edits" with:
+  CR_PATH: {CR_PATH}, CR: {CR}
+→ let `EXCEL_IMPORTED`. true なら `EXCEL_IMPORTED_BEFORE` = true とし、下の「取り込みの記録」を行う。
+
+`ENTRY_ACTION` によらず、Excel・HTML を作る:
+Read `~/.claude/skills/xddp-common/procedures/regenerate-crs-excel.md`, apply "## Regenerate CRS Excel" with:
+  CR_PATH: {CR_PATH}
+  CR: {CR}
+→ let `CRS_VIEWS_TEXT`, `CRS_VIEWS_NOTE`.
+
+**取り込みの記録**（Excel を取り込んだ直後に行う。途中で止まっても、取り込んだ CRS の最終レビューを忘れないため）:
+`xddp_resume.py` で、`drop --cr-path {CR_PATH} --step 3 --unit-prefix final:`、続けて `done --cr-path {CR_PATH} --step 3 --unit excel-import --outputs {CR_PATH}/03_change-requirements/CRS-{CR}.md` を実行する（`--inputs` は付けない）。
+
 ## Step B2: Human Review Gate
 
 Read `~/.claude/skills/xddp-common/procedures/check-open-items.md`, apply "## Check Open Items" with:
@@ -139,11 +159,20 @@ Read `~/.claude/skills/xddp-common/procedures/human-review-gate.md`, apply "## H
   ARTIFACTS_TEXT: |
     - 成果物: `{CR_PATH}/03_change-requirements/CRS-{CR}.md`
     - AIレビュー結果: `{CR_PATH}/03_change-requirements/review/03_change-requirements-review.md`
+    {CRS_VIEWS_TEXT}
   REVISE_COMMAND: `/xddp-revise {CR} req`
   RESUMABLE: true
   RESUME: （`ENTRY_ACTION` = `resume_gate` の場合）true ／（それ以外）false
   GATE_OUTPUTS: [{CR_PATH}/03_change-requirements/CRS-{CR}.md, {CR_PATH}/03_change-requirements/review/03_change-requirements-review.md]
+  （CRS_VIEWS_NOTE が空でない場合のみ追加）OPTION_NOTE: {CRS_VIEWS_NOTE}
 → let `CHANGED`.
+
+Read `~/.claude/skills/xddp-common/procedures/check-crs-excel-edits.md`, apply "## Check CRS Excel Edits" with:
+  CR_PATH: {CR_PATH}, CR: {CR}
+→ let `EXCEL_IMPORTED`. true なら「## Step B1.9」の「取り込みの記録」を行う。
+（続きからで、`gate:Step B2` が `done` のためゲートを開かなかったときも行う）
+`EXCEL_IMPORTED` か `EXCEL_IMPORTED_BEFORE` が true なら `CHANGED` = true とする。
+（最終レビューの単位が `done` なら、最終レビューは飛ばす。新しく取り込んだときは、上の記録で `done` が取り消されているので行う）
 
 `last_round`: レビューループを飛ばしたときは、レビューファイルの「レビュー回数」の値とする（ファイルが無ければ 0）。
 

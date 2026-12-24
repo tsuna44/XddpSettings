@@ -34,6 +34,7 @@ Else（デフォルト）:
 PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-md2excel/scripts/crs_md2excel.py {CRS_PATH} {OUT_PATH}
 ```
 
+stdout に ⚠️ で始まる行があれば、そのまま人に示す（直された Excel の退避先、文が切れる行）。
 If errors occur, display them directly to the user.
 If `~/.claude/skills/xddp-md2excel/scripts/crs_md2excel.py` is not found, tell the user to run `setup.sh`.
 
@@ -42,5 +43,5 @@ If `~/.claude/skills/xddp-md2excel/scripts/crs_md2excel.py` is not found, tell t
 ## 2. Save and report
 
 Report in Japanese: output path and UR/SR/SP counts.
-Get counts from script stdout (`Generated: ... (rows: N)`).
+Get counts from script stdout (`Generated: ... (rows: N)`、内容が同じで書き換えなかったときは `Unchanged: ... (rows: N)`).
 Individual UR/SR/SP counts may be derived from `parse_crs_md()` output if needed.

@@ -65,6 +65,15 @@ CHDはインデックス＋UR別内容ファイルに分割されている。対
    修正対象とする単一ファイルを選ばせる。1件のみの場合はそのまま使用する。
 4. 選択されたファイルを以降の「対象ファイル」として使用する。
 
+## 1b. Check CRS Excel Edits (DOC_TYPE = req only)
+
+If `DOC_TYPE` is `req`:
+Read `~/.claude/skills/xddp-common/procedures/check-crs-excel-edits.md`, apply "## Check CRS Excel Edits" with:
+  CR_PATH: {CR_PATH}, CR: {CR}
+→ let `EXCEL_IMPORTED`.
+`EXCEL_IMPORTED` が true なら、「## 2.」で反映する指摘が無いときも止まらず、「## 3.」〜「## 5.」を飛ばして「## 5.5.」へ進む。
+（レビューファイルが無いとき〔Case B〕は、「ほかに直す箇所が無ければ『なし』と入力してください」と添える）
+
 ## 2. Load review items
 Let `REVIEW_FILE` = the review file path resolved from DOC_TYPE (Step 4 のパスマッピングと同一。Step 4 自体は変更なし)。
 
@@ -75,10 +84,12 @@ Let `OPEN_ITEMS` = list of extracted rows (columns: #, 重要度, 場所, 指摘
 If IDS is specified: filter OPEN_ITEMS to those whose `#` matches any value in IDS.
   Let `MISSING_IDS` = values in IDS that had no matching row in OPEN_ITEMS.
   If MISSING_IDS is non-empty: warn "指定された ID が見つかりませんでした: {MISSING_IDS}（スキップします）".
-  If no items remain after filtering: report "指定された ID に該当する未対応指摘が見つかりませんでした" and stop.
+  If no items remain after filtering: report "指定された ID に該当する未対応指摘が見つかりませんでした".
+    `EXCEL_IMPORTED` が true なら（`DOC_TYPE` = `req` のときだけ）「## 3.」〜「## 5.」を飛ばして「## 5.5.」へ進む。それ以外は stop.
   (Partial match is intentional — found items are applied; missing IDs are skipped with a warning.)
 
-If OPEN_ITEMS is empty: 本ファイルの「## 5.7. Align progress.md」の手順を行い、report "未対応の指摘はありません" and stop.
+If OPEN_ITEMS is empty and `EXCEL_IMPORTED` is true（`DOC_TYPE` = `req` のときだけ）: 「## 3.」〜「## 5.」を飛ばして「## 5.5.」へ進む。
+Else if OPEN_ITEMS is empty: 本ファイルの「## 5.7. Align progress.md」の手順を行い、report "未対応の指摘はありません" and stop.
 
 Display OPEN_ITEMS as a table and tell the user:
 > 以下の指摘を成果物に反映します。よろしいですか？（修正不要な項目があれば番号で除外を指示してください）
@@ -133,6 +144,13 @@ Read `~/.claude/skills/xddp-common/procedures/propagate-crs-changes.md`, apply "
   VCS_TYPE: {VCS_TYPE}, VCS_BASE_BRANCH: {VCS_BASE_BRANCH}, VCS_AUTO_BRANCH: {VCS_AUTO_BRANCH}, VCS_BRANCH_PREFIX: {VCS_BRANCH_PREFIX},
   STEP_NUM: 3, CAN_DEFER: true, ASK_DEFERRED: true, INCLUDE_ADDITIONS: true
 → let `PROPAGATION_NOTE`.
+
+## 5.6. Regenerate CRS Views (DOC_TYPE = req only)
+
+If `DOC_TYPE` is `req`:
+Read `~/.claude/skills/xddp-common/procedures/regenerate-crs-excel.md`, apply "## Regenerate CRS Excel" with:
+  CR_PATH: {CR_PATH}
+  CR: {CR}
 
 ## 5.7. Align progress.md
 

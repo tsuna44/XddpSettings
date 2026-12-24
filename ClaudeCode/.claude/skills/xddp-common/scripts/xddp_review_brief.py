@@ -14,6 +14,7 @@ grep未対応パターン・要確認/推定注記・確信度 MEDIUM）を機�
 工程1 の要求書作成支援の参照資料（`01_requirements/req-assist/refs/` 配下）と試行のフォルダの中
 （`01_requirements/req-assist/trials/{試行}/` 配下。試行ファイル自体は対象）も、人が置いた元の資料・観測の
 生データとして①③から除外し、②には件数のみを別の見出しで示す。
+CRS から作る確認用の `03_change-requirements/CRS-*.xlsx`・`CRS-*-view.html` は、CRS と内容が重なるので①②③のどれにも入れない。
 
 Usage:
   python3 xddp_review_brief.py baseline --root CR_PATH --step STEP_NUM --out OUT_JSON
@@ -29,7 +30,7 @@ import hashlib
 import json
 import re
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 DEFAULT_TOP_N = 10
 MAX_MINUTES_PER_FILE = 30
@@ -99,6 +100,13 @@ def _is_control_file(path: Path, root: Path) -> bool:
     return False
 
 
+def _is_crs_view(rel: str) -> bool:
+    """CR_PATH 相対パスが、CRS から作る確認用の Excel・HTML（03_change-requirements/ 直下）かを判定する。"""
+    path = PurePosixPath(rel)
+    return path.parent.as_posix() == "03_change-requirements" and (
+        path.match("CRS-*.xlsx") or path.match("CRS-*-view.html"))
+
+
 def _is_work_file(rel: str) -> bool:
     """CR_PATH 相対パスが中間ファイルかを判定する。中間ファイルは次のいずれかの配下:
     {工程ディレクトリ}/{repo}/work/・{工程ディレクトリ}/{repo}/ripple/{調査}/work/・
@@ -149,6 +157,8 @@ def _scan(root: Path, exclude_abs: set) -> dict:
         if _is_control_file(p, root):
             continue
         rel = p.relative_to(root).as_posix()
+        if _is_crs_view(rel):
+            continue
         sha, lines = _sha256_and_lines(p)
         files[rel] = {"sha256": sha, "lines": lines}
     return files
@@ -278,10 +288,10 @@ def cmd_generate(args) -> None:
 
     if baseline_data is not None:
         old_all = baseline_data["files"]
-        # 旧ベースラインに計測ファイルが含まれている場合も削除一覧に出さない
+        # 旧ベースラインに計測ファイル・確認用の Excel・HTML が含まれている場合も削除一覧に出さない
         old_files = {rel: v for rel, v in old_all.items()
                      if not _is_work_file(rel) and not _is_assist_material(rel)
-                     and not _is_control_file(root / rel, root)}
+                     and not _is_control_file(root / rel, root) and not _is_crs_view(rel)}
         old_work = {rel: v for rel, v in old_all.items() if _is_work_file(rel)}
         old_assist = {rel: v for rel, v in old_all.items() if _is_assist_material(rel)}
         added = sorted(rel for rel in current if rel not in old_files)

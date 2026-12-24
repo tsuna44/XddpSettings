@@ -11,7 +11,8 @@ Usage:
 `--format html`（既定）は自己完結の単一 HTML ファイルを生成する。ステータス絞り込み・全文検索・
 レビュー指摘のコメント入力に対応し、コメントは `/xddp-revise req` が読む
 `## 2. 指摘事項と対応内容` テーブル（`#`／`重要度`／`場所`／`指摘内容`／`対応内容`／`対応状況`の6列）と
-同一形式の Markdown として書き出せる。
+同一形式の Markdown として書き出せる。UR・SR・SP の後に、未決事項・気づき・付記A〜C・変更履歴の表を出す
+（行が無いものは出さない）。
 `--format tree` は色付き CLI ツリーを標準出力（または `--out` 指定時はファイル）へ出力する。
 """
 
@@ -210,6 +211,10 @@ border-radius:6px;background:var(--bg);color:var(--ink);font:inherit;resize:vert
 .cmt.has{background:color-mix(in srgb,var(--accent) 7%,transparent)}
 .count{color:var(--sub);font-weight:400;font-size:12.5px}
 .hidden{display:none!important}
+.tbl{overflow-x:auto;margin-bottom:12px}
+.tbl table{border-collapse:collapse;width:100%;background:var(--card);font-size:13px}
+.tbl th,.tbl td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}
+.tbl th{background:var(--sr);white-space:nowrap}
 .toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--accent);
 color:#fff;padding:9px 16px;border-radius:8px;font-size:13px;opacity:0;transition:.2s;pointer-events:none}
 .toast.show{opacity:1}
@@ -343,6 +348,25 @@ def _sp_html(sp):
     return '\n'.join(parts)
 
 
+# parse_crs_md が返す表のキー・見出し・列名（列の並びは parse_crs_md の docstring と同じ）
+TABLES = (
+    ('pending', '未決事項', ('#', '項目', '内容', '対応期限')),
+    ('notes', '気づき・提案メモ', ('#', '種別', '内容', '対応方針')),
+    ('scope_out', '付記A. スコープ外事項', ('#', '対象', '除外理由', 'CR原文')),
+    ('impl_ref', '付記B. 前提条件・実装参考情報', ('#', '種別', '内容', 'CR原文')),
+    ('exist_proc', '付記C. 関連する既存処理',
+     ('#', 'モジュール／ファイルパス', '処理名／エントリポイント', '現在の動作・役割', '関連要求ID')),
+    ('history', '変更履歴', ('版数', '日付', '変更者', '変更内容')),
+)
+
+
+def _table_html(title, columns, rows):
+    head = ''.join(f'<th>{e(c)}</th>' for c in columns)
+    body = ''.join('<tr>' + ''.join(f'<td>{e(v)}</td>' for v in row) + '</tr>' for row in rows)
+    return (f'<div class="cat">{e(title)}</div>'
+            f'<div class="tbl"><table><tr>{head}</tr>{body}</table></div>')
+
+
 def render_html(data, meta, cr_name):
     counts = status_counts(data)
     total = sum(counts.values())
@@ -408,6 +432,8 @@ def render_html(data, meta, cr_name):
                          f'<span>{e(sr.title)}</span>{_st(sr.status)}'
                          f'<span class="count" data-total="{len(sr.sp_list)}">SP {len(sr.sp_list)}件</span></summary>')
                 o.append(f'<div class="kv"><b>理由：</b>{e(sr.reason)}</div>')
+                if sr.explanation:
+                    o.append(f'<div class="kv"><b>説明：</b>{e(sr.explanation)}</div>')
                 if sr.kenen:
                     o.append(f'<div class="kv"><b>懸念・検討事項：</b>{e(sr.kenen)}</div>')
                 prev_spec_group = None
@@ -419,6 +445,10 @@ def render_html(data, meta, cr_name):
                     o.append(_sp_html(sp))
                 o.append('</details>')
             o.append('</div></details>')
+
+    for key, title, columns in TABLES:
+        if data[key]:
+            o.append(_table_html(title, columns, data[key]))
 
     o.append('</div><div class="toast" id="toast"></div>')
     o.append(f'<script>{JS}</script>')

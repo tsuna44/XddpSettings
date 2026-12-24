@@ -392,6 +392,31 @@ class ReviewBriefTestCase(unittest.TestCase):
         self.assertNotIn("crs-deletions", sec3)
         self.assertNotIn("crs-deletions", " ".join(t["file"] for t in result["top"]))
 
+    def test_crs_views_excluded_everywhere(self):
+        self._write("03_change-requirements/CRS-X.md", "本文（要確認）\n")
+        self._write("03_change-requirements/CRS-X-view.html", "本文（要確認）\n")
+        (self.root / "03_change-requirements/CRS-X.xlsx").write_bytes(b"PK\x03\x04")
+        for baseline in (False, True):
+            if baseline:
+                self._take_baseline()
+                # 確認用のファイルを含む古いベースラインでも、削除として出さない
+                data = json.loads(self.baseline_path.read_text(encoding="utf-8"))
+                data["files"] = {"03_change-requirements/CRS-X.xlsx": {"sha256": "x", "lines": 1}}
+                self.baseline_path.write_text(json.dumps(data), encoding="utf-8")
+            result, brief_text = self._generate(baseline=baseline)
+            self.assertEqual([t["file"] for t in result["top"]], ["03_change-requirements/CRS-X.md"])
+            self.assertIn("CRS-X.md", brief_text)
+            self.assertNotIn("CRS-X.xlsx", brief_text)
+            self.assertNotIn("CRS-X-view.html", brief_text)
+
+    def test_is_crs_view_positions(self):
+        self.assertTrue(mod._is_crs_view("03_change-requirements/CRS-X.xlsx"))
+        self.assertTrue(mod._is_crs_view("03_change-requirements/CRS-X-view.html"))
+        for rel in ("03_change-requirements/CRS-X.md", "03_change-requirements/TM-X.md",
+                    "03_change-requirements/other.xlsx", "01_requirements/CRS-X.xlsx",
+                    "03_change-requirements/work/crs-excel-edits/CRS-X-20260101-000000.xlsx"):
+            self.assertFalse(mod._is_crs_view(rel), rel)
+
     def test_req_assist_work_is_work_file(self):
         self.assertTrue(mod._is_work_file("01_requirements/req-assist/work/baseline-changes.json"))
 

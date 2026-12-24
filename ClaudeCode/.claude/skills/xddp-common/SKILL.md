@@ -281,7 +281,8 @@ CHD（変更設計書）がインデックス + UR別内容ファイルに分割
 - `final-review-pass.md` — Final Review Pass: 最終確認パス
 - `cross-artifact-review.md` — Cross Artifact Review: cross/ 成果物のAIレビュー→インライン修正フロー
 - `snapshot-phase-baseline.md` — Snapshot Phase Baseline: 工程所要時間テレメトリの開始マーカー記録
-- `regenerate-crs-excel.md` — Regenerate CRS Excel (UR-016): CRS Markdown → Excel 再生成
+- `regenerate-crs-excel.md` — Regenerate CRS Excel (UR-016): CRS Markdown → Excel・HTML 再生成
+- `check-crs-excel-edits.md` — Check CRS Excel Edits: 人が直した Excel を CRS に取り込むかの確認
 - `resolve-vcs-target-repos.md` — Resolve VCS Target Repos: VCS操作対象リポジトリの解決
 - `vcs-commit-if-dirty.md` — VCS Commit If Dirty: 未コミット変更があるリポジトリへの自動コミット
 - `vcs-auto-commit.md` — VCS Auto-Commit: 指定ステップでの自動コミット制御

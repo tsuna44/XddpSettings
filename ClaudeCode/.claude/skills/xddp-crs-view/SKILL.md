@@ -25,6 +25,8 @@ Parse REST_ARGS for `--format` (default: `html`) and `--status` (tree のみ有�
 
 If CRS_PATH が存在しない場合: エラー「CRS が見つかりません: {CRS_PATH}」で停止する。
 
+引数か人の発言に `## 2. 指摘事項と対応内容` の表が含まれていれば、Step 1・2 を行わず、「## エクスポートした .md の取り込み手順」へ進む。
+
 ## Step 1: Render
 
 `--format html`（既定）の場合:

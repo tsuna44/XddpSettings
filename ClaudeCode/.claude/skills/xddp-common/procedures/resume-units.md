@@ -20,9 +20,10 @@
 | `gate:{STEP_LABEL}` | 人レビューのゲート |
 | `final:{STEP_LABEL}:{レビューファイル}` | ゲートの後の最終レビュー |
 | `rulebook` | project-rulebook への追記の確認 |
+| `excel-import` | 人が直した確認用 Excel の CRS への取り込み（工程3）。飛ばす判定には使わない |
 
 `{レビューファイル}` は CR フォルダからの相対パス。
-`ana`・`crs`・`rulebook` は工程2・3 の単位。工程4 以降の成果物を作る単位・それに続く単位は、各工程のスキルの「再開の単位」に書く。
+`ana`・`crs`・`rulebook`・`excel-import` は工程2・3 の単位。`excel-import` には決まり1・2 を当てない（Excel の確認は毎回行い、取り込んだかは記録の有無だけで決める）。工程4 以降の成果物を作る単位・それに続く単位は、各工程のスキルの「再開の単位」に書く。
 
 **コマンド**
 - 終わった: `{RS} done --cr-path {CR_PATH} --step {STEP_NUM} --unit "{単位}" --outputs {出力} [--inputs {入力}]`（出力が無い単位は `--outputs` を付けない）

@@ -1,7 +1,7 @@
 # PLAN-20261223-crs-review-readability
 
 作成日: 2026-12-23  
-ステータス: **承認済み**（3.1・3.2 は 2026-12-24 に実装済み。3.3 以降は PLAN-20261223-step-entry-and-resume の後）
+ステータス: **実装完了**（3.1・3.2 は 2026-12-24、3.3〜3.10 は 2026-12-25。`make smoke-full` とスキルを通した確認は未実施）
 
 ---
 
@@ -59,8 +59,9 @@
 | `skills/xddp-crs-view/SKILL.md` | 修正 | 指摘の表を貼り付けられたときの分岐 |
 | `skills/xddp-common/procedures/regenerate-crs-excel.md` | 修正 | HTML も作る。案内に足す文を返す。⚠️ を人に示す |
 | `skills/xddp-common/procedures/check-crs-excel-edits.md` | 追加 | 直された Excel を取り込むかを人に尋ねる共通手順 |
+| `skills/xddp-common/procedures/resume-units.md` | 修正 | 「単位の名前」の表に `excel-import` を足し、飛ばす判定に使わないことを書く（3.5） |
 | `skills/xddp-common/SKILL.md` | 修正 | 「## Procedures Index」の2行 |
-| `skills/xddp-03-req/SKILL.md` | 修正 | 「## Step B1.9」を足す。ゲートの案内。ゲートの後の確認 |
+| `skills/xddp-03-req/SKILL.md` | 修正 | 「## Step B1.9」を足す。ゲートの案内。ゲートの後の確認。CRS を作り直すときに取り消す名前 |
 | `skills/xddp-revise/SKILL.md` | 修正 | `req` のとき、修正の前に確かめ、最後に作り直す |
 | `README.md` | 修正 | 3.10 |
 | `CLAUDE.md` | 修正 | 「スキル配下のファイル」の、中間ファイルの置き場所と、レビューブリーフの対象外の説明 |
@@ -188,6 +189,7 @@
 ## Step B1.9: Generate Review Views
 
 Let `EXCEL_IMPORTED_BEFORE` = 単位 `excel-import` が `DONE_UNITS` にあれば true、無ければ false（最初から始めるときは false）。
+単位 `excel-import` は飛ばす判定に使わない。記録があっても、下と Step B2 の Excel の確認は行う。
 単位 `gate:Step B2` が `done` なら、この Step の残りを行わない（Excel の確認は Step B2 で行う）。
 
 （`ENTRY_ACTION` が `resume` か `resume_gate` のときだけ行う）
@@ -201,15 +203,18 @@ Read `~/.claude/skills/xddp-common/procedures/regenerate-crs-excel.md`, apply "#
 → let `CRS_VIEWS_TEXT`, `CRS_VIEWS_NOTE`.
 
 **取り込みの記録**（Excel を取り込んだ直後に行う。途中で止まっても、取り込んだ CRS の最終レビューを忘れないため）:
-`xddp_resume.py` で、`drop --cr-path {CR_PATH} --step 3 --unit-prefix final:`、続けて `done --cr-path {CR_PATH} --step 3 --unit excel-import --outputs {CR_PATH}/03_change-requirements/CRS-{CR}.md --inputs {CR_PATH}/02_analysis/ANA-{CR}.md` を実行する。
+`xddp_resume.py` で、`drop --cr-path {CR_PATH} --step 3 --unit-prefix final:`、続けて `done --cr-path {CR_PATH} --step 3 --unit excel-import --outputs {CR_PATH}/03_change-requirements/CRS-{CR}.md` を実行する（`--inputs` は付けない）。
 ```
-（`ENTRY_ACTION` と単位の記録は PLAN-20261223-step-entry-and-resume が足す。止まっている間に直された Excel を、ここの作り直しで退避する前に尋ねるため。最初から始めるときは CRS を作り直した後なので尋ねず、退避と案内だけにする）
+（`ENTRY_ACTION` と単位の記録は PLAN-20261223-step-entry-and-resume が足す。止まっている間に直された Excel を、ここの作り直しで退避する前に尋ねるため。最初から始めるときは CRS を作り直した後なので尋ねず、退避と案内だけにする。`--inputs` に ANA を渡すと、ANA の記録が今の内容に変わり、止まっている間に ANA が変わったことの警告が次の再開で出なくなるため、付けない）
 
-「## Step B2」のゲートの呼び出し:
+「## Step B2」のゲートの呼び出し（`RESUMABLE`・`RESUME`・`GATE_OUTPUTS` の3行は再開に使うので、そのまま残す）:
 **変更前:**
 ```
     - AIレビュー結果: `{CR_PATH}/03_change-requirements/review/03_change-requirements-review.md`
   REVISE_COMMAND: `/xddp-revise {CR} req`
+  RESUMABLE: true
+  RESUME: （`ENTRY_ACTION` = `resume_gate` の場合）true ／（それ以外）false
+  GATE_OUTPUTS: [{CR_PATH}/03_change-requirements/CRS-{CR}.md, {CR_PATH}/03_change-requirements/review/03_change-requirements-review.md]
 → let `CHANGED`.
 ```
 **変更後:**
@@ -217,6 +222,9 @@ Read `~/.claude/skills/xddp-common/procedures/regenerate-crs-excel.md`, apply "#
     - AIレビュー結果: `{CR_PATH}/03_change-requirements/review/03_change-requirements-review.md`
     {CRS_VIEWS_TEXT}
   REVISE_COMMAND: `/xddp-revise {CR} req`
+  RESUMABLE: true
+  RESUME: （`ENTRY_ACTION` = `resume_gate` の場合）true ／（それ以外）false
+  GATE_OUTPUTS: [{CR_PATH}/03_change-requirements/CRS-{CR}.md, {CR_PATH}/03_change-requirements/review/03_change-requirements-review.md]
   （CRS_VIEWS_NOTE が空でない場合のみ追加）OPTION_NOTE: {CRS_VIEWS_NOTE}
 → let `CHANGED`.
 
@@ -228,11 +236,25 @@ Read `~/.claude/skills/xddp-common/procedures/check-crs-excel-edits.md`, apply "
 （最終レビューの単位が `done` なら、最終レビューは飛ばす。新しく取り込んだときは、上の記録で `done` が取り消されているので行う）
 ```
 
+「## Step -0.5: Step Entry」の、単位 `crs` を始めるときに取り消す名前:
+**変更前:** ``` `drop --unit-prefix` に渡す名前は `crs review: gate: final:` ```
+**変更後:** ``` `drop --unit-prefix` に渡す名前は `crs review: gate: final: excel-import` ```
+（CRS を作り直したときに、前の取り込みの記録が残って、最終レビューが余分に走らないようにするため）
+
 「## Step C」は、見出しと本文を変えない。内容が同じなら Excel は書き換わらず、取り込まなかった Excel はここで退避されて、CRS と同じ内容に戻る。
 
 取り込まなかったときの `CHANGED` は変えない。Excel だけの変更でも true になり、最終レビューが1回多く走ることがある（今と同じ動き。害が無いので、ゲートの共通手順は変えない）。
 
 **理由:** 人が CRS を読むのは B2 なので、その前に作る。取り込んだ CRS は、まだ AI レビューを受けていないので最終レビューを通す。
+
+`procedures/resume-units.md`「単位の名前」の表の `rulebook` の行の後に足す:
+```
+| `excel-import` | 人が直した確認用 Excel の CRS への取り込み（工程3）。飛ばす判定には使わない |
+```
+同じ表の下の説明:
+**変更前:** ``` `ana`・`crs`・`rulebook` は工程2・3 の単位。 ```
+**変更後:** ``` `ana`・`crs`・`rulebook`・`excel-import` は工程2・3 の単位。`excel-import` には決まり1・2 を当てない（Excel の確認は毎回行い、取り込んだかは記録の有無だけで決める）。 ```
+（決まり1・2 をそのまま当てると、続きからのときに Excel の確認が飛ばされ、直した Excel が尋ねずに退避されるため。取り込んでいないのに取り込み済みと読まれるのも防ぐ）
 
 ### 3.6. `/xddp-revise {CR} req`
 
@@ -247,6 +269,21 @@ Read `~/.claude/skills/xddp-common/procedures/check-crs-excel-edits.md`, apply "
 `EXCEL_IMPORTED` が true なら、「## 2.」で反映する指摘が無いときも止まらず、「## 3.」〜「## 5.」を飛ばして「## 5.5.」へ進む。
 （レビューファイルが無いとき〔Case B〕は、「ほかに直す箇所が無ければ『なし』と入力してください」と添える）
 ```
+「## 2. Load review items」の Case A（取り込んだときに、ここで止まらないようにする）。ID を指定したとき:
+**変更前:** ``If no items remain after filtering: report "指定された ID に該当する未対応指摘が見つかりませんでした" and stop.``
+**変更後:**
+```
+If no items remain after filtering: report "指定された ID に該当する未対応指摘が見つかりませんでした".
+    `EXCEL_IMPORTED` が true なら（`DOC_TYPE` = `req` のときだけ）「## 3.」〜「## 5.」を飛ばして「## 5.5.」へ進む。それ以外は stop.
+```
+未対応の指摘が無いとき:
+**変更前:** ``If OPEN_ITEMS is empty: 本ファイルの「## 5.7. Align progress.md」の手順を行い、report "未対応の指摘はありません" and stop.``
+**変更後:**
+```
+If OPEN_ITEMS is empty and `EXCEL_IMPORTED` is true（`DOC_TYPE` = `req` のときだけ）: 「## 3.」〜「## 5.」を飛ばして「## 5.5.」へ進む。
+Else if OPEN_ITEMS is empty: 本ファイルの「## 5.7. Align progress.md」の手順を行い、report "未対応の指摘はありません" and stop.
+```
+
 「## 5.5. Propagate CRS Changes (DOC_TYPE = req only)」の後に足す:
 ```
 ## 5.6. Regenerate CRS Views (DOC_TYPE = req only)
@@ -352,19 +389,21 @@ true なら、見つけた違いを Excel と CRS の内容を並べて示し、
 
 ## 5. 確認項目
 
-- [ ] unittest: 結合の範囲（UR・SR の3行・4行の両方）、値の位置、行の高さ（長文・改行・SP のタイトル・409pt の上限と ⚠️）
-- [ ] unittest: 結合した Excel の `excel_dump.py` の出力が、結合前と同じ。「変更履歴」シートを開いたまま保存しても「変更要求仕様書」を読む
-- [ ] unittest: HTML に SR の説明・未決事項・気づき・付記・変更履歴が出る（エスケープを含む）
-- [ ] unittest: レビューブリーフに `CRS-*.xlsx`・`CRS-*-view.html` が入らない
-- [ ] unittest: 照合と退避（値を直した・コメントを足した → 退避／開いて保存しただけ → 退避しない／記録が無い・壊れている → 退避／同じ内容 → ファイルが書き換わらない／書式の版だけ違う → 作り直す／退避できない → 上書きしない／`--mark-imported` は写しを残し、その後の生成では退避しない／`crs_changed` が、CRS だけ変えた・記録が無いときに true）
+- [x] unittest: 結合の範囲（UR・SR の3行・4行の両方）、値の位置、行の高さ（長文・改行・SP のタイトル・409pt の上限と ⚠️）
+- [x] unittest: 結合した Excel の `excel_dump.py` の出力が、結合前と同じ。「変更履歴」シートを開いたまま保存しても「変更要求仕様書」を読む
+- [x] unittest: HTML に SR の説明・未決事項・気づき・付記・変更履歴が出る（エスケープを含む）
+- [x] unittest: レビューブリーフに `CRS-*.xlsx`・`CRS-*-view.html` が入らない
+- [x] unittest: 照合と退避（値を直した・コメントを足した → 退避／開いて保存しただけ → 退避しない／記録が無い・壊れている → 退避／同じ内容 → ファイルが書き換わらない／書式の版だけ違う → 作り直す／退避できない → 上書きしない／`--mark-imported` は写しを残し、その後の生成では退避しない／`crs_changed` が、CRS だけ変えた・記録が無いときに true）
 - [ ] 工程3 のゲートで Excel だけを直す・Excel と Markdown の両方を直す: どちらも取り込むかを尋ね、取り込めば最終レビューが走る。両方を直したときは、違いを示して選ばせ、Markdown の修正が黙って戻らない。取り込まなければ退避される
-- [ ] Excel を直した後の `/xddp-revise {CR} req`: 修正の前に尋ねる。未対応の指摘が無くても尋ね、取り込めば派生と作り直しまで進む
-- [ ] 続きから始めたとき、Excel に触っていなければ尋ねず、`CHANGED` も false のまま。ゲートを抜けた後に止まって直した Excel も、取り込むかを尋ねる。取り込んだ後にゲート待ちや最終レビューの前で止まっても、次に最終レビューが走る
+- [ ] Excel を直した後の `/xddp-revise {CR} req`: 修正の前に尋ねる。未対応の指摘が無くても、指定した ID に該当する指摘が無くても尋ね、取り込めば派生と作り直しまで進む。取り込まなければ、今と同じく止まる
+- [ ] 続きから始めたとき、Excel に触っていなければ尋ねず、`CHANGED` も false のまま。ゲートを抜けた後に止まって直した Excel も、一度取り込んで止まった後にもう一度直した Excel も、取り込むかを尋ねる。取り込んだ後にゲート待ちや最終レビューの前で止まっても、次に最終レビューが走る
+- [ ] Excel を取り込んだ後に止まり、CRS のファイルが無くなって作り直したとき、前の取り込みの記録が残らない
 - [ ] HTML の指摘を `/xddp-crs-view {CR}` に貼り付けて、レビューファイルに入る
 - [x] CR-2026-910 の CRS で作り、**実際の Excel で開いて**文が切れないことを人が見る（2026-12-24 に人が確認）
 - [ ] 実際の Excel で開いて保存しただけでは「直された」にならない（openpyxl での保存し直しは unittest で確認済み）
 - [ ] openpyxl の無い Python で、⚠️ を出して HTML だけで進み、案内に Excel の行が出ない。Excel が無ければ、直されたかの確認では ⚠️ を出さない
-- [ ] `make test`（refcheck を含む）、`make smoke-full PHASE=03`
+- [x] `make test` と同じ内容（全 unittest と refcheck。2026-12-25）
+- [ ] `make smoke-full PHASE=03`
 - [ ] CLAUDE.md の記述と整合する。特定ドメインへの偏りが無い
 
 ---
@@ -381,4 +420,4 @@ AIレビュー結果: [plans/review/PLAN-20261223-crs-review-readability-review.
 |---|---|
 | 承認者 | tsuna44 |
 | 承認日 | 2026-12-24 |
-| 備考 | 実装の記録（2026-12-24）: 3.1・3.2 と、その分の README・CLAUDE.md（3.10 の `crs_md2excel.py`・`/xddp-md2excel` の行、`work/` の表、置き場所の説明）を実装した。3.3〜3.9 と 3.10 の残りは未実装。それまでの間、`regenerate-crs-excel.md`・`xddp-md2excel/SKILL.md` には stdout の ⚠️（退避・文が切れる行）を人に示す指示が無い |
+| 備考 | 実装の記録（2026-12-24）: 3.1・3.2 と、その分の README・CLAUDE.md（3.10 の `crs_md2excel.py`・`/xddp-md2excel` の行、`work/` の表、置き場所の説明）を実装した。3.3〜3.9 と 3.10 の残りは未実装。それまでの間、`regenerate-crs-excel.md`・`xddp-md2excel/SKILL.md` には stdout の ⚠️（退避・文が切れる行）を人に示す指示が無い。承認後の修正（2026-12-24、人の了解済み）: 実装済みの PLAN-20261223-step-entry-and-resume に合わせ、3.5 のゲートの変更前・変更後、取り消す名前、単位の表を直した。承認後の修正（2026-12-25、人の了解済み）: 3.5 の取り込みの記録から `--inputs` を外し、3.6 に「## 2.」の Case A の変更を足した。続けて、5回目のレビューの #21（ID 指定で該当なしのときも止まらない）・#22（`excel-import` を飛ばす判定に使わない）を 3.5・3.6・5章に反映した。実装の記録（2026-12-25）: 3.3〜3.9 と 3.10 の残りを実装した。プランの文との違いは、3.5 の Step B1.9 で、`ENTRY_ACTION` の条件が Excel の確認だけに掛かることが分かるように文を足したことと、`regenerate-crs-excel.md` の「成果物の位置付け」に HTML を足したこと。5章の未チェックの項目は、スキルを通した確認が要るもの |

@@ -95,6 +95,12 @@ Read the existing `{CR_PATH}/03_change-requirements/CRS-{CR}.md` (if it exists).
 Identify additions, modifications, and deletions made by the human in Excel.
 Log each change found.
 
+CRS が既にあるときは、Excel を作った後で CRS も変わったかを確かめる。
+- `EXCEL_PATH` が `{CR_PATH}/03_change-requirements/CRS-{CR}.xlsx` なら、「## 1.」と同じ Python で
+  `~/.claude/skills/xddp-md2excel/scripts/crs_md2excel.py --check-edits {EXCEL_PATH} --crs {CR_PATH}/03_change-requirements/CRS-{CR}.md` を実行し、`crs_changed` を見る。失敗したら true とする。
+- それ以外のパス（退避した Excel 等）なら true とする。
+true なら、見つけた違いを Excel と CRS の内容を並べて示し、どれを取り込むかを人に選んでもらう。「## 4.」では選ばれたものだけを反映する。
+
 ## 4. Update CRS Markdown
 Apply all detected changes to `{CR_PATH}/03_change-requirements/CRS-{CR}.md`:
 - New requirements → add UR/SR/SP with correct IDs.
@@ -102,6 +108,8 @@ Apply all detected changes to `{CR_PATH}/03_change-requirements/CRS-{CR}.md`:
 - Deleted items → remove or mark as deleted.
 - Update TM rows accordingly.
 - Update 変更履歴: increment version, today's date, author "人（Excel編集）".
+- `EXCEL_PATH` が `{CR_PATH}/03_change-requirements/CRS-{CR}.xlsx` なら、更新が終わった後に、「## 1.」と同じ Python で
+  `~/.claude/skills/xddp-md2excel/scripts/crs_md2excel.py --mark-imported {EXCEL_PATH} --crs {CR_PATH}/03_change-requirements/CRS-{CR}.md` を実行し、写しのパスを人に示す。失敗したら ⚠️ と stderr を示して続ける。
 
 ## 5. Report in Japanese
 List every change applied (additions, modifications, deletions). Confirm the Markdown is ready for the next AI step.
