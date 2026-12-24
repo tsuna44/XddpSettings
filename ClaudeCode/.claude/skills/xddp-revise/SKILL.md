@@ -109,6 +109,8 @@ Read the target file. Apply each item in OPEN_ITEMS:
 - Maintain document structure, numbering, and TM consistency.
 - `DOC_TYPE` が `req` で、UR・SR・SP をやめる項目は、`~/.claude/skills/xddp-03-req/templates/03_change-req-spec-template.md` の記述ルール「削除」に従って削除する（取り消し線で残さない。「## 5. Increment version」の変更履歴の行に、消した ID・タイトル・理由を書く）。
 - `DOC_TYPE` が `req` で、L15（親の無い UR・SR・SP）の指摘は、同じテンプレートの記述ルール「親の無い UR・SR・SP」に従って直す。番号と違う親に入れるか、番号から親を求められないときの親、UR の ID の無い見出しをどの UR にするか決まらないときは、人に尋ねる。
+- `DOC_TYPE` が `req` なら、同じテンプレートの記述ルール「出典・コードの位置」に従う。人の決定を反映するときも、調べたファイル・行番号を UR・SR・SP の本文に書かず、残す必要があれば「付記B」に種別 `出典` で書く。コードの位置は、「4. 影響範囲」に無ければ捨てずに「付記B」へ書く（本文から外すときも移す）。決めた内容は「## 5. Increment version」の変更履歴の行に書き、本文にはその版（例: `変更履歴 1.5 の決定`）を添える（ANA §3 の回答によるものは `ANA §3 #8 の回答`）。
+- `DOC_TYPE` が `req` で「5. 未決事項」の行がすべて無くなったら、表を空にし、表の直後に `（なし）` と書く（「未決事項なし」等の行を表に書かない）。
 
 ## 3.5. Ensure output directory exists
 

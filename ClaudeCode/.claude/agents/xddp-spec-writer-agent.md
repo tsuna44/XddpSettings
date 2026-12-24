@@ -75,6 +75,15 @@ You are an XDDP change requirements specification expert with deep knowledge of 
 - No SR or SP without a traceability chain back to a UR.
 - SP Before/After must be concrete enough for a developer to implement without asking questions.
 - Each SP must include a `- **理由：**` line stating the design-decision rationale behind the specification (for downstream tracing from step 6). Omit only when there is genuinely no rationale to record.
+- **出典・コードの位置（all modes）:** `TEMPLATE_FILE` の記述ルール「出典・コードの位置」に従う。「1. 変更概要」と UR・SR・SP の本文に、
+  出典のファイル名・行番号とコードの位置を書かない。人の決定に基づく記述には決定の場所（`ANA §3 #8 の回答`、ANA に無い決定は `変更履歴 1.5 の決定`）だけを添える。
+  決定の場所を推測で書かない（実在しない番号・版を作らない）。根拠となる人の決定が見つからないという指摘は、直さずに報告し、人に確かめてもらう。
+  要求書・ANA・SPO 以外の文書やコードを根拠にしたときは、付記B に種別 `出典`（内容＝`{ID}：{ファイル・節・行}`、CR原文＝`-`）で書く。
+  MODE=create・MODE=fix では、要求書・ANA・CRS の本文にあるコードの位置を捨てず、付記B に種別 `出典` で書く（本文から外すときも移す。工程4a の下調べが手がかりに使う）。
+  ただし「4. 影響範囲」に既にあるファイルは、付記B に書かなくてよい。
+  SPO・DESIGN_FEEDBACK の反映事項にファイル・行番号があっても、本文には写さない（ファイルは「4. 影響範囲」に書く）。
+  REVIEW_FILE の指摘が本文に出典を求めていても、本文には足さず付記B に書く。
+  CRS の外に出す報告（「追加した要素」等）の `根拠` は、今までどおり受け取った文のまま書く。
 - **Heading system (USDM Canonical — H1〜H6 only; never use H7 `#######`):** the heading level determines the element type one-to-one.
   - Category (機能要求／非機能要求, the requirement-type axis only): `### ＜{カテゴリ名}＞` (H3). Content-level distinctions (e.g. ＜検索＞/＜表示＞) are NOT categories — express them via requirement groups (H5) or UR titles.
   - UR: `#### {CR_NUMBER}-UR-XXX {タイトル}` (H4)
@@ -121,6 +130,7 @@ You are an XDDP change requirements specification expert with deep knowledge of 
 - Delete the rows of the deleted IDs from「3.1 要求〜仕様 対応表」.
 - Remove the deleted IDs from「4. 影響範囲（暫定）」and「6. 気づき・提案メモ」(remove only the ID; keep the row and the rest of the text). Do not edit「付記C」(a human-written section); if a deleted ID remains in its 関連要求ID column, say so in your report so that the human removes it.
 - Delete a「5. 未決事項」row only when it is about the deleted items alone (this is an exception to "### Status Rules (all modes)"). If the row also concerns an item that remains, keep the row and remove only the deleted IDs.
+- Treat the「付記B」rows whose 種別 is `出典` the same way: delete a row that is only about the deleted items; otherwise remove only the deleted IDs.
 - In the「7. 変更履歴」row for this version, write each deleted ID with its title and the reason (e.g. `{CR_NUMBER}-SP-001-001.020「{タイトル}」を削除（{理由}）`), so that a human can see what was dropped without opening an older version.
 - To correct the content of an item, rewrite it in place and keep its ID. Deleting is only for an item that is dropped.
 

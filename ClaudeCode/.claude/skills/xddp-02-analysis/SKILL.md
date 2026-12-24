@@ -228,6 +228,7 @@ If `STEP_MERGE_CRS` = `true`:
      > CR プロファイル `{CR_PROFILE}` の設定により、工程2で軽量 ANA と CRS を統合生成し、CRS へAIレビューを実施しました。
      > **次のコマンド:** `/xddp-04-specout {CR}`
      `UNANSWERED_COUNT` が 1 以上なら、「確認が必要な点のうち未回答: {UNANSWERED_COUNT} 件（CRS で ❓ 未決になっています。テスト要求を要求にするかの行は「5. 未決事項」にだけ載ります）」を1行添える。
+     `UNANSWERED_COUNT` が 1 以上で `DEVELOPMENT_MODE` が `new` 以外なら、「既存の処理に左右される未決は、工程4 で母体を調べた後に決めて、`/xddp-revise {CR} req` で反映できます」も1行添える。
      `UNRESOLVED_RELATED_MODULES` が空でなければ、Step D と同じ ⚠️ の警告を添える。
   14. Stop（実ファイルの Step A・Step B・Step B2・Step C・Step D には到達しない。Step B3 のみ上記
      手順10としてこの経路からも実行する）。

@@ -1404,6 +1404,13 @@ Step B の `PROPAGATION_NOTE` が空でなければ、そのまま示す。
 `HAS_CROSS` = true の場合は、`{CR_PATH}/04_specout/cross/work/cross-propagation-log.json` の `status` = `no-ripple` の要素の数
 （初回の波紋調査を作らない repo のため見送ったクロスリポジトリ伝播）を報告する（0 なら省略）。
 
+Read `~/.claude/skills/xddp-common/procedures/check-open-items.md`, apply "## Check Open Items" with:
+  CRS_FILE: {CR_PATH}/03_change-requirements/CRS-{CR}.md
+  ON_ERROR: continue
+→ let `OPEN_COUNT`, `OPEN_ITEMS_NOTE`, `OPEN_IDS`.
+`OPEN_ITEMS_NOTE` が空でなければそのまま示し、`OPEN_COUNT` が 1 以上なら次の1行を添える（答えは待たない）:
+> 母体調査の結果で決められるものは、次の工程の前に `/xddp-revise {CR} req` で反映できます。
+
 **直した後の戻り方**（`work/ripple-unavailable.json` がある repo があるときに示す）:
 > 環境を直した後、波紋調査を足すには次のどちらかを行う:
 > - `/xddp-investigate {CR} ripple --adopt --repo {repo} {シンボル…}`: 人の調査として足し、採用すると SPO を仕上げ直す（下調べ資料・人が直した SPO は残る。

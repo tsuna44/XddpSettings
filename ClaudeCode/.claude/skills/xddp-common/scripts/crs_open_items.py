@@ -2,8 +2,8 @@
 crs_open_items.py — CRS の未決・要検討の項目と「5. 未決事項」の行を列挙する CLI
 
 CRS（変更要求仕様書）の UR・SR・SP のステータスと「5. 未決事項」の表を `crs_model.parse_crs_md` で
-読み、意味の判断なしに分類・列挙する決定的処理。工程3・5・6 の人レビューゲート、工程7 の開始時、
-`/xddp-status` が共通プロシージャ「Check Open Items」経由で呼ぶ。
+読み、意味の判断なしに分類・列挙する決定的処理。工程3・5・6 の人レビューゲート、工程4 の完了の報告、
+工程7 の開始時、`/xddp-status` が共通プロシージャ「Check Open Items」経由で呼ぶ。
 
 Usage:
   python3 crs_open_items.py list --crs-file CRS_PATH
@@ -18,7 +18,8 @@ Usage:
   unknown  : それ以外
 
 「5. 未決事項」の行のうち、いずれかのセルに `{` を含む行（見本の行）と、全てのセルが空とみなす値
-（空文字列・`-`・`—`・`なし`・`（なし）`・`該当なし`）の行は数えない。
+（空文字列・`-`・`—`・`なし`・`（なし）`・`該当なし`）の行、「#」が空とみなす値で「項目」が
+「なし」を表す文だけの行（`（未決事項なし）`・`特になし` 等）は数えない。「#」に番号がある行は項目名によらず数える。
 
 open_count = 分類が open・review・unfilled の項目の数 ＋ 「5. 未決事項」の行の数
 
@@ -41,6 +42,7 @@ Exit codes:
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -51,6 +53,8 @@ import crs_model  # noqa: E402
 STATUS_WORDS = ("未決", "要検討", "懸念あり", "確定")
 EMPTY_VALUES = {"", "-", "—", "なし", "（なし）", "該当なし"}
 COUNTED_CLASSES = ("open", "review", "unfilled")
+# 「項目」が「なし」を表す文だけの行（例: （未決事項なし）・特になし）
+NONE_TITLE_RE = re.compile(r"^[（(]?\s*(未決(事項)?\s*[は：:]?\s*)?(特に)?(なし|無し|ありません|該当なし)\s*[）)]?$")
 
 
 class _UsageError(Exception):
@@ -98,6 +102,8 @@ def _is_real_pending_row(row) -> bool:
     if any("{" in c for c in cells):
         return False
     if all(c.strip() in EMPTY_VALUES for c in cells):
+        return False
+    if cells[0].strip() in EMPTY_VALUES and NONE_TITLE_RE.match(cells[1].strip()):
         return False
     return True
 

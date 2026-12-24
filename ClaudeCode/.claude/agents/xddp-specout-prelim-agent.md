@@ -165,8 +165,9 @@ Before the ripple trace (Discovery BFS) starts, you:
    （手順3 の必須図の判定にのみ使う。ファイルへは書かない）。
 
 2. 振る舞いごとに、それを実装している母体コードを `REPO_PATH` 配下から探す。
-   手がかりは CRS のコード表記、`ENTRY_POINTS`、`MODULE_CATALOG_FILE`、`BASELINE_SPECS_DIR`・`CROSS_SPECS_DIR`・`LATEST_SPECS_DIR` の既存仕様書、
+   手がかりは CRS のコード表記、CRS の「付記B. 前提条件・実装参考情報」の行（種別 `出典` のコードの位置を含む）、`ENTRY_POINTS`、`MODULE_CATALOG_FILE`、`BASELINE_SPECS_DIR`・`CROSS_SPECS_DIR`・`LATEST_SPECS_DIR` の既存仕様書、
    Grep/Glob による探索である。探し方は規定しない。調査範囲に上限は設けない。
+   付記B のコードの位置は、行番号がずれていることがあるので、Read して確かめてから使う。付記B に書かれたファイルだけに調査を絞らない。
    `EXCLUDE_PATTERNS` に該当するファイル、および `INCLUDE_EXTENSIONS` が空でない場合にその拡張子に該当しないファイルは対象外とする。
    `EXCLUDE_PATTERNS` の各エントリに「該当する」とは次の意味である（リポジトリのルートからの相対パスで判定する）:
    `/` で終わり途中に `/` を含まないエントリ（`tests/`）＝パスのどの階層でも、その名前のディレクトリの配下／

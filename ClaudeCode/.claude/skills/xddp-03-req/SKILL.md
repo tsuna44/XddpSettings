@@ -150,6 +150,16 @@ Read `~/.claude/skills/xddp-common/procedures/check-open-items.md`, apply "## Ch
   ON_ERROR: continue
 → let `OPEN_COUNT`, `OPEN_ITEMS_NOTE`, `OPEN_IDS`.
 
+Let `OPEN_GUIDE` = （`OPEN_COUNT` ≥ 1 かつ `DEVELOPMENT_MODE` が `new` 以外の場合）次の1行 ／（それ以外）空文字列:
+  `- 既存の処理に左右される未決は、今決めずに残せます。工程4 で母体を調べた後に決めて、/xddp-revise {CR} req で反映できます`
+Let `GATE_OPTION_NOTE` = `CRS_VIEWS_NOTE` と `OPEN_GUIDE` のうち、空でないものを改行でつないだ文字列。
+
+**ゲートで未決事項の相談を受けたとき:**
+- 何を実現したいか（意図）で答えられる問いに言い換え、選択肢を示す。決めるのは人。
+- 既存の実装を確かめないと決められない点は、そう伝え、未決のまま残して工程4 の後に決められることを案内する
+  （`DEVELOPMENT_MODE` = `new` では、工程4 の案内をしない）。既存の実装の確認を、答える条件にしない。
+- 人が既存の実装を調べるよう頼んだときは、調べて答える。
+
 単位 `gate:Step B2` が `done` ならゲートを開かず、`CHANGED` = `SAVED_NOTES` の `gate:Step B2` の `changed` とする。それ以外は:
 Read `~/.claude/skills/xddp-common/procedures/human-review-gate.md`, apply "## Human Review Gate" with:
   CR_PATH: {CR_PATH}
@@ -164,7 +174,7 @@ Read `~/.claude/skills/xddp-common/procedures/human-review-gate.md`, apply "## H
   RESUMABLE: true
   RESUME: （`ENTRY_ACTION` = `resume_gate` の場合）true ／（それ以外）false
   GATE_OUTPUTS: [{CR_PATH}/03_change-requirements/CRS-{CR}.md, {CR_PATH}/03_change-requirements/review/03_change-requirements-review.md]
-  （CRS_VIEWS_NOTE が空でない場合のみ追加）OPTION_NOTE: {CRS_VIEWS_NOTE}
+  （GATE_OPTION_NOTE が空でない場合のみ追加）OPTION_NOTE: {GATE_OPTION_NOTE}
 → let `CHANGED`.
 
 Read `~/.claude/skills/xddp-common/procedures/check-crs-excel-edits.md`, apply "## Check CRS Excel Edits" with:

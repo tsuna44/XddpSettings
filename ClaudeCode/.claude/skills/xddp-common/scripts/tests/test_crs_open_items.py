@@ -190,6 +190,23 @@ class CrsOpenItemsTestCase(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(data["section5"], [])
 
+    def _s5(self, row):
+        return SAMPLE_S5.replace("| Q1 | {項目名} | {確認が必要な内容} | {YYYY-MM-DD} |", row)
+
+    def test_12b_none_sentence_row_not_counted(self):
+        for title in ("（未決事項なし）", "(未決事項なし)", "特になし", "未決事項：なし", "未決事項はありません", "未決なし"):
+            with self.subTest(title=title):
+                row = f"| — | {title} | Q1〜Q7 はすべて決定済み（変更履歴 1.4〜1.6）。 | — |"
+                code, data, _, _ = self.run_list(HEADER + ur_block() + self._s5(row))
+                self.assertEqual((code, data["open_count"], data["section5"]), (0, 0, []))
+
+    def test_12c_real_rows_still_counted(self):
+        for row in ("| Q1 | なし | 番号のある行 | — |", "| — | 再送の要否 | 決まっていない | — |",
+                    "| — | 通知なし | 通知しない場合の扱い | — |"):
+            with self.subTest(row=row):
+                code, data, _, _ = self.run_list(HEADER + ur_block() + self._s5(row))
+                self.assertEqual((code, data["open_count"]), (1, 1))
+
     def test_13_ur_without_category(self):
         text = HEADER.replace("### ＜機能要求＞\n", "") + ur_block() + SAMPLE_S5
         code, data, out, err = self.run_list(text)
