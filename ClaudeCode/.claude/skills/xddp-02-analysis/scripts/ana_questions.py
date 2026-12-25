@@ -1,29 +1,49 @@
 """
-ana_questions.py — 要求分析メモ（ANA）§3 の「要確認」の行を列挙し、人の回答を表に書き込む CLI
+ana_questions.py — 要求分析メモ（ANA）§3 の質問の行を列挙し、人の回答と、本文に反映したかを扱う CLI
 
 ANA の「## 3.」で始まる見出しから次の「## 」見出しの前までを §3 とし、§3 の最初の表を読む。
-表には `#`・`確認要否`・`回答` の列が要る。いずれかのセルに `{` を含む行（テンプレートの見本の行）は除く。
-意味の判断を含まない決定的処理。`/xddp-02-analysis` の「## Step B1.5: Confirm Ambiguities」が呼ぶ。
+表には `#`・`確認要否`・`回答` の列が要る。`回答` 以外のセルに `{` を含む行（テンプレートの見本の行）は除く。
+意味の判断を含まない決定的処理。`/xddp-02-analysis` が呼ぶ（Step B・B1.5・B1.6・B2）。
+
+「確認要否」の値: `要確認`（未回答）／`回答済`（人が答えた）／`解釈A採用`（根拠があり尋ねない）。後ろに補足が続いてもよい。
+「回答がある」とは、`回答` のセルが空・`未回答`・`—` のどれでもないこと。
+
+本文に反映した回答は、ANA と同じフォルダの `work/ana-answers.json` に残す（{"answers": {"3": "解釈B"}}）。
+無い・読めないときは、何も反映していないとみなす。
 
 Usage:
-  python3 ana_questions.py list   --ana-file ANA_PATH
-  python3 ana_questions.py answer --ana-file ANA_PATH --no N (--text TEXT | --text-stdin)
+  python3 ana_questions.py list           --ana-file ANA_PATH
+  python3 ana_questions.py answer         --ana-file ANA_PATH --no N (--text TEXT | --text-stdin)
+  python3 ana_questions.py sync           --ana-file ANA_PATH
+  python3 ana_questions.py mark-reflected --ana-file ANA_PATH --nos N[,N...]
 
 list:
-  `確認要否` のセルが `要確認` で始まる行を列挙する。`回答` のセルが空・`未回答` なら answered=false。
+  `確認要否` のセルが `要確認` か `回答済` で始まる行を列挙する。回答が無い行は answered=false。
   Output（stdout に JSON。終了コード 0・1 のとき）:
     {"ok": true, "unanswered_count": N,
      "questions": [{"no", "ur", "point", "a", "b", "answer", "answered"}, ...]}
-  Exit codes: 0=未回答なし（「要確認」の行が無い場合を含む）／1=未回答あり／
+  Exit codes: 0=未回答なし（該当の行が無い場合を含む）／1=未回答あり／
               2=使用法の誤り・ファイルが無い・§3 や表や列が無い（stderr にメッセージ）
 
 answer:
-  `#` の列が --no と一致する行の `回答` のセルだけを、回答の文で置き換える（他の行・セル・表の外は変えない）。
+  `#` の列が --no と一致する行の `回答` のセルを、回答の文で置き換える。`確認要否` の先頭の `要確認` は `回答済` に変える
+  （続く補足は残す。他の行・セル・表の外は変えない）。反映の記録にその # があれば消す（同じ答えでも、もう一度反映する）。
   回答の文は --text の値、または --text-stdin のときの標準入力の全文（どちらか一方を必ず指定する）。
   どちらの経路でも、前後の空白・改行を除き、文中の `|` を `\\|` に、改行（CR・LF）を空白に置き換える。
   Output（stdout に JSON）: {"ok": true, "no": "N", "answer": "…"}
   Exit codes: 0=書き込んだ／2=使用法の誤り・ファイルが無い・§3 や列が無い・--no の行が無い・回答が空
               （終了コード 2 のときファイルは変えない）
+
+sync:
+  回答があるのに `確認要否` が `要確認` で始まる行を `回答済` に直し（直す行が無ければ ANA を書き換えない）、
+  回答がある行（`確認要否` の値によらない）のうち、反映の記録に無いか、記録と回答の文が違う行を返す。
+  Output（stdout に JSON）: {"ok": true, "synced": ["3"], "pending": ["3", "7"]}
+  Exit codes: 0=成功（該当なしを含む）／2=使用法の誤り・ファイルが無い・§3 や表や列が無い（ファイルは変えない）
+
+mark-reflected:
+  --nos の行の今の回答の文を、反映の記録に書く。
+  Output（stdout に JSON）: {"ok": true, "marked": ["3", "7"]}
+  Exit codes: 0=書き込んだ／2=使用法の誤り・ファイルが無い・# の行が無い・回答が無い（何も書かない）
 """
 
 import argparse
@@ -32,7 +52,10 @@ import re
 import sys
 from pathlib import Path
 
-UNANSWERED_VALUES = {"", "未回答"}
+UNANSWERED_VALUES = {"", "未回答", "—"}
+ASK_LABEL = "要確認"
+ANSWERED_LABEL = "回答済"
+REFLECTED_FILE = Path("work") / "ana-answers.json"
 REQUIRED_COLUMNS = ("#", "確認要否", "回答")
 SECTION3_RE = re.compile(r"^## 3\.")
 H2_RE = re.compile(r"^## ")
@@ -114,8 +137,9 @@ def _get_any(cells: list, header: list, names: tuple) -> str:
 
 
 def _real_rows(table: dict):
+    answer_col = table["header"].index("回答")
     for line_idx, cells in table["rows"]:
-        if any("{" in c for c in cells):
+        if any("{" in c for i, c in enumerate(cells) if i != answer_col):
             continue
         yield line_idx, cells
 
@@ -125,7 +149,7 @@ def list_questions(lines: list) -> dict:
     header = table["header"]
     questions = []
     for _, cells in _real_rows(table):
-        if not _get(cells, header, "確認要否").startswith("要確認"):
+        if not _get(cells, header, "確認要否").startswith((ASK_LABEL, ANSWERED_LABEL)):
             continue
         answer = _get(cells, header, "回答")
         questions.append({
@@ -151,6 +175,19 @@ def normalize_answer(text: str) -> str:
     return t
 
 
+def _mark_answered(segs: list, header: list) -> bool:
+    """「確認要否」の先頭の `要確認` を `回答済` に変える（続く補足は残す）。変えたら True。"""
+    col = header.index("確認要否") + 1
+    if col >= len(segs) - 1 or not segs[col].strip().startswith(ASK_LABEL):
+        return False
+    segs[col] = segs[col].replace(ASK_LABEL, ANSWERED_LABEL, 1)
+    return True
+
+
+def _join(segs: list, line: str) -> str:
+    return "|".join(segs) + ("\n" if line.endswith("\n") else "")
+
+
 def write_answer(lines: list, no: str, text: str) -> tuple:
     """回答を書き込んだ新しい行のリストと、書き込んだ回答の文を返す。"""
     answer = normalize_answer(text)
@@ -166,15 +203,65 @@ def write_answer(lines: list, no: str, text: str) -> tuple:
     if target is None:
         raise AnaError(f"ANA §3 の表に # が {no} の行がありません")
     line = lines[target]
-    newline = "\n" if line.endswith("\n") else ""
     segs = _raw_segments(line)
     col = header.index("回答") + 1  # segs[0] は先頭の `|` より前
     if col >= len(segs) - 1:
         raise AnaError(f"# {no} の行に「回答」のセルがありません")
     segs[col] = f" {answer} "
+    _mark_answered(segs, header)
     new_lines = list(lines)
-    new_lines[target] = "|".join(segs) + newline
+    new_lines[target] = _join(segs, line)
     return new_lines, answer
+
+
+def answered_rows(lines: list) -> list:
+    """回答がある行の [(行の位置, #, 回答), ...]。"""
+    table = find_table(lines)
+    header = table["header"]
+    rows = [(i, _get(cells, header, "#"), _get(cells, header, "回答")) for i, cells in _real_rows(table)]
+    return [r for r in rows if r[2] not in UNANSWERED_VALUES]
+
+
+def sync_labels(lines: list) -> tuple:
+    """回答がある `要確認` の行を `回答済` に直した行のリストと、直した # の一覧を返す。"""
+    header = find_table(lines)["header"]
+    new_lines, synced = list(lines), []
+    for idx, no, _ in answered_rows(lines):
+        segs = _raw_segments(lines[idx])
+        if _mark_answered(segs, header):
+            new_lines[idx] = _join(segs, lines[idx])
+            synced.append(no)
+    return new_lines, synced
+
+
+def load_reflected(ana_path: Path) -> dict:
+    try:
+        data = json.loads((ana_path.parent / REFLECTED_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    answers = data.get("answers") if isinstance(data, dict) else None
+    return answers if isinstance(answers, dict) else {}
+
+
+def save_reflected(ana_path: Path, answers: dict) -> None:
+    path = ana_path.parent / REFLECTED_FILE
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"answers": answers}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    except OSError as e:
+        raise AnaError(f"反映の記録を書けませんでした: {e}")
+
+
+def mark_reflected(ana_path: Path, lines: list, raw_nos: str) -> list:
+    nos = list(dict.fromkeys(n.strip() for n in raw_nos.split(",") if n.strip()))
+    if not nos:
+        raise AnaError("--nos に # を指定してください")
+    current = {no: answer for _, no, answer in answered_rows(lines)}
+    missing = [n for n in nos if n not in current]
+    if missing:
+        raise AnaError("ANA §3 に行が無いか、回答がありません: # " + ", ".join(missing))
+    save_reflected(ana_path, {**load_reflected(ana_path), **{n: current[n] for n in nos}})
+    return nos
 
 
 def _read_lines(path: Path) -> list:
@@ -187,24 +274,29 @@ def _read_lines(path: Path) -> list:
 
 
 def main(argv=None) -> int:
-    parser = _Parser(description="ANA §3 の「要確認」の行の列挙と回答の書き込み",
+    parser = _Parser(description="ANA §3 の質問の行の列挙、回答の書き込み、反映の記録",
                      epilog=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="cmd")
-    p_list = sub.add_parser("list", help="「要確認」の行を JSON で列挙する")
+    p_list = sub.add_parser("list", help="「要確認」「回答済」の行を JSON で列挙する")
     p_list.add_argument("--ana-file", required=True)
-    p_ans = sub.add_parser("answer", help="指定した行の「回答」のセルを書き換える")
+    p_ans = sub.add_parser("answer", help="指定した行に回答を書く")
     p_ans.add_argument("--ana-file", required=True)
     p_ans.add_argument("--no", required=True, help="# の列の値")
     p_ans.add_argument("--text", help="回答の文")
     p_ans.add_argument("--text-stdin", action="store_true", help="回答の文を標準入力から読む")
+    p_sync = sub.add_parser("sync", help="「確認要否」を回答に合わせ、本文に未反映の回答の # を返す")
+    p_sync.add_argument("--ana-file", required=True)
+    p_mark = sub.add_parser("mark-reflected", help="指定した行の今の回答を、反映済みとして記録する")
+    p_mark.add_argument("--ana-file", required=True)
+    p_mark.add_argument("--nos", required=True, help="# の列の値（カンマ区切り）")
     try:
         args = parser.parse_args(argv)
     except _UsageError as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
-    if args.cmd not in ("list", "answer"):
+    if args.cmd is None:
         parser.print_usage(sys.stderr)
-        print("error: サブコマンド list または answer を指定してください", file=sys.stderr)
+        print("error: サブコマンド（list・answer・sync・mark-reflected）を指定してください", file=sys.stderr)
         return 2
     path = Path(args.ana_file)
     try:
@@ -213,11 +305,25 @@ def main(argv=None) -> int:
             result = list_questions(lines)
             print(json.dumps(result, ensure_ascii=False, indent=2))
             return 0 if result["unanswered_count"] == 0 else 1
+        if args.cmd == "sync":
+            new_lines, synced = sync_labels(lines)
+            if synced:
+                path.write_text("".join(new_lines), encoding="utf-8")
+            reflected = load_reflected(path)
+            pending = [no for _, no, answer in answered_rows(new_lines) if reflected.get(no) != answer]
+            print(json.dumps({"ok": True, "synced": synced, "pending": pending}, ensure_ascii=False))
+            return 0
+        if args.cmd == "mark-reflected":
+            print(json.dumps({"ok": True, "marked": mark_reflected(path, lines, args.nos)}, ensure_ascii=False))
+            return 0
         if (args.text is None) == (not args.text_stdin):
             print("error: --text と --text-stdin のどちらか一方を指定してください", file=sys.stderr)
             return 2
         text = sys.stdin.read() if args.text_stdin else args.text
         new_lines, answer = write_answer(lines, args.no.strip(), text)
+        reflected = load_reflected(path)
+        if reflected.pop(args.no.strip(), None) is not None:  # ANA より先に消す（間で止まっても反映が抜けない）
+            save_reflected(path, reflected)
         path.write_text("".join(new_lines), encoding="utf-8")
         print(json.dumps({"ok": True, "no": args.no.strip(), "answer": answer}, ensure_ascii=False))
         return 0

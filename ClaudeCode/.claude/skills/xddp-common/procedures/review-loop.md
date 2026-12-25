@@ -33,6 +33,8 @@ AIレビュー → Fixer の反復ループ共通制御フロー。各スキル�
   （`xddp-05-arch`／`xddp-06-design`／`xddp-09-test`）が、`metrics.jsonl` のイベントをどの呼び出しか
   事後に区別するために渡す。単一呼び出しのスキル（02/03）は省略可（省略時は `--target` オプション
   自体を付与しない）。
+- `START_ROUND`（任意, default: 1）: 始めの回の番号。同じレビューファイルで前のループの続きの番号から始めるときに渡す。
+  2 以上のとき、`START_ROUND` より前の回の単位は前のループのものとして数えない。
 - `RESUMABLE`（任意, default: `false`）: `true` の場合、レビュー1回・修正1回ごとに再開の記録を残し、記録の続きから始める。
   `~/.claude/skills/xddp-common/procedures/resume-units.md` を Read 済みの工程だけが渡す（`PROGRESS_CR_PATH`・`PROGRESS_STEP_NUM` も必ず渡す）。
   単位の出力は、どれも `RESUME_FILES` のうちある物と `REVIEW_OUTPUT_FILE`。単位の名前と、`OUTPUTS_CHANGED`・`STALE_REVIEWS` との照合では、パスを CR フォルダからの相対パスにする。
@@ -52,13 +54,14 @@ AIレビュー → Fixer の反復ループ共通制御フロー。各スキル�
      関わらずスキップする。運用者の明示的なスキップ意図を尊重する）。
    - 上記以外で `MAX_ROUNDS_OVERRIDE` が指定されている場合: `max_rounds` = `MAX_ROUNDS_OVERRIDE`。
    - 上記いずれでもない場合: `max_rounds` = `config_max_rounds`。
+   Let `end_round`（最後の回）= `START_ROUND` + `max_rounds` - 1。
 3. If `max_rounds = 0`: レビューをスキップして終了する（`REVIEW_MAX_ROUNDS.*: 0` 設定時、または上記
    手順2の優先順位判定によりスキップと決定した場合）。PROGRESS_CR_PATH と PROGRESS_STEP_NUM が
    指定されている場合、Bash で以下を実行する（ベストエフォート）:
    `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_metrics.py record --cr-path {PROGRESS_CR_PATH} --step {PROGRESS_STEP_NUM} --event review_loop --document-type {DOCUMENT_TYPE} --review-rounds 0 --review-max-rounds 0 --review-outcome skipped [--target "{METRICS_TARGET}"]`
    （`METRICS_TARGET` が指定されている場合のみ `--target` を付与する。以下2箇所の `record` 呼び出しも同様）
-4. Initialize: `issues_remain = true`。`round` は、`RESUMABLE` が `false` なら 1、`true` なら下の「再開の表」で決める。
-5. While `issues_remain` and `round ≤ max_rounds`:
+4. Initialize: `issues_remain = true`。`round` は、`RESUMABLE` が `false` なら `START_ROUND`、`true` なら下の「再開の表」で決める。
+5. While `issues_remain` and `round ≤ end_round`:
    a. （`RESUMABLE` で `round` = 1 なら、先に `REVIEW_OUTPUT_FILE` だけを `backup` する）
       Read `~/.claude/skills/xddp-common/procedures/invoke-reviewer.md`, apply "## Invoke Reviewer" with:
       DOCUMENT_TYPE: {DOCUMENT_TYPE}, TARGET_FILE: {TARGET_FILE}, REFERENCE_FILES: {REFERENCE_FILES},
@@ -72,27 +75,30 @@ AIレビュー → Fixer の反復ループ共通制御フロー。各スキル�
    b. Read `{REVIEW_OUTPUT_FILE}`.
       - Section 2 の表に、対応状況が `⬜ 未対応` の 🔴・🟡 の行が無い → `issues_remain = false`. If PROGRESS_CR_PATH and PROGRESS_STEP_NUM are
         provided, run via Bash（ベストエフォート）:
-        `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_metrics.py record --cr-path {PROGRESS_CR_PATH} --step {PROGRESS_STEP_NUM} --event review_loop --document-type {DOCUMENT_TYPE} --review-rounds {round} --review-max-rounds {max_rounds} --review-outcome converged [--target "{METRICS_TARGET}"]`
+        `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_metrics.py record --cr-path {PROGRESS_CR_PATH} --step {PROGRESS_STEP_NUM} --event review_loop --document-type {DOCUMENT_TYPE} --review-rounds {round - START_ROUND + 1} --review-max-rounds {max_rounds} --review-outcome converged [--target "{METRICS_TARGET}"]`
+        `START_ROUND` が 2 以上なら、同じ条件で次も実行する（ベストエフォート。前のループが残した「未解決指摘あり」の行を消す）:
+        `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_progress.py note-remove --cr-path {PROGRESS_CR_PATH} --review-file {REVIEW_OUTPUT_FILE}`
         Exit loop.
-      - その行がある and `round < max_rounds`:
+      - その行がある and `round < end_round`:
         c. **横展開調査:** 各指摘の根本原因パターンを特定する。対象ファイルの他セクションおよび REFERENCE_FILES に列挙された関連ファイルに同一パターンが存在しないかをスキャンし、追加修正箇所を `ADDITIONAL_FIXES` に記録する。
            書式は1行に1件で `{ファイル} | {箇所（節名・ID 等）} | {元になった指摘の番号} | {直す内容}`。
         d. `FIXER_PARAMS` に `FIX_STRATEGY` = `{fix_strategy}` を追加する。`ADDITIONAL_FIXES` は1件以上あるときだけ追加する。
         e. （`RESUMABLE` なら、先に単位 `review:{REVIEW_OUTPUT_FILE}#f{round}` を `begin` する）
            **Agent tool** `subagent_type={FIXER_AGENT}` with updated `{FIXER_PARAMS}`.
            （`RESUMABLE` なら、戻ったら同じ単位を `done` にする）Increment `round`. Continue loop.
-      - `round ≥ max_rounds` and issues remain（`RESUMABLE` なら、1.・2. の ⚠️ の行は、同じ行が既にあれば足さない）:
+      - `round ≥ end_round` and issues remain（`RESUMABLE` なら、1.・2. の ⚠️ の行は、同じ行が既にあれば足さない）:
         1. Append `"⚠️ 未解決の重大指摘あり。人間の判断が必要です。"` to `{REVIEW_OUTPUT_FILE}`.
         2. If PROGRESS_CR_PATH and PROGRESS_STEP_NUM are provided, run via Bash:
            `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_progress.py note-add --cr-path {PROGRESS_CR_PATH} --step {PROGRESS_STEP_NUM} --text "未解決指摘あり（{REVIEW_OUTPUT_FILE}）"`
         3. Same condition, also run via Bash（ベストエフォート）:
-           `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_metrics.py record --cr-path {PROGRESS_CR_PATH} --step {PROGRESS_STEP_NUM} --event review_loop --document-type {DOCUMENT_TYPE} --review-rounds {round} --review-max-rounds {max_rounds} --review-outcome max_rounds_exhausted [--target "{METRICS_TARGET}"]`
+           `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_metrics.py record --cr-path {PROGRESS_CR_PATH} --step {PROGRESS_STEP_NUM} --event review_loop --document-type {DOCUMENT_TYPE} --review-rounds {round - START_ROUND + 1} --review-max-rounds {max_rounds} --review-outcome max_rounds_exhausted [--target "{METRICS_TARGET}"]`
         Exit loop.
 6. `RESUMABLE` で、ループを抜けたら（飛ばしたときを除く）、単位 `review:{REVIEW_OUTPUT_FILE}` を `done` にする。
 
 **再開の表**（`RESUMABLE` = `true` のとき。手順4 で使う）
 
 「最後の記録」は、`review:{REVIEW_OUTPUT_FILE}` で始まる単位のうち、`BEGUN_UNITS` にあればそれ、無ければ `DONE_UNITS` の最後のもの。
+`#r{n}`・`#f{n}` は、n が `START_ROUND` 以上のものだけを見る。
 「## Resume Units」の決まり2（ゲートより前）に当たるときは、「ループ全体が `done`」とする。
 
 | 最後の記録 | 始め方 |
@@ -103,12 +109,12 @@ AIレビュー → Fixer の反復ループ共通制御フロー。各スキル�
 | `#r{n}` が `done` で、`RESUME_FILES` のどれかが `OUTPUTS_CHANGED` にある | `round` = n+1。手順5a から |
 | `#f{n}` が `begin` だけ | `round` = n。手順5c の横展開調査からやり直し、n 回目の修正をもう一度行う |
 | `#f{n}` が `done` | `round` = n+1。手順5a から |
-| 無い | `round` = 1。手順5a から |
+| 無い | `round` = `START_ROUND`。手順5a から |
 
 - 最大の回数は変えない（止まる前の回も数える）。例外として、レビューしていない直しが残る行（`#r{n}` が `done` で `OUTPUTS_CHANGED` にある、
-  `#f{n}` が `begin` だけ、`#f{n}` が `done`）で n+1 が `max_rounds` を超えるときだけ、`max_rounds` = n+1 とする
+  `#f{n}` が `begin` だけ、`#f{n}` が `done`）で n+1 が `end_round` を超えるときだけ、`end_round` = n+1 とする
   （レビューを1回だけ行い、修正はせずに手順5b の判定で終わる）。
-- 手順5a・5c から入るときも、5b から入るときも、手順5 の `round ≤ max_rounds` の判定は次の回から行う。
+- 手順5a・5c から入るときも、5b から入るときも、手順5 の `round ≤ end_round` の判定は次の回から行う。
 
 **直された成果物のレビュー:**
 Read `~/.claude/skills/xddp-common/procedures/final-review-pass.md`, apply "## Final Review Pass" with:

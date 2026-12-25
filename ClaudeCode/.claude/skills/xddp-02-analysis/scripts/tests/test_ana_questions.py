@@ -119,14 +119,14 @@ class AnaQuestionsTestCase(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(json.loads(out), {"ok": True, "no": "1", "answer": "解釈A"})
         after = self.path.read_text(encoding="utf-8")
-        self.assertEqual(after, before.replace("| 要確認 | 未回答 |", "| 要確認 | 解釈A |", 1))
+        self.assertEqual(after, before.replace("| 要確認 | 未回答 |", "| 回答済 | 解釈A |", 1))
         code, data = self.list_json()
         self.assertTrue(data["questions"][0]["answered"])
         self.assertFalse(data["questions"][1]["answered"])
 
     def _assert_pipe_newline_result(self):
         line = [ln for ln in self.path.read_text(encoding="utf-8").splitlines() if ln.startswith("| 1 ")][0]
-        self.assertTrue(line.endswith("| 要確認 | A案 \\| B案 の 両方 |"), line)
+        self.assertTrue(line.endswith("| 回答済 | A案 \\| B案 の 両方 |"), line)
         self.assertEqual(len(mod._cells(line)), 7)
 
     def test_08_pipe_and_newline_text(self):
@@ -177,6 +177,99 @@ class AnaQuestionsTestCase(unittest.TestCase):
         code, out, err = self.run_main(["list", "--ana-file", str(self.path)])
         self.assertEqual(code, 2)
         self.assertEqual(out, "")
+
+    # --- 回答済・sync・mark-reflected ---
+
+    def run_json(self, *args):
+        code, out, err = self.run_main([args[0], "--ana-file", str(self.path), *args[1:]])
+        self.assertEqual(code, 0, err)
+        return json.loads(out)
+
+    def text(self):
+        return self.path.read_text(encoding="utf-8")
+
+    @property
+    def record(self):
+        return self.path.parent / "work" / "ana-answers.json"
+
+    def test_20_answer_keeps_label_note(self):
+        self.write(HEAD + ROW_Q1.replace("要確認", "要確認（要求書に根拠なし）") + TAIL)
+        self.run_json("answer", "--no", "1", "--text", "解釈A")
+        self.assertIn("| 回答済（要求書に根拠なし） | 解釈A |", self.text())
+
+    def test_21_list_answered_label_and_dash(self):
+        self.write(HEAD + ROW_ANSWERED.replace("要確認", "回答済") + ROW_Q1.replace("未回答", "—") + TAIL)
+        code, data = self.list_json()
+        self.assertEqual(code, 1)
+        self.assertEqual([(q["no"], q["answered"]) for q in data["questions"]], [("4", True), ("1", False)])
+
+    def test_22_answer_on_adopted_row_keeps_label(self):
+        self.write(HEAD + ROW_A + TAIL)
+        self.run_json("answer", "--no", "3", "--text", "右")
+        self.assertIn("| 解釈A採用 | 右 |", self.text())
+
+    def test_23_sync_nothing_to_do(self):
+        self.write(HEAD + ROW_Q1 + ROW_Q2 + ROW_A + TAIL)
+        before = self.text()
+        self.assertEqual(self.run_json("sync"), {"ok": True, "synced": [], "pending": []})
+        self.assertEqual(self.text(), before)
+        self.assertFalse(self.record.exists())
+
+    def test_24_sync_old_ana(self):
+        self.write(HEAD + ROW_Q1 + ROW_ANSWERED + TAIL)
+        before = self.text()
+        self.assertEqual(self.run_json("sync"), {"ok": True, "synced": ["4"], "pending": ["4"]})
+        self.assertEqual(self.text(), before.replace("| 要確認 | 解釈B |", "| 回答済 | 解釈B |"))
+        self.assertEqual(self.run_json("sync"), {"ok": True, "synced": [], "pending": ["4"]})
+
+    def test_25_sync_human_answer_on_adopted_row(self):
+        self.write(HEAD + ROW_A.replace("—", "右にする") + TAIL)
+        self.assertEqual(self.run_json("sync"), {"ok": True, "synced": [], "pending": ["3"]})
+
+    def test_26_mark_then_changed_answer(self):
+        self.write(HEAD + ROW_Q1 + ROW_ANSWERED + TAIL)
+        self.run_json("answer", "--no", "1", "--text", "A | B\nの両方")
+        self.assertEqual(self.run_json("sync")["pending"], ["1", "4"])
+        self.assertEqual(self.run_json("mark-reflected", "--nos", "1, 4"), {"ok": True, "marked": ["1", "4"]})
+        self.assertEqual(self.run_json("sync")["pending"], [])
+        self.write(self.text().replace("| 解釈B |", "| 解釈A |"))
+        self.assertEqual(self.run_json("sync")["pending"], ["4"])
+
+    def test_27_same_answer_again_is_pending(self):
+        self.write(HEAD + ROW_ANSWERED + ROW_Q1 + TAIL)
+        self.run_json("answer", "--no", "1", "--text", "解釈A")
+        self.run_json("mark-reflected", "--nos", "1,4")
+        self.run_json("answer", "--no", "4", "--text", "解釈B")
+        self.assertEqual(self.run_json("sync")["pending"], ["4"])
+
+    def test_28_broken_record(self):
+        self.write(HEAD + ROW_ANSWERED + TAIL)
+        self.record.parent.mkdir()
+        for broken in ("{", "[]", '{"answers": 1}'):
+            self.record.write_text(broken, encoding="utf-8")
+            self.assertEqual(self.run_json("sync")["pending"], ["4"])
+        self.run_json("mark-reflected", "--nos", "4")
+        self.assertEqual(self.run_json("sync")["pending"], [])
+
+    def test_29_mark_errors_write_nothing(self):
+        self.write(HEAD + ROW_Q1 + ROW_ANSWERED + TAIL)
+        for nos in ("4,99", "4,1", " , "):
+            code, out, err = self.run_main(["mark-reflected", "--ana-file", str(self.path), "--nos", nos])
+            self.assertEqual((code, out), (2, ""))
+            self.assertTrue(err)
+        self.assertFalse(self.record.exists())
+
+    def test_30_sync_errors(self):
+        code, out, _ = self.run_main(["sync", "--ana-file", str(self.path)])
+        self.assertEqual((code, out), (2, ""))
+        self.write("# x\n")
+        code, out, _ = self.run_main(["sync", "--ana-file", str(self.path)])
+        self.assertEqual((code, out), (2, ""))
+
+    def test_31_brace_in_answer(self):
+        self.write(HEAD + ROW_Q1 + ROW_SAMPLE + TAIL)
+        self.run_json("answer", "--no", "1", "--text", '{"a": 1} の形')
+        self.assertEqual(self.run_json("sync")["pending"], ["1"])
 
 
 if __name__ == "__main__":

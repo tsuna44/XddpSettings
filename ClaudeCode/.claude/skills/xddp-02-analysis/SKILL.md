@@ -33,12 +33,12 @@ Read `~/.claude/skills/xddp-common/procedures/step-entry.md`, apply "## Step Ent
 If `ENTRY_ACTION` = `stop`: stop here.
 Read `~/.claude/skills/xddp-common/procedures/resume-units.md`（以降の各手順で守る）.
 
-**成果物を作る単位を始めるときに、取り消す記録と退避するレビューファイル**（「## Resume Units」の決まり3）:
+**成果物を作る単位を始めるときに、取り消す記録と退避するファイル**（「## Resume Units」の決まり3）:
 
-| 経路 | 単位 | `drop --unit-prefix` に渡す名前 | 退避するレビューファイル |
+| 経路 | 単位 | `drop --unit-prefix` に渡す名前 | 退避するレビューファイル・記録 |
 |---|---|---|---|
-| `normal` | `ana` | `ana review: gate: final: rulebook` | `{CR_PATH}/02_analysis/review/02_analysis-review.md` |
-| `merged` | `ana` | `ana crs review: rulebook` | `{CR_PATH}/03_change-requirements/review/03_change-requirements-review.md` |
+| `normal` | `ana` | `ana reflect review: gate: final: rulebook` | `{CR_PATH}/02_analysis/review/02_analysis-review.md`・`{CR_PATH}/02_analysis/work/ana-answers.json` |
+| `merged` | `ana` | `ana reflect crs review: rulebook` | `{CR_PATH}/03_change-requirements/review/03_change-requirements-review.md`・`{CR_PATH}/02_analysis/work/ana-answers.json` |
 | `merged` | `crs` | `crs review: rulebook` | `{CR_PATH}/03_change-requirements/review/03_change-requirements-review.md` |
 
 ## Step 0: Import Knowledge from DOCS_DIR
@@ -147,6 +147,7 @@ If `STEP_MERGE_CRS` = `true`:
   3b. 「## Step B1.5: Confirm Ambiguities」の手順をそのまま実行する
       （答えを CRS の生成に使うため、仕様エージェントを呼ぶ前に行う）。
       単位 `crs` が `done` なら、尋ねずに同じ節の「件数だけを求めるとき」を行う。
+  3c. 単位 `crs` が `done` でなければ、「## Step B1.6: Reflect Answers」を、手順3（レビュー）と手順2b の `drop` を除いて行う。
   4. Resolve Glossary Paths for the spec-writer:
        Let `GLOSSARY_PATHS` = 次の候補パスのうち実在するファイルの絶対パスを ` ; ` で連結した1行:
          - `{DOCS}/glossary.md`
@@ -260,6 +261,11 @@ Wait for the agent to complete and confirm the file was created. 単位 `ana` �
 
 ## Step B: Review Loop
 
+- 単位 `gate:Step B2` が `done` でなく、単位 `reflect` が `DONE_UNITS` か `BEGUN_UNITS` にあれば、この Step を行わない（反映の後のレビューは Step B1.6 で行う）。
+- 単位 `gate:Step B2` が `done` で、ANA が `STALE_REVIEWS` にあれば（ゲートの後に人が ANA を直した）、先に `ana_questions.py sync` を実行し、
+  `pending` が空でなければ「反映の呼び出し」（Step B1.6）を行う。ここでは ANA を `refresh` しない（途中で止まっても、もう一度レビューの対象になるようにする。
+  レビューの後の `refresh` は「## Review Loop」の「直された成果物のレビュー」が行う）。その後、下のレビューループを適用する。
+
 （レビューループを飛ばすときは、次の Progress Update を行わない）
 Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
   CR_PATH: {CR_PATH}, STEP_NUM: 2, STATE: 🔄 進行中, DETAIL_STEP: `Step B: AIレビュー中`
@@ -286,9 +292,9 @@ Read `~/.claude/skills/xddp-common/procedures/review-loop.md`, apply "## Review 
 
 ## Step B1.5: Confirm Ambiguities
 
-ANA §3 の「要確認」の行を人に尋ね、答えを ANA に書く。
+ANA §3 の未回答の行を人に尋ね、答えを ANA に書く（本文への反映は Step B1.6 で行う）。
 
-**件数だけを求めるとき**（`ENTRY_ACTION` = `resume_gate`、または単位 `gate:Step B2` が `done` のとき）: 手順1 の `list` だけを実行し、
+**件数だけを求めるとき**（`ENTRY_ACTION` = `resume_gate`、単位 `gate:Step B2` が `done`、または単位 `reflect` が `DONE_UNITS` か `BEGUN_UNITS` にあるとき）: 手順1 の `list` だけを実行し、
 終了コード `0` なら `UNANSWERED_COUNT` = 0、`1` なら `questions` のうち `answered` が `false` の数を `UNANSWERED_COUNT` として、この Step を終える（尋ねない）。
 
 1. Run via Bash:
@@ -321,6 +327,50 @@ ANA §3 の「要確認」の行を人に尋ね、答えを ANA に書く。
    > 2. 変更要求仕様書の該当の項目を答えのとおりに直し、ステータスを「確定」にする
    > 3. 変更要求仕様書の「5. 未決事項」から該当の行を消し、「7. 変更履歴」に決めた内容を書く
 
+## Step B1.6: Reflect Answers
+
+人の回答を ANA の本文に反映し、もう一度レビューする。
+単位 `gate:Step B2` が `done` か `ENTRY_ACTION` = `resume_gate` なら、この Step を行わない。
+
+1. Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-02-analysis/scripts/ana_questions.py sync --ana-file {CR_PATH}/02_analysis/ANA-{CR}.md` → `synced`・`pending`。終了コード 2 なら stderr を示して停止する。
+   `synced` が空でなければ ANA を `refresh` する。
+   - `pending` が空で、単位 `reflect` が `DONE_UNITS` にも `BEGUN_UNITS` にも無ければ、この Step を終える。
+   - `pending` が空でなく、`reflect` が `DONE_UNITS` にあり、`reflect2` が `BEGUN_UNITS` に無い（止まっている間に人が答えを変えた）なら、
+     `reflect2` が `DONE_UNITS` に無ければ `reflect` の値の `open` を控え（あれば、足された行はもう尋ねたので控えない）、`drop --unit reflect reflect2`（`--unit` は1回だけ書く）を行い、手順2 から新しくやり直す（もう一度レビューする）。
+2. **反映**（単位 `reflect`。出力: ANA。`done` なら飛ばす）
+   a. `SAVED_NOTES` に `reflect` の値があればそれを使う。無ければ、次の値を作る:
+      `start_round` = レビューファイルの「レビュー回数」+ 1（ファイルが無ければ 1）、
+      `open` = 手順1 で控えた値。無ければ、`ana_questions.py list` で `answered` が false の # の一覧
+      （控えた値を使うのは、前の反映で足されてまだ尋ねていない行を、手順4 で尋ねるため）
+   b. 単位 `reflect` を、この値を付けて `begin` する。
+      続けて `drop --unit-prefix "review:02_analysis/review/02_analysis-review.md"`（それまでのレビュー・修正の単位すべて。書きかけの `#f{n}` を残すと、
+      その後に人が ANA を直しても `OUTPUTS_CHANGED` に出ないため）を行う。
+   c. Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
+        CR_PATH: {CR_PATH}, STEP_NUM: 2, STATE: 🔄 進行中, DETAIL_STEP: `Step B1.6: 回答の反映中`
+   d. `pending` が空でなければ、「反映の呼び出し」（下）を `pending` で行う（空なのは、反映を終えて `done` の前に止まったとき。呼ばずに e へ進む）。
+   e. 単位 `reflect` を `done` にする。
+3. **レビュー:** 「## Review Loop」を、Step B と同じ引数に次を足して適用する:
+     START_ROUND: {`reflect` の値の `start_round`}, MAX_ROUNDS_OVERRIDE: 2
+4. **足された行の確認**（単位 `reflect2`。出力: ANA。`done` なら飛ばす）
+   a. 単位 `reflect2` を `begin` する。
+   b. `list` の未回答の行のうち、# が `reflect` の値の `open` に無いものがあれば、Step B1.5 の手順2〜4 と同じ形で1回だけ尋ねる。
+   c. `sync` をもう一度実行する（`synced` が空でなければ ANA を `refresh` する）。`pending` が空でなければ、
+      `{"nos": [`SAVED_NOTES` の `reflect2` の `nos` と `pending` を合わせた一覧]}` を付けてもう一度 `begin` してから、「反映の呼び出し」を行う。
+   d. `done` にする（尋ねる行が無い・答えが無い場合も）。`nos` は `begin` で残した値を引き継ぐ。
+5. Step B1.5 の「件数だけを求めるとき」を行い、`UNANSWERED_COUNT` を求め直す。
+
+**反映の呼び出し**（入力: # の一覧）
+- Use the **Agent tool** with `subagent_type=xddp-analyst-agent` and pass:
+  ```
+  CR_NUMBER: {CR}
+  REQUIREMENTS_DIR: {CR_PATH}/01_requirements/
+  OUTPUT_FILE: {CR_PATH}/02_analysis/ANA-{CR}.md
+  TODAY: {TODAY}
+  REFLECT_ANSWERS: {# の一覧をカンマ区切り}
+  ```
+- 成功して戻ったら `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-02-analysis/scripts/ana_questions.py mark-reflected --ana-file {CR_PATH}/02_analysis/ANA-{CR}.md --nos {同じ一覧}` を実行し、ANA を `refresh` する。
+  失敗したら `mark-reflected` を実行せず、そのことを人に伝えて停止する（再実行で「続きから」を選ぶと、反映からやり直す）。
+
 ## Step B2: Human Review Gate
 
 単位 `gate:Step B2` が `done` ならゲートを開かず、`CHANGED` = `SAVED_NOTES` の `gate:Step B2` の `changed` とする。それ以外は:
@@ -328,6 +378,7 @@ Read `~/.claude/skills/xddp-common/procedures/human-review-gate.md`, apply "## H
   CR_PATH: {CR_PATH}
   STEP_NUM: 2
   STEP_LABEL: `Step B2`
+  （単位 `reflect2` の値の `nos` が空でない場合のみ追加）INTRO_NOTE: `⚠️ §3 {nos を「#3・#7」の形で並べる} の回答の反映は、AI レビューを通っていません。関係する記述を確かめてください。`
   ARTIFACTS_TEXT: |
     - 成果物: `{CR_PATH}/02_analysis/ANA-{CR}.md`
     - AIレビュー結果: `{CR_PATH}/02_analysis/review/02_analysis-review.md`
@@ -337,9 +388,13 @@ Read `~/.claude/skills/xddp-common/procedures/human-review-gate.md`, apply "## H
   GATE_OUTPUTS: [{CR_PATH}/02_analysis/ANA-{CR}.md, {CR_PATH}/02_analysis/review/02_analysis-review.md]
 → let `CHANGED`.
 
-`last_round`: レビューループを飛ばしたときは、レビューファイルの「レビュー回数」の値とする（ファイルが無ければ 0）。
+`last_round`: レビューファイルの「レビュー回数」の値とする（ファイルが無ければ 0）。
 
 If `CHANGED`（単位 `final:Step B2:02_analysis/review/02_analysis-review.md` が `done` なら飛ばす）:
+1. `ana_questions.py sync` を Step B1.6 の手順1 と同じ形で実行する。`synced` が空でなければ ANA を `refresh` し、`pending` が空でなければ「反映の呼び出し」（Step B1.6）を行う。
+   続けて、Step B1.5 の「件数だけを求めるとき」の `list` で `UNANSWERED_COUNT` を求め直す（反映で足された行は尋ねず、未回答のまま引き継ぐ）。
+2. 最終レビューを行う。
+
 Read `~/.claude/skills/xddp-common/procedures/final-review-pass.md`, apply "## Final Review Pass" with:
   DOCUMENT_TYPE: ANA
   NEXT_DOCUMENT_TYPE: CRS
@@ -349,6 +404,8 @@ Read `~/.claude/skills/xddp-common/procedures/final-review-pass.md`, apply "## F
   OUTPUT_FILE: {CR_PATH}/02_analysis/review/02_analysis-review.md
   RESUMABLE: true
   STEP_LABEL: `Step B2`
+  FIXER_AGENT: xddp-analyst-agent
+  FIXER_PARAMS: （Step B の `FIXER_PARAMS` と同じ）
 
 ## Step B3: Extract project-rulebook Candidates
 

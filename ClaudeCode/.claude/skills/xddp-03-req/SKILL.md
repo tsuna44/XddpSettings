@@ -196,6 +196,15 @@ Read `~/.claude/skills/xddp-common/procedures/final-review-pass.md`, apply "## F
   OUTPUT_FILE: {CR_PATH}/03_change-requirements/review/03_change-requirements-review.md
   RESUMABLE: true
   STEP_LABEL: `Step B2`
+  FIXER_AGENT: xddp-spec-writer-agent
+  FIXER_PARAMS:
+    CR_NUMBER: {CR}
+    MODE: fix
+    CRS_FILE: {CR_PATH}/03_change-requirements/CRS-{CR}.md
+    REVIEW_FILE: {CR_PATH}/03_change-requirements/review/03_change-requirements-review.md
+    ANA_FILE: {CR_PATH}/02_analysis/ANA-{CR}.md
+    TODAY: {TODAY}
+    AUTHOR_NOTE: 最終レビューの指摘修正
 
 ## Step C: Generate Excel Output (UR-016)
 
