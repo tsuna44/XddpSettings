@@ -24,6 +24,9 @@
 CRS/DSN/CHD/TSPが最小の1UR/1SR/1SPのみ・レビューラウンド数も1に抑えてあるため、
 `scratch-workspace`（フルパイプライン用・多モジュール）より低コストで単一スキルの挙動を確認できる。
 
+`scratch-workspace` でスキルを動かすときは、2節の部分実行・3節の通し実行とも、フィクスチャを XddpSettings の外に写して行う。
+手順は [test-fixtures/scratch-workspace/README.md](../test-fixtures/scratch-workspace/README.md)「実行の準備」を参照。
+
 ---
 
 ## 2. 部分実行チェックリスト（変更箇所別）
@@ -66,10 +69,13 @@ CRS/DSN/CHD/TSPが最小の1UR/1SR/1SPのみ・レビューラウンド数も1�
 - **対象フィクスチャ**: `test-fixtures/scratch-workspace`
   （マルチリポジトリ・`HAS_CROSS=true`。既存の回帰テスト用フィクスチャを再利用し、
   新規にダミーリポジトリを作らない）
+- **母体の準備**: フィクスチャを XddpSettings の外に写し、各 repo で git を初期化してから実行する。手順は
+  [test-fixtures/scratch-workspace/README.md](../test-fixtures/scratch-workspace/README.md)「実行の準備」を参照
 - **CR番号**: `CR-2026-910` 以降を「フルパイプライン専用」として予約する。
   900番台のシナリオ専用CR（901〜903、将来追加分含む）とは番号が重複しないようにする
 - **入力要求書**: [test-fixtures/scratch-workspace/xddp-fullrun-req.md](../test-fixtures/scratch-workspace/xddp-fullrun-req.md)
-  を毎回同じ入力として使う（再現性を優先し、要求内容は都度変えない）
+  を毎回同じ入力として使う（再現性を優先し、要求内容は都度変えない）。今の版は 0.2。
+  0.1版での結果（CR-2026-910）とは入力と母体の条件が違うので、問いの数等を直接比べない
 - **実行コマンド列**:
   ```
   /xddp-01-init CR-2026-910 "モジュール間送信データへの付帯情報追加" xddp-fullrun-req.md
@@ -90,5 +96,5 @@ CRS/DSN/CHD/TSPが最小の1UR/1SR/1SPのみ・レビューラウンド数も1�
   - AIレビュー→修正ループが最低1回は回る（レビュー指摘が0件で即終了する場合は
     レビューが機能しているか別途確認する）
   - `xddp-close` 完了後、`lessons-learned.md` と `baseline_docs/AI_INDEX.md` が更新される
-- **実行後の扱い**: 完了後はCRをクローズ済みのまま残し、次回フルパイプライン確認時は
-  新しいCR番号（911, 912, ...）を使う。フィクスチャの再利用性より再現性を優先する
+- **実行後の扱い**: 完了後は、写した先のワークスペースにCRをクローズ済みのまま残し、フィクスチャには書き戻さない。
+  次回フルパイプライン確認時は、フィクスチャを新しく写し、新しいCR番号（911, 912, ...）を使う
