@@ -313,6 +313,7 @@ ID を指定すると該当番号の指摘のみを対象にします。省略�
 ### SPO（スペックアウト文書）のセクション構成
 
 `/xddp-04-specout` が生成するサマリー SPO（`SPO-{CR}.md`）は以下のセクション構成を持つ。
+Section 2〜4 とモジュール資料の §1〜§4 には、母体のコードに今あるものだけを書く（CRS が追加するものは Section 5.8・7 に書く）。
 
 | セクション | 内容 | 必須条件 |
 |---|---|---|
@@ -465,7 +466,7 @@ TEST_FRAMEWORK_REPOS:
 
 | フェーズ | マルチリポジトリ時の動作 |
 |---|---|
-| `/xddp-04-specout` | 各リポジトリの波紋調査（Discovery BFS）は独立に実行される。全リポジトリの調査完了後、`Step A-cross` が共有インタフェース（他リポジトリへ提供される関数・変数等）を意味判定し `cross/SPO-{CR}-cross.md` に記録する。`SPECOUT_CROSS_PROPAGATE`（既定: 有効）が有効な場合、識別された共有インタフェースについて `Step A-cross-propagate` が消費リポジトリ側に1ラウンドのみ新しい波紋調査（`cross-{提供 repo}-{n}`）を作って採用する（`cross/work/cross-propagation-targets.json`／`cross-propagation-log.json` を介して機械的に対象を管理。再実行をまたいでも連鎖的な追跡（A→B→C→…）はしない） |
+| `/xddp-04-specout` | 各リポジトリの波紋調査（Discovery BFS）は独立に実行される。全リポジトリの調査完了後、`Step A-cross` が共有インタフェース（他リポジトリへ提供される関数・変数等）を意味判定し `cross/SPO-{CR}-cross.md` に記録する（今のコードに依存が無くても、CRS がリポジトリ間のインタフェース・共有データ・共有定数を追加する CR では作り、追加するものを §11 に書く）。`SPECOUT_CROSS_PROPAGATE`（既定: 有効）が有効な場合、識別された共有インタフェースについて `Step A-cross-propagate` が消費リポジトリ側に1ラウンドのみ新しい波紋調査（`cross-{提供 repo}-{n}`）を作って採用する（`cross/work/cross-propagation-targets.json`／`cross-propagation-log.json` を介して機械的に対象を管理。再実行をまたいでも連鎖的な追跡（A→B→C→…）はしない） |
 | `/xddp-07-code` | CHD の各 Before/After ブロックの `リポジトリ:` フィールドを読み取り、実際のリポジトリパスを解決してコードを適用する |
 
 ---
