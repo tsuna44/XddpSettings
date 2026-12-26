@@ -271,6 +271,40 @@ class AnaQuestionsTestCase(unittest.TestCase):
         self.run_json("answer", "--no", "1", "--text", '{"a": 1} の形')
         self.assertEqual(self.run_json("sync")["pending"], ["1"])
 
+    # --- list の pending（sync と同じ番号を、書き換えずに返す） ---
+
+    def assert_list_pending(self, expected):
+        def snapshot():
+            return self.path.read_bytes(), self.record.read_bytes() if self.record.exists() else None
+        before = snapshot()
+        _, data = self.list_json()
+        self.assertEqual(data["pending"], expected)
+        self.assertEqual(snapshot(), before)
+        self.assertEqual(self.run_json("sync")["pending"], expected)
+        return data
+
+    def test_32_list_pending_none_answered(self):
+        self.write(HEAD + ROW_Q1 + ROW_Q2 + ROW_A + TAIL)
+        self.assert_list_pending([])
+
+    def test_33_list_pending_unreflected_reflected_changed(self):
+        self.write(HEAD + ROW_Q1 + ROW_ANSWERED + TAIL)
+        self.assert_list_pending(["4"])
+        self.run_json("mark-reflected", "--nos", "4")
+        self.assert_list_pending([])
+        self.write(self.text().replace("| 解釈B |", "| 解釈A |"))
+        self.assert_list_pending(["4"])
+
+    def test_34_list_pending_broken_record(self):
+        self.write(HEAD + ROW_ANSWERED + TAIL)
+        self.record.parent.mkdir()
+        self.record.write_text("{", encoding="utf-8")
+        self.assert_list_pending(["4"])
+
+    def test_35_list_pending_adopted_row(self):
+        self.write(HEAD + ROW_A.replace("—", "右にする") + TAIL)
+        self.assertEqual(self.assert_list_pending(["3"])["questions"], [])
+
 
 if __name__ == "__main__":
     unittest.main()

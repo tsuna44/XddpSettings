@@ -86,7 +86,7 @@ AIレビュー → Fixer の反復ループ共通制御フロー。各スキル�
         e. （`RESUMABLE` なら、先に単位 `review:{REVIEW_OUTPUT_FILE}#f{round}` を `begin` する）
            **Agent tool** `subagent_type={FIXER_AGENT}` with updated `{FIXER_PARAMS}`.
            （`RESUMABLE` なら、戻ったら同じ単位を `done` にする）Increment `round`. Continue loop.
-      - `round ≥ end_round` and issues remain（`RESUMABLE` なら、1.・2. の ⚠️ の行は、同じ行が既にあれば足さない）:
+      - `round ≥ end_round` and issues remain（`RESUMABLE` なら、1. の ⚠️ の行は、同じ行が既にあれば足さない）:
         1. Append `"⚠️ 未解決の重大指摘あり。人間の判断が必要です。"` to `{REVIEW_OUTPUT_FILE}`.
         2. If PROGRESS_CR_PATH and PROGRESS_STEP_NUM are provided, run via Bash:
            `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_progress.py note-add --cr-path {PROGRESS_CR_PATH} --step {PROGRESS_STEP_NUM} --text "未解決指摘あり（{REVIEW_OUTPUT_FILE}）"`

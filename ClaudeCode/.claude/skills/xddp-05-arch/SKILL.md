@@ -388,7 +388,7 @@ If `IS_MULTI`: per-repo progress table を更新: `| {repo} | ✅ 完了 | ⏳ �
    `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_progress.py note-add --cr-path {CR_PATH} --step 5 --text "波紋調査の申告を見送り（{repo} 案{X}: {シンボル}。{人の判断／失敗}）"`
    その案の影響範囲は DSN の「未検証」の記述のまま残る。`FAILED` の調査は `/xddp-investigate {CR} ripple --name {名前} --repo {repo}` で
    続きから行える（完了後に `/xddp-05-arch {CR}` を再実行すると、「続きから」なら DSN に反映するかを尋ね、「作り直す」なら Step A で方式検討エージェントがその要約を読む）。
-   同じ文が備考にあれば足さない。終わったら `ripple-request:{repo}` を `done` にする。
+   終わったら `ripple-request:{repo}` を `done` にする。
 
 ### 人が足した調査（`ENTRY_ACTION` が `resume`・`resume_gate` のとき）
 

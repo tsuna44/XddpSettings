@@ -147,7 +147,7 @@ If `STEP_MERGE_CRS` = `true`:
   3b. 「## Step B1.5: Confirm Ambiguities」の手順をそのまま実行する
       （答えを CRS の生成に使うため、仕様エージェントを呼ぶ前に行う）。
       単位 `crs` が `done` なら、尋ねずに同じ節の「件数だけを求めるとき」を行う。
-  3c. 単位 `crs` が `done` でなければ、「## Step B1.6: Reflect Answers」を、手順3（レビュー）と手順2b の `drop` を除いて行う。
+  3c. 単位 `crs` が `done` でなければ、「## Step B1.6: Reflect Answers」を最後まで行う（ANA の AI レビューだけは、同節の手順3 の条件により行わない）。
   4. Resolve Glossary Paths for the spec-writer:
        Let `GLOSSARY_PATHS` = 次の候補パスのうち実在するファイルの絶対パスを ` ; ` で連結した1行:
          - `{DOCS}/glossary.md`
@@ -293,13 +293,15 @@ Read `~/.claude/skills/xddp-common/procedures/review-loop.md`, apply "## Review 
 ## Step B1.5: Confirm Ambiguities
 
 ANA §3 の未回答の行を人に尋ね、答えを ANA に書く（本文への反映は Step B1.6 で行う）。
+この Step を終えたら、今回の答えが1件も無くても（尋ねる行が無い・すべて `後で` でも）、呼び出し元の次の手順（通常は Step B1.6、統合生成では Step A-profile の手順3c）を必ず行う。
+前に答えて、まだ本文に反映していない行が残っていることがあるため（`list` の `pending` に出る）。「件数だけを求めるとき」も、終えたら呼び出し元の次の手順に進む（その手順を行うかは、その手順の条件で決める）。
 
 **件数だけを求めるとき**（`ENTRY_ACTION` = `resume_gate`、単位 `gate:Step B2` が `done`、または単位 `reflect` が `DONE_UNITS` か `BEGUN_UNITS` にあるとき）: 手順1 の `list` だけを実行し、
 終了コード `0` なら `UNANSWERED_COUNT` = 0、`1` なら `questions` のうち `answered` が `false` の数を `UNANSWERED_COUNT` として、この Step を終える（尋ねない）。
 
 1. Run via Bash:
    `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-02-analysis/scripts/ana_questions.py list --ana-file {CR_PATH}/02_analysis/ANA-{CR}.md`
-   - 終了コード `0`: Let `UNANSWERED_COUNT` = 0。この手順を終える。
+   - 終了コード `0`: Let `UNANSWERED_COUNT` = 0。この Step を終える。
    - 終了コード `2`・スクリプトが無い: stderr を示して停止する。
    - 終了コード `1`: stdout の JSON の `questions` のうち `answered` が `false` の行を `OPEN_QUESTIONS` とする。
 2. `OPEN_QUESTIONS` を次の表で人に示し、答えを求める:
@@ -329,14 +331,15 @@ ANA §3 の未回答の行を人に尋ね、答えを ANA に書く（本文へ�
 
 ## Step B1.6: Reflect Answers
 
-人の回答を ANA の本文に反映し、もう一度レビューする。
+人の回答を ANA の本文に反映し、もう一度レビューする（`STEP_MERGE_CRS` = `true` のときは、レビューは行わず反映だけ）。
 単位 `gate:Step B2` が `done` か `ENTRY_ACTION` = `resume_gate` なら、この Step を行わない。
+それ以外は、Step B1.5 で答えがあったかによらず必ず手順1 の `sync` を実行し、その後は手順1 の条件のとおりに進む。
 
 1. Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-02-analysis/scripts/ana_questions.py sync --ana-file {CR_PATH}/02_analysis/ANA-{CR}.md` → `synced`・`pending`。終了コード 2 なら stderr を示して停止する。
    `synced` が空でなければ ANA を `refresh` する。
    - `pending` が空で、単位 `reflect` が `DONE_UNITS` にも `BEGUN_UNITS` にも無ければ、この Step を終える。
    - `pending` が空でなく、`reflect` が `DONE_UNITS` にあり、`reflect2` が `BEGUN_UNITS` に無い（止まっている間に人が答えを変えた）なら、
-     `reflect2` が `DONE_UNITS` に無ければ `reflect` の値の `open` を控え（あれば、足された行はもう尋ねたので控えない）、`drop --unit reflect reflect2`（`--unit` は1回だけ書く）を行い、手順2 から新しくやり直す（もう一度レビューする）。
+     `reflect2` が `DONE_UNITS` に無ければ `reflect` の値の `open` を控え（あれば、足された行はもう尋ねたので控えない）、`drop --unit reflect reflect2`（`--unit` は1回だけ書く）を行い、手順2 から新しくやり直す（手順3 のレビューも、その条件に従ってもう一度行う）。
 2. **反映**（単位 `reflect`。出力: ANA。`done` なら飛ばす）
    a. `SAVED_NOTES` に `reflect` の値があればそれを使う。無ければ、次の値を作る:
       `start_round` = レビューファイルの「レビュー回数」+ 1（ファイルが無ければ 1）、
@@ -349,7 +352,7 @@ ANA §3 の未回答の行を人に尋ね、答えを ANA に書く（本文へ�
         CR_PATH: {CR_PATH}, STEP_NUM: 2, STATE: 🔄 進行中, DETAIL_STEP: `Step B1.6: 回答の反映中`
    d. `pending` が空でなければ、「反映の呼び出し」（下）を `pending` で行う（空なのは、反映を終えて `done` の前に止まったとき。呼ばずに e へ進む）。
    e. 単位 `reflect` を `done` にする。
-3. **レビュー:** 「## Review Loop」を、Step B と同じ引数に次を足して適用する:
+3. **レビュー**（`STEP_MERGE_CRS` = `true` なら行わない。レビュー役も修正役も呼ばず、この Step の手順4「足された行の確認」へ進む）: 「## Review Loop」を、Step B と同じ引数に次を足して適用する:
      START_ROUND: {`reflect` の値の `start_round`}, MAX_ROUNDS_OVERRIDE: 2
 4. **足された行の確認**（単位 `reflect2`。出力: ANA。`done` なら飛ばす）
    a. 単位 `reflect2` を `begin` する。

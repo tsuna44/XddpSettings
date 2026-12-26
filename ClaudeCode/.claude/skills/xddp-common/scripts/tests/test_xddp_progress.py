@@ -227,6 +227,49 @@ class ProgressUpdateTestCase(unittest.TestCase):
         text = (self.cr_path / "progress.md").read_text(encoding="utf-8")
         self.assertNotIn("⚠️ 工程4a: 件数不一致", text)
 
+    def _note_add(self, step, text):
+        import io
+        from contextlib import redirect_stdout
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            self._run(["note-add", "--cr-path", str(self.cr_path), "--step", step, "--text", text])
+        return json.loads(buf.getvalue())
+
+    def _warnings(self):
+        text = (self.cr_path / "progress.md").read_text(encoding="utf-8")
+        return [line for line in text.split("\n") if line.startswith("⚠️ 工程")]
+
+    def test_note_add_same_line_is_not_repeated(self):
+        self.assertEqual(self._note_add("4a", "件数不一致"), {"ok": True, "added": "⚠️ 工程4a: 件数不一致"})
+        before = (self.cr_path / "progress.md").read_bytes()
+        self.assertEqual(self._note_add("4a", "件数不一致"),
+                         {"ok": True, "added": None, "existing": "⚠️ 工程4a: 件数不一致"})
+        self.assertEqual((self.cr_path / "progress.md").read_bytes(), before)
+
+    def test_note_add_review_file_path_forms_are_same(self):
+        rel = "02_analysis/review/02_analysis-review.md"
+        self._note_add("2", f"未解決指摘あり（{rel}）")
+        for path in (f"xddp/{self.cr_path.name}/{rel}", f"{self.cr_path}/{rel}"):
+            self.assertIsNone(self._note_add("2", f"未解決指摘あり（{path}）")["added"])
+        self.assertEqual(self._warnings(), [f"⚠️ 工程2: 未解決指摘あり（{rel}）"])
+
+    def test_note_add_different_lines_are_kept(self):
+        for step, text in (("2", "未解決指摘あり（r/a.md）"), ("3", "未解決指摘あり（r/a.md）"),
+                           ("2", "未解決指摘あり（r/b.md）"), ("2", "別の文")):
+            self.assertIsNotNone(self._note_add(step, text)["added"])
+        self.assertEqual(len(self._warnings()), 4)
+
+    def test_note_add_ignores_same_text_outside_notes(self):
+        self._write_progress("# p\n\n⚠️ 工程2: x\n\n## 備考・メモ\n")
+        self.assertEqual(self._note_add("2", "x")["added"], "⚠️ 工程2: x")
+        self.assertEqual(len(self._warnings()), 2)
+
+    def test_note_add_again_after_complete(self):
+        self._note_add("2", "x")
+        self._run(["update", "--cr-path", str(self.cr_path), "--step", "2", "--state", "✅ 完了", "--detail", "-"])
+        self.assertEqual(self._warnings(), [])
+        self.assertIsNotNone(self._note_add("2", "x")["added"])
+
     def test_history_add_survives_complete_transition(self):
         self._run([
             "history-add", "--cr-path", str(self.cr_path), "--step", "4a",

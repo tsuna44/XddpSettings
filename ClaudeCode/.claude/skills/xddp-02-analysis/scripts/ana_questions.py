@@ -20,8 +20,9 @@ Usage:
 list:
   `確認要否` のセルが `要確認` か `回答済` で始まる行を列挙する。回答が無い行は answered=false。
   Output（stdout に JSON。終了コード 0・1 のとき）:
-    {"ok": true, "unanswered_count": N,
+    {"ok": true, "unanswered_count": N, "pending": ["3", "7"],
      "questions": [{"no", "ur", "point", "a", "b", "answer", "answered"}, ...]}
+    pending は、本文に未反映の回答の #（sync の pending と同じ）。list はファイルを変えない。
   Exit codes: 0=未回答なし（該当の行が無い場合を含む）／1=未回答あり／
               2=使用法の誤り・ファイルが無い・§3 や表や列が無い（stderr にメッセージ）
 
@@ -144,7 +145,7 @@ def _real_rows(table: dict):
         yield line_idx, cells
 
 
-def list_questions(lines: list) -> dict:
+def list_questions(lines: list, pending: list) -> dict:
     table = find_table(lines)
     header = table["header"]
     questions = []
@@ -164,6 +165,7 @@ def list_questions(lines: list) -> dict:
     return {
         "ok": True,
         "unanswered_count": sum(1 for q in questions if not q["answered"]),
+        "pending": pending,
         "questions": questions,
     }
 
@@ -243,6 +245,12 @@ def load_reflected(ana_path: Path) -> dict:
     return answers if isinstance(answers, dict) else {}
 
 
+def pending_nos(ana_path: Path, lines: list) -> list:
+    """回答があるのに、反映の記録に無いか、記録と回答の文が違う行の # の一覧。"""
+    reflected = load_reflected(ana_path)
+    return [no for _, no, answer in answered_rows(lines) if reflected.get(no) != answer]
+
+
 def save_reflected(ana_path: Path, answers: dict) -> None:
     path = ana_path.parent / REFLECTED_FILE
     try:
@@ -277,7 +285,7 @@ def main(argv=None) -> int:
     parser = _Parser(description="ANA §3 の質問の行の列挙、回答の書き込み、反映の記録",
                      epilog=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="cmd")
-    p_list = sub.add_parser("list", help="「要確認」「回答済」の行を JSON で列挙する")
+    p_list = sub.add_parser("list", help="「要確認」「回答済」の行と、未反映の回答の # を JSON で返す")
     p_list.add_argument("--ana-file", required=True)
     p_ans = sub.add_parser("answer", help="指定した行に回答を書く")
     p_ans.add_argument("--ana-file", required=True)
@@ -302,16 +310,15 @@ def main(argv=None) -> int:
     try:
         lines = _read_lines(path)
         if args.cmd == "list":
-            result = list_questions(lines)
+            result = list_questions(lines, pending_nos(path, lines))
             print(json.dumps(result, ensure_ascii=False, indent=2))
             return 0 if result["unanswered_count"] == 0 else 1
         if args.cmd == "sync":
             new_lines, synced = sync_labels(lines)
             if synced:
                 path.write_text("".join(new_lines), encoding="utf-8")
-            reflected = load_reflected(path)
-            pending = [no for _, no, answer in answered_rows(new_lines) if reflected.get(no) != answer]
-            print(json.dumps({"ok": True, "synced": synced, "pending": pending}, ensure_ascii=False))
+            print(json.dumps({"ok": True, "synced": synced, "pending": pending_nos(path, new_lines)},
+                             ensure_ascii=False))
             return 0
         if args.cmd == "mark-reflected":
             print(json.dumps({"ok": True, "marked": mark_reflected(path, lines, args.nos)}, ensure_ascii=False))

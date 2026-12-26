@@ -1152,7 +1152,7 @@ While `issues_remain` and `round ≤ max_rounds`:
 2. Read review file.
    - Section 2 の表に、対応状況が `⬜ 未対応` の 🔴・🟡 の行が無い → `issues_remain = false`, exit loop.
    - その行がある, `round < max_rounds` → 対応状況が `⬜ 未対応` の 🔴・🟡 の指摘を、`EFFECTIVE_FIX_STRATEGY_SPO` に従って直す（直し方の選び方: 1つの指摘に複数の直し方がありうるとき、`efficiency` は影響が最も小さい直し方を選ぶ。`ideal`・`balanced` は影響が広くても本来あるべき姿の直し方を選ぶ（`balanced` は `ideal` と同じに扱い、人には確認しない）。どちらの場合も、選んだ直し方に必要な範囲だけを直す）。increment `round`, continue.
-   - `round ≥ max_rounds`, issues remain（1.・2. の ⚠️ は、同じ行が既にあれば足さない）:
+   - `round ≥ max_rounds`, issues remain（1. の ⚠️ は、同じ行が既にあれば足さない）:
      1. Append `"⚠️ 未解決の重大指摘あり。人間の判断が必要です。"` to the review output file.
      2. Run via Bash:
         `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_progress.py note-add --cr-path {CR_PATH} --step 4a --text "未解決指摘あり（{CR_PATH}/04_specout/{repo}/review/04_specout-review.md）"`
@@ -1335,7 +1335,7 @@ Read `~/.claude/skills/xddp-common/procedures/regenerate-crs-excel.md`, apply "#
        > `{FIT.suggest}` への切替を勧めます: `/xddp-set-profile {CR} {FIT.suggest}`
        > 切り替えると変わること: {CHANGES_TEXT}
        > {`ESCALATION_SUGGESTED` = true の場合: 工程5は今のプロファイルでは repo ごとの方式比較を行わないため、切替後に工程5から着手することを勧めます。}
-       Run via Bash（同じ文が備考にあれば足さない）:
+       Run via Bash:
          `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_progress.py note-add --cr-path {CR_PATH} --step 4a --text "規模の目安の超過: シードの直接参照ファイル数{TOTAL_SEED_DIRECT_FILES}件（目安{FIT.threshold}以下。{FIT.suggest} を推奨。波及ファイル数{TOTAL_CONFIRMED_FILES}件）"`
    If `FIT.triggered` = true and `FIT.when` = `under`:
        ユーザーに通知:

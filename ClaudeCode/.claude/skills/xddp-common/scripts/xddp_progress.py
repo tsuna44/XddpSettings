@@ -30,6 +30,11 @@ entry:
   `⚠️ 工程1:` の行、resume＝xddp_resume.py status の内容と supported・available。
   Exit codes: 0=成功／1=progress.md か工程の行が無い
 
+note-add:
+  「## 備考・メモ」に `⚠️ 工程{STEP}: {TEXT}` を1行足す。同じ行が既にあれば足さず、progress.md も書き換えない
+  （added は null、existing に既にある行）。「未解決指摘あり（FILE）」は、FILE が絶対パス・CR フォルダからの相対パス・ワークスペースからの相対パスのどれでも同じとみなす。
+  Exit codes: 0=足した・既にあった／1=progress.md が無い
+
 note-remove:
   --step は `⚠️ 工程{STEP}:` の行をすべて、--review-file は工程によらず「未解決指摘あり（FILE）」の行だけを消す。
   Exit codes: 2=--step と --review-file の両方・どちらも無い
@@ -329,11 +334,24 @@ def cmd_update(args) -> None:
     }, ensure_ascii=False))
 
 
+def _note_key(line: str, cr_path: Path) -> str:
+    """⚠️ の行が同じかを比べる値。「未解決指摘あり（FILE）」は、FILE の書き方の違いをそろえる。"""
+    line = line.strip()
+    m = UNRESOLVED_NOTE_RE.match(line)
+    return line[:m.start(1)] + _rel_to_cr(m.group(1), cr_path) if m else line
+
+
 def cmd_note_add(args) -> None:
     path = _progress_path(args.cr_path)
     lines = _read(path)
     start, end = _ensure_notes_section(lines)
     text = f"⚠️ 工程{args.step}: {args.text}"
+    cr_path = Path(args.cr_path)
+    key = _note_key(text, cr_path)
+    existing = next((l.strip() for l in lines[start:end] if _note_key(l, cr_path) == key), None)
+    if existing is not None:
+        print(json.dumps({"ok": True, "added": None, "existing": existing}, ensure_ascii=False))
+        return
     lines.insert(end, text)
     _write(path, lines)
     print(json.dumps({"ok": True, "added": text}, ensure_ascii=False))
