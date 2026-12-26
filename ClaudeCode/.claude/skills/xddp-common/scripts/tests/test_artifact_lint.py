@@ -1448,6 +1448,14 @@ class SpoLintTestCase(unittest.TestCase):
         summary = self._summary_with_file_scope(path="src/other.c")
         self.assertEqual(self._checks(self._setup(summary=summary, funcmap=fm, counts=counts)), [("F4", "error")])
 
+    def test_f4_type_row_is_compared(self):
+        counts = self._counts_with("PresetRecord", 2)
+        summary = self._summary_with_file_scope().replace(
+            "| src/a.c | （関数の外） |", "| src/a.c | PresetRecord | 変更必要 | mod | z |\n| src/a.c | （関数の外） |")
+        for kind, want in (("変更必要", []), ("—", [("F4", "error")])):
+            spo = self._setup(summary=summary, funcmap=self._fm_row("PresetRecord", "2", kind), counts=counts)
+            self.assertEqual(self._checks(spo), want, kind)
+
     def test_f4_type_seed_with_kind_is_not_exempt(self):
         fm = self._fm_row("PresetRecord", "2", "変更必要")
         counts = self._counts_with("PresetRecord", 2)

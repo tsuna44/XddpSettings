@@ -85,6 +85,9 @@ FILE_SCOPE_CONTAINERS = {"preproc_ifdef", "preproc_if", "preproc_else", "preproc
 IDENTITY_RESOLVED = "resolved"
 IDENTITY_NAME_ONLY = "name-only"
 IDENTITY_NONE = "—"
+# 関数の外のヒットが定義のときの種類（classification エントリの defines）
+DEFINES_TYPE = "型"
+DEFINES_VALUE = "定数・変数"
 SEED_TYPES = {"identifier", "type_identifier", "field_identifier", "namespace_identifier"}
 
 # 言語標準ライブラリの既知関数（ドメイン非依存）
@@ -2934,6 +2937,7 @@ class HitVerdict:
     result: Result | None = None
     note: str = ""
     identity: str | None = None    # `[CLASS:…]` のエントリで受け手のクラスから決めた同一性（それ以外は None）
+    defines: str = ""              # 関数の外のヒットが定義なら、その種類（DEFINES_TYPE / DEFINES_VALUE）
 
 
 def _nodes_on_line(root, row):
@@ -2954,6 +2958,8 @@ def judge_hit(repo: Repo, rel, line_no, symbol, seed_summ=None, entry=None, kind
     v = _judge_hit(repo, rel, line_no, symbol, seed_summ, entry, kind, is_seed, ctx)
     if v.status != "fp" and "identity" in ctx:
         v.identity = ctx["identity"]
+    if v.status == "file-scope":
+        v.defines = next((d for d in (_definition_kind(repo.file(rel), x) for x in ctx.get("occ") or []) if d), "")
     return v
 
 
@@ -2989,6 +2995,7 @@ def _judge_hit(repo: Repo, rel, line_no, symbol, seed_summ, entry, kind, is_seed
                 rels.append(r)
         occ = kept
         ctx["identity"] = IDENTITY_RESOLVED if REL_RESOLVED in rels else IDENTITY_NAME_ONLY
+    ctx["occ"] = occ
     if occ_all and not occ:
         return HitVerdict("fp", note=",".join(sorted(set(reasons))))
     if not occ:
@@ -3277,6 +3284,78 @@ def _py_import_bindings(stmt) -> list:
             parts = txt(c).split(".")
             names.append(parts[-1] if stmt.type == "import_from_statement" else parts[0])
     return names
+
+
+def _declared_name(d) -> str | None:
+    """変数・型の宣言子の名前。関数の宣言（プロトタイプ）なら None。関数ポインタは変数とみなす。"""
+    nm, _p, _r, _a, fd = c_decl(d)
+    if fd is not None:
+        inner = fd.child_by_field_name("declarator")
+        if inner is None or inner.type != "parenthesized_declarator":
+            return None
+    return nm
+
+
+def _is_name_of(name_node, o) -> bool:
+    """o が、定義の名前の節（修飾・特殊化を含む）の名前そのものか。"""
+    while name_node is not None and name_node.type in ("qualified_identifier", "template_type"):
+        name_node = name_node.child_by_field_name("name")
+    return name_node is not None and (name_node.start_byte, name_node.end_byte) == (o.start_byte, o.end_byte)
+
+
+def _py_definition_kind(o) -> str:
+    parent = o.parent
+    if parent is not None and parent.type == "class_definition":
+        return DEFINES_TYPE if _is_name_of(parent.child_by_field_name("name"), o) else ""
+    # 代入の左辺（`a, b = …` の組を含む）。属性・添字への代入と、値の無い注釈だけの宣言は定義とみなさない
+    n = o
+    while n.parent is not None and n.parent.type in ("pattern_list", "tuple_pattern", "list_pattern", "list_splat_pattern"):
+        n = n.parent
+    a = n.parent
+    if a is None or a.type != "assignment" or a.child_by_field_name("right") is None:
+        return ""
+    left = a.child_by_field_name("left")
+    if left is None or (left.start_byte, left.end_byte) != (n.start_byte, n.end_byte):
+        return ""
+    return "" if any(x.type == "class_definition" for x in _ancestors(a)) else DEFINES_VALUE
+
+
+def _c_definition_kind(o, symbol) -> str:
+    for a in _ancestors(o):
+        t = a.type
+        if t in ("struct_specifier", "union_specifier", "enum_specifier", "class_specifier"):
+            if _is_name_of(a.child_by_field_name("name"), o):
+                if a.child_by_field_name("body") is not None:
+                    return DEFINES_TYPE
+                continue   # `typedef struct S S;` の1つ目の S 等
+        elif t == "alias_declaration":
+            return DEFINES_TYPE if _is_name_of(a.child_by_field_name("name"), o) else ""
+        elif t in ("enumerator", "preproc_def", "preproc_function_def"):
+            return DEFINES_VALUE if _is_name_of(a.child_by_field_name("name"), o) else ""
+        elif t in ("type_definition", "declaration"):
+            decls = [d for d in a.children_by_field_name("declarator") if d.start_byte <= o.start_byte < d.end_byte]
+            if not decls:
+                return ""
+            d = decls[0]
+            if d.type == "init_declarator":
+                value = d.child_by_field_name("value")
+                if value is not None and value.start_byte <= o.start_byte:
+                    return ""
+            if t == "type_definition":
+                return DEFINES_TYPE if c_decl(d)[0] == symbol else ""
+            if not _at_file_scope(a) or ("extern" in _storage(a) and d.type != "init_declarator"):
+                return ""
+            return DEFINES_VALUE if _declared_name(d) == symbol else ""
+        elif t in ("field_declaration", "parameter_declaration"):
+            return ""
+    return ""
+
+
+def _definition_kind(sf, o) -> str:
+    """関数の外の出現 o が型・定数・変数の定義なら、その種類。定義でなければ空文字列。型の本体に書いた変数（フィールド）は含めない。"""
+    if sf.func_at(o) is not None:
+        return ""
+    return _py_definition_kind(o) if sf.lang == "python" else _c_definition_kind(o, txt(o))
 
 
 def _file_scope(sf, o, symbol):
@@ -3715,11 +3794,12 @@ def _escapes_json(escapes: list) -> list:
 
 
 def _entry(hit: dict, classification: str, next_symbols: list, enclosing: str, note: str,
-           slice_info: dict, rng, summaries: dict, kinds: dict = None, name_only=(), cls: str = "") -> dict:
+           slice_info: dict, rng, summaries: dict, kinds: dict = None, name_only=(), cls: str = "", defines: str = "") -> dict:
     nxt = list(dict.fromkeys(next_symbols))
     return {
         "line_id": hit["line_id"], "classification": classification,
         "next_symbols": nxt, "enclosing_function": enclosing, "enclosing_class": cls or "",
+        "defines": defines,
         "is_external_api": False, "note": note, "slice": slice_info,
         "enclosing_range": rng, "next_symbol_summaries": summaries,
         "next_symbol_kinds": {e: k for e, k in (kinds or {}).items() if e in nxt},
@@ -3834,7 +3914,7 @@ def entry_from_slice(hit: dict, v: HitVerdict, unsupported: list, repo: Repo = N
         info = {"engine": "slice", "status": "file-scope", "escapes": [], "file_scope": v.note,
                 "propagates": bool(nxt)}
         return _entry(hit, "propagation-direct", nxt, "", f"file-scope:{v.note}", info, None, {},
-                      kinds=kinds, name_only=name_only)
+                      kinds=kinds, name_only=name_only, defines=v.defines)
     if v.status in ("self-def", "write-only"):
         info = {"engine": "slice", "status": v.status, "escapes": []}
         return _entry(hit, "propagation-direct", [], enclosing, f"slice: {v.status}", info, rng, {}, cls=cls)

@@ -631,6 +631,8 @@ def _default_state() -> dict:
         "symbol_kinds": {},
         # シード関数が書くグローバル（シードの診断に混ぜない）と、要約の取り込みが済んでいないシード。
         "seed_globals": [],
+        # シードのグローバルのうち、投入済みのシードでもあるもの（派生元は seed-global(X) になるので、別に残す）。
+        "seed_globals_also_seed": [],
         "seed_summary_pending": [],
         # シードが偽陽性・out-of-scope-discard 以外でヒットしたファイル（CR の規模の判定に使う）と、
         # そのファイルごとのヒット行数（追加下調べの対象を上限で絞るときの順序に使う）。
@@ -671,6 +673,7 @@ def _render_md(data: dict) -> str:
         f"{data.get('slice_ignore_calls') or ''}",
         f"**.h の解析言語：** {data.get('slice_h_as') or 'c'}",
         f"**シードのグローバル：** {','.join(data.get('seed_globals') or [])}",
+        f"**シードのグローバルのうち投入シンボル：** {','.join(data.get('seed_globals_also_seed') or [])}",
         f"**シード要約の取り込み待ち：** {','.join(data.get('seed_summary_pending') or [])}",
         f"**打ち切り記録の件数：** {len(data.get('truncated') or [])}",
         f"**シードの直接参照ファイル数：** {len(data.get('seed_direct_files') or [])}",
@@ -3073,6 +3076,10 @@ def cmd_merge_frontier(args) -> None:
         # シード関数が書くグローバル: シードの診断（未ヒット・ヒット過多・予算）に混ぜず、変数シンボルとして扱う。
         existing = list(data.get("seed_globals") or [])
         data["seed_globals"] = existing + [s for s in symbols if s not in existing]
+        # シード要約の取り込みは第0波の検索の前に行うので、このとき frontier にあるのは投入済みのシードだけ
+        also = list(data.get("seed_globals_also_seed") or [])
+        data["seed_globals_also_seed"] = also + [s for s in symbols
+                                                 if s not in added and s not in existing and s not in also]
         kinds = data.setdefault("symbol_kinds", {})
         for sym in symbols:
             key = summary_key(sym)
@@ -3239,6 +3246,8 @@ def cmd_import(args) -> None:
             data["slice_h_as"] = value
         elif label == "シードのグローバル":
             data["seed_globals"] = _split_csv(value)
+        elif label == "シードのグローバルのうち投入シンボル":
+            data["seed_globals_also_seed"] = _split_csv(value)
         elif label == "シード要約の取り込み待ち":
             data["seed_summary_pending"] = _split_csv(value)
 
@@ -5107,7 +5116,7 @@ def _run_seeds(row: dict, rows: list) -> list:
 def _load_adopted(repo_dir: Path, repo_path: str = "") -> dict:
     """採用した調査の state・discovery-log を読み、合算を返す。採用した調査の状態ファイルが無い・壊れている、
     または repo_path・cr・repo が調査どうしで食い違う場合は exit 1（黙って除くと影響範囲が狭まるため）。
-    戻り値: {"data": 合算の state 相当, "rows": ヒット行, "ranges": 関数の範囲, "hit_classes": 関数の属するクラス, "unsupported": grep 未対応パターンの行,
+    戻り値: {"data": 合算の state 相当, "rows": ヒット行, "ranges": 関数の範囲, "hit_classes": 関数の属するクラス, "hit_defines": 定義の種類, "unsupported": grep 未対応パターンの行,
             "runs": 調査ごとの情報, "log_texts": [(名前, discovery-log の本文)], "registry": runs.json,
             "states": {名前: その調査の state}}"""
     reg = _load_runs(repo_dir)
@@ -5130,10 +5139,10 @@ def _load_adopted(repo_dir: Path, repo_path: str = "") -> dict:
     merged = {"repo_path": base_repo_path, "cr": loaded[0][1].get("cr") if loaded else cr,
               "repo": loaded[0][1].get("repo") if loaded else reg.get("repo") or repo_dir.name,
               "confirmed_files": {}, "seed_direct_files": [], "seed_direct_hits": {}, "truncated": [],
-              "entry_point_symbols": []}
+              "entry_point_symbols": [], "seed_globals_also_seed": []}
     confirmed = merged["confirmed_files"]
     seed_direct, hits = set(), {}
-    rows_all, ranges_all, classes_all, unsupported, runs_info, log_texts = [], {}, {}, [], [], []
+    rows_all, ranges_all, classes_all, defines_all, unsupported, runs_info, log_texts = [], {}, {}, {}, [], [], []
     states = {}
     for row, data in loaded:
         name = row["run"]
@@ -5163,6 +5172,7 @@ def _load_adopted(repo_dir: Path, repo_path: str = "") -> dict:
         for e in (data.get("entry_point_symbols") or []):
             if e not in merged["entry_point_symbols"]:
                 merged["entry_point_symbols"].append(e)
+        merged["seed_globals_also_seed"] += data.get("seed_globals_also_seed") or []
         log_path = _run_log_path(repo_dir, name)
         text = log_path.read_text(encoding="utf-8") if log_path.is_file() else ""
         log_texts.append((name, text))
@@ -5172,8 +5182,9 @@ def _load_adopted(repo_dir: Path, repo_path: str = "") -> dict:
         for lid, rng in _load_class_ranges(_run_dir(repo_dir, name) / "work" / "waves",
                                            {r["wave"] for r in rows}).items():
             ranges_all[prefix + str(lid)] = rng
-        for lid, c in _load_hit_classes(_run_dir(repo_dir, name) / "work" / "waves", {r["wave"] for r in rows}).items():
-            classes_all[prefix + str(lid)] = c
+        for key, into in (("enclosing_class", classes_all), ("defines", defines_all)):
+            for lid, v in _load_hit_field(_run_dir(repo_dir, name) / "work" / "waves", {r["wave"] for r in rows}, key).items():
+                into[prefix + str(lid)] = v
         for cells in _unsupported_pattern_rows(text):
             if cells not in unsupported:
                 unsupported.append(cells)
@@ -5190,7 +5201,7 @@ def _load_adopted(repo_dir: Path, repo_path: str = "") -> dict:
     merged["seed_direct_files"] = sorted(seed_direct)
     merged["seed_direct_hits"] = hits
     merged["confirmed_file_count"] = len(confirmed)
-    return {"data": merged, "rows": rows_all, "ranges": ranges_all, "hit_classes": classes_all, "unsupported": unsupported, "runs": runs_info,
+    return {"data": merged, "rows": rows_all, "ranges": ranges_all, "hit_classes": classes_all, "hit_defines": defines_all, "unsupported": unsupported, "runs": runs_info,
             "log_texts": log_texts, "registry": reg, "states": states}
 
 
@@ -5340,9 +5351,9 @@ def _load_class_ranges(waves_dir: Path, waves: set) -> dict:
     return ranges
 
 
-def _load_hit_classes(waves_dir: Path, waves: set) -> dict:
-    """work/waves/wave-{N}-class.json の enclosing_class を {行ID: クラス名} で返す（クラスの無い関数・分からないものは含めない）。"""
-    classes = {}
+def _load_hit_field(waves_dir: Path, waves: set, key: str) -> dict:
+    """work/waves/wave-{N}-class.json の文字列の欄 key（enclosing_class・defines）を {行ID: 値} で返す（空・無いものは含めない）。"""
+    values = {}
     for w in sorted(waves):
         p = waves_dir / f"wave-{w}-class.json"
         if not p.is_file():
@@ -5354,10 +5365,10 @@ def _load_hit_classes(waves_dir: Path, waves: set) -> dict:
         if isinstance(entries, dict):
             entries = entries.get("classification", [])
         for e in entries if isinstance(entries, list) else []:
-            c = e.get("enclosing_class") if isinstance(e, dict) else None
-            if isinstance(c, str) and c:
-                classes[e.get("line_id")] = c
-    return classes
+            v = e.get(key) if isinstance(e, dict) else None
+            if isinstance(v, str) and v:
+                values[e.get("line_id")] = v
+    return values
 
 
 def _hit_path(row: dict, by_id: dict) -> str:
@@ -5384,17 +5395,20 @@ def _is_none_label(label: str) -> bool:
     return label == "false-positive"
 
 
-def _aggregate_functions(rows: list, ranges: dict, module_of: dict, hit_classes: dict) -> list:
-    """ヒット行を (ファイル, 関数) ごとにまとめる。偽陽性の行は含めない。`classes` は関数の属するクラス（分かるものだけ）。"""
+def _aggregate_functions(rows: list, ranges: dict, module_of: dict, hit_classes: dict, hit_defines: dict, seeds: set) -> list:
+    """ヒット行を (ファイル, 関数) ごとにまとめる。偽陽性の行は含めない。`classes` は関数の属するクラス（分かるものだけ）。
+    第0波の、関数の外にあるシードの定義は、関数とは別に (ファイル, シンボル) ごとの要素にし、`defines` に種類を入れる。"""
     by_id = {r["line_id"]: r for r in rows}
     funcs = {}
     for r in rows:
         if r["file"] not in module_of or _is_none_label(r["label"]):
             continue
-        key = (r["file"], r["func"])
+        defines = hit_defines.get(r["line_id"], "") if r["wave"] == 0 and not r["func"] and r["symbol"] in seeds else ""
+        name = r["symbol"] if defines else r["func"]
+        key = (r["file"], name, bool(defines))
         f = funcs.get(key)
         if f is None:
-            f = funcs[key] = {"file": r["file"], "name": r["func"], "range": None, "lines": set(), "waves": set(),
+            f = funcs[key] = {"file": r["file"], "name": name, "defines": defines, "range": None, "lines": set(), "waves": set(),
                               "labels": [], "hit_count": 0, "seed_def": False, "classes": set(), "_best": None}
         f["lines"].add(r["line"])
         f["waves"].add(r["wave"])
@@ -5500,11 +5514,11 @@ def cmd_ripple_summary(args) -> None:
         rows = _parse_log_hits(log_text, repo_path)
         waves_dir = Path(args.waves_dir) if args.waves_dir else state_path.parent / "waves"
         ranges = _load_class_ranges(waves_dir, {r["wave"] for r in rows})
-        hit_classes = _load_hit_classes(waves_dir, {r["wave"] for r in rows})
+        hit_classes, hit_defines = (_load_hit_field(waves_dir, {r["wave"] for r in rows}, k) for k in ("enclosing_class", "defines"))
         unsupported = _unsupported_pattern_rows(log_text)
     else:
         rows, ranges, unsupported = merged["rows"], merged["ranges"], merged["unsupported"]
-        hit_classes = merged["hit_classes"]
+        hit_classes, hit_defines = merged["hit_classes"], merged["hit_defines"]
     ledger, pairs, targets, ledger_files = _doc_plan(data, args.ledger, args.module_assignments)
     bad = [t["file"] for t in targets if not t["module"]]
     if bad:
@@ -5521,8 +5535,9 @@ def cmd_ripple_summary(args) -> None:
         if name:
             module_of[f] = name
 
-    funcs = _aggregate_functions(rows, ranges, module_of, hit_classes)
     seeds = {o[5:-1] for r in rows for o in r["origins"] if o.startswith("seed(") and o.endswith(")")}
+    seeds |= {_parse_entry(e)[0] for e in data.get("seed_globals_also_seed") or []}
+    funcs = _aggregate_functions(rows, ranges, module_of, hit_classes, hit_defines, seeds)
     ledger_modules = {e["module"] for e in ledger}
     prelim_modules = {e["module"] for e in ledger if e["phase"] == LEDGER_PHASE_PRELIM}
 
@@ -7837,7 +7852,7 @@ def _fn_effect(fn: dict, seeds: set, wave0: bool, fact_funcs: list) -> tuple:
     if not wave0:
         return "要確認", ""
     if fn["name"] in seeds or fn.get("seed_def"):
-        return "変更必要", ""
+        return "変更必要", f"／{fn['defines']}の定義" if fn.get("defines") else ""
     if not fn["name"]:
         return "参照のみ", ""
     classes = {c.rsplit("::", 1)[-1] for c in fn.get("classes") or []}

@@ -6179,6 +6179,80 @@ class AssembleSummaryTest(_DocBase):
         self.assertIn("| src/auth/session.c | session_start | 変更必要 | auth | 第0波／派生元 seed(session_start)／判定 slice(none=self-def) |",
                       self._section("### 5.1", "### 5.2"))
 
+    DEF_ROW = "| {rid} | W0-C1 | `{sym}` | {file} | {line} | `x` | - | slice(file-scope=declaration) | HIGH | — | {origin}({sym}) |"
+
+    def _add_file_scope_hits(self, run_dir, hits):
+        """run_dir の第0波に、関数の外のヒットを足す。hits: [(行ID, シンボル, ファイル, 行, 定義の種類, 派生元の種類)]。"""
+        log = run_dir / "discovery-log.md"
+        text = log.read_text(encoding="utf-8")
+        anchor = "| W0-R2 |"
+        self.assertEqual(text.count("\n" + anchor), 1)
+        rows = "".join(self.DEF_ROW.format(rid=i, sym=s, file=f, line=ln, origin=o) + "\n" for i, s, f, ln, _d, o in hits)
+        log.write_text(text.replace("\n" + anchor, "\n" + rows + anchor), encoding="utf-8")
+        p = run_dir / "work" / "waves" / "wave-0-class.json"
+        d = json.loads(p.read_text(encoding="utf-8"))
+        d += [{"line_id": i, "classification": "propagation-direct", "next_symbols": [], "enclosing_function": "",
+               "enclosing_range": None, "defines": df} for i, _s, _f, _ln, df, _o in hits]
+        p.write_text(json.dumps(d), encoding="utf-8")
+
+    def _rows51(self):
+        sec = self._section("### 5.1", "### 5.2")
+        return {tuple(c.strip() for c in ln.strip("|").split("|"))[:3]: ln for ln in sec.split("\n") if ln.startswith("| src/")}
+
+    def test_seed_definitions_become_rows(self):
+        f = "src/auth/session.c"
+        self._add_file_scope_hits(self.run_dir, [
+            ("W0-R91", "Conf", f, 10, "型", "seed"), ("W0-R92", "LIMIT", f, 11, "定数・変数", "seed"),
+            ("W0-R93", "Conf", f, 12, "", "seed"), ("W0-R94", "g_only", f, 13, "定数・変数", "seed-global"),
+            ("W0-R95", "Conf", "src/auth/login.c", 9, "型", "seed"), ("W0-R96", "session_start", f, 14, "型", "seed")])
+        self._prepare()
+        self._run(self._assemble_argv())
+        rows = self._rows51()
+        self.assertIn((f, "Conf", "変更必要"), rows)
+        self.assertTrue(rows[(f, "Conf", "変更必要")].endswith("／型の定義 |"))
+        self.assertTrue(rows[(f, "LIMIT", "変更必要")].endswith("／定数・変数の定義 |"))
+        self.assertIn((f, "（関数の外）", "参照のみ"), rows)                       # 参照と、シードでない変数の定義が残る
+        self.assertNotIn("g_only", self._section("### 5.1", "### 5.2").replace("seed-global(g_only)", ""))
+        self.assertIn(("src/auth/login.c", "Conf", "変更必要"), rows)
+        self.assertNotIn(("src/auth/login.c", "（関数の外）", "参照のみ"), rows)   # 残るヒットが無い
+        self.assertEqual(self._section("### 5.1", "### 5.2").count(f"| {f} | session_start | 変更必要 |"), 2)  # 同名の型と関数
+
+    def test_seed_global_that_is_also_a_seed(self):
+        f = "src/auth/session.c"
+        self._add_file_scope_hits(self.run_dir, [("W0-R91", "g_state", f, 10, "定数・変数", "seed-global")])
+        self._set_state(seed_globals=["g_state[FILE:src/auth/session.c]"],
+                        seed_globals_also_seed=["g_state[FILE:src/auth/session.c]"])
+        self._prepare()
+        self._run(self._assemble_argv())
+        self.assertIn((f, "g_state", "変更必要"), self._rows51())
+        self._make_summary(merged=True)   # 採用した調査の合算でも引き継ぐ
+        self.assertIn("g_state", json.loads(self.summary_json.read_text(encoding="utf-8"))["seeds"])
+
+    def test_definition_is_one_row_across_adopted_runs(self):
+        f = "src/auth/session.c"
+        self._add_file_scope_hits(self.run_dir, [("W0-R91", "Conf", f, 10, "型", "seed")])
+        self._add_run("extra", seeds=["session_start"])
+        reg = json.loads(self.runs_json.read_text(encoding="utf-8"))
+        for row in reg["runs"]:
+            row["adopted"] = True
+        self.runs_json.write_text(json.dumps(reg), encoding="utf-8")
+        self._make_summary(merged=True)
+        got = [(fn["name"], fn["defines"], fn["hit_count"]) for m in json.loads(self.summary_json.read_text(encoding="utf-8"))["modules"]
+               for fn in m["functions"] if fn["file"] == f and fn["name"] != "session_start"]
+        self.assertEqual(got, [("Conf", "型", 2)])
+
+    def test_file_scope_left_only_in_later_wave_moves_to_52(self):
+        def row(rid, wave, sym, line):
+            return {"line_id": rid, "wave": wave, "symbol": sym, "file": "a.py", "line": line, "func": "", "label": "slice",
+                    "origins": ["seed(Conf)"] if wave == 0 else ["W0-R1"]}
+        rows = [row("W0-R1", 0, "Conf", 1), row("W1-R1", 1, "Conf", 5), row("W1-R2", 1, "other", 6)]
+        defines = {"W0-R1": "型", "W1-R1": "型"}   # 第1波以降の定義は分けない
+        fns = mod._aggregate_functions(rows, {}, {"a.py": "m"}, {}, defines, {"Conf"})
+        self.assertEqual([(f["name"], f["min_wave"], f["hit_count"]) for f in fns], [("Conf", 0, 1), ("", 1, 2)])
+        summary = {"modules": [{"name": "m", "functions": fns}]}
+        self.assertEqual([r[1:3] for r in mod._impact_rows(summary, True, {"Conf"})], [["Conf", "変更必要"]])
+        self.assertEqual([r[1:3] for r in mod._impact_rows(summary, False, {"Conf"})], [["（関数の外）", "要確認"]])
+
     def test_broken_hypotheses_file_stops(self):
         self._prepare()
         hyp = self.out / "SPO-CR-2026-970-hypotheses.md"
@@ -7197,6 +7271,16 @@ class SymbolIdentityBfsTest(_SlicerBase):
         self.assertEqual(r["revisit_count"], 1)
         self.assertIn("f[FILE:a.c]", self._state()["frontier"])
 
+    def test_merge_frontier_records_globals_that_are_seeds(self):
+        self._init("seed_fn,g,h[FILE:a.c]", engine="rule")
+        self._run(["merge-frontier", "--path", str(self.state_path), "--symbols", "g,h[FILE:a.c],k", "--as-seed-globals"])
+        self.assertEqual(self._state()["seed_globals_also_seed"], ["g", "h[FILE:a.c]"])
+        # 同じ登録を繰り返しても、投入していない k は入らない
+        self._run(["merge-frontier", "--path", str(self.state_path), "--symbols", "g,k", "--as-seed-globals"])
+        self.assertEqual(self._state()["seed_globals_also_seed"], ["g", "h[FILE:a.c]"])
+        self._run(["import", "--path", str(self.state_path), "--from", str(self.work / "bfs-state.md")])
+        self.assertEqual(self._state()["seed_globals_also_seed"], ["g", "h[FILE:a.c]"])
+
     # 28. merge-frontier --as-seed-globals
     def test_merge_frontier_seed_globals_identity(self):
         self._init("seed_fn", engine="rule")
@@ -7211,6 +7295,7 @@ class SymbolIdentityBfsTest(_SlicerBase):
         self.assertEqual((data["entry_identity"]["s_x[FILE:a.c]"], data["entry_identity"]["g"]),
                          ("resolved", "name-only"))
         self.assertEqual(data["symbol_kinds"]["s_x"], "variable")
+        self.assertEqual(data["seed_globals_also_seed"], [])
         # シードのグローバル以外の --symbols は既存の値を保つ（無ければ name-only）
         self._run(["merge-frontier", "--path", str(self.state_path), "--symbols", "other"])
         data = self._state()

@@ -52,12 +52,13 @@ class _Base(unittest.TestCase):
         }), encoding="utf-8")
         return p
 
-    def _classify(self, repo: Path, hits: list, engine: str, summaries=None, h_as: str = "c", ignore: str = ""):
+    def _classify(self, repo: Path, hits: list, engine: str, summaries=None, h_as: str = "c", ignore: str = "",
+                  seeds=()):
         """hits: [(file, line_no, symbol)]。line_id は W0-R{n}。戻り値: (出力 JSON, {line_id: エントリ})。"""
         state = self._state(repo, engine, h_as, ignore)
         chunk = self.root / "wave-0-hits-chunk-S.json"
         chunk.write_text(json.dumps({
-            "chunk_id": "W0-KS", "wave": 0, "frontier_summaries": summaries or {},
+            "chunk_id": "W0-KS", "wave": 0, "frontier_summaries": summaries or {}, "seed_keys": list(seeds),
             "hits": [{"line_id": f"W0-R{n}", "command_id": "W0-C1", "symbol": sym, "scope_file": None,
                       "file": f, "line_no": ln, "matched_text": ""} for n, (f, ln, sym) in enumerate(hits, 1)],
         }), encoding="utf-8")
@@ -559,6 +560,57 @@ class IdentityTest(_Base):
         self.assertEqual(got, ["", "Job", "", "Inner", "Outer", "", "", "Job"])
         _p, by_id = self._classify(repo, hits[1:2], "rule")
         self.assertEqual(by_id["W0-R1"]["enclosing_class"], "")   # 規則判定ではクラスが分からない
+
+    # 関数の外のヒットが定義なら、その種類を書く
+    def test_defines(self):
+        repo = self.root / "defs"
+        repo.mkdir()
+        cases = {
+            "a.py": [
+                ("import Job", "Job", ""), ("from m import Task as T", "Task", ""),
+                ("class Job(Base):", "Job", "型"), ("    limit = 1", "limit", ""), ("    class Inner:", "Inner", "型"),
+                ("        pass", None, ""),
+                ("class Sub(Job):", "Job", ""), ("    pass", None, ""),
+                ("LIMIT = 3", "LIMIT", "定数・変数"), ("LOW, HIGH = 1, LIMIT", "HIGH", "定数・変数"),
+                ("TOTAL = LIMIT + 1", "LIMIT", ""), ("TYPED: int = 1", "TYPED", "定数・変数"), ("BARE: int", "BARE", ""),
+                ("obj.attr = 1", "attr", ""), ("LIMIT += 1", "LIMIT", ""),
+                ("if LIMIT:", "LIMIT", ""), ("    COND = 1", "COND", "定数・変数"),
+                ("NODE = NODE or 1", "NODE", "定数・変数"),
+                ("def f():", None, ""), ("    class Local:", "Local", ""), ("        pass", None, "")],
+            "a.c": [
+                ("struct Fwd;", "Fwd", ""), ("struct Pt { int px; };", "Pt", "型"), ("struct Pt2 { int px; };", "px", ""),
+                ("union Un { int u; };", "Un", "型"), ("enum Color { RED, BLUE = 2 };", "Color", "型"),
+                ("enum Color2 { GREEN };", "GREEN", "定数・変数"),
+                ("typedef struct Tag { int t; } Alias;", "Alias", "型"), ("typedef struct Pt PtAlias;", "Pt", ""),
+                ("typedef struct Same Same;", "Same", "型"), ("typedef void (*cb_t)(int);", "cb_t", "型"),
+                ("extern int g_ext;", "g_ext", ""), ("int g_val = 1, g_two;", "g_two", "定数・変数"),
+                ("static int g_arr[MAXN];", "g_arr", "定数・変数"), ("int g_arr2[MAXN];", "MAXN", ""),
+                ("int g_from = g_val;", "g_val", ""), ("struct Pt g_pt;", "Pt", ""),
+                ("int proto(int a);", "proto", ""), ("void (*g_handler)(int);", "g_handler", "定数・変数"),
+                ("#define MAXN 8", "MAXN", "定数・変数"), ("#define SQ(x) ((x) * (x))", "SQ", "定数・変数"),
+                ("#define TWICE (MAXN * 2)", "MAXN", ""),
+                ("#ifdef FEATURE", None, ""), ("int g_cond;", "g_cond", "定数・変数"), ("#endif", None, "")],
+            "a.cpp": [
+                ("class Fwd;", "Fwd", ""), ("class Box { public: struct In { int v; }; static const int kMax = 3; };", "Box", "型"),
+                ("class Box2 { public: struct In2 { int v; }; };", "In2", "型"),
+                ("class Box3 { static const int kLim = 3; };", "kLim", ""),
+                ("class Der : public Box { };", "Box", ""), ("enum class Mode { ON };", "Mode", "型"),
+                ("template <typename T> struct Hold { T v; };", "Hold", "型"), ("using Alias = Box;", "Alias", "型"),
+                ("using Other = Box;", "Box", ""), ("namespace ns { int g_ns = 0; }", "g_ns", "定数・変数"),
+                ("extern \"C\" { int g_cc; }", "g_cc", "定数・変数"), ("extern const int kDef = 1;", "kDef", "定数・変数")],
+        }
+        hits, want = [], []
+        for rel, lines in cases.items():
+            (repo / rel).write_text("\n".join(ln for ln, _s, _w in lines) + "\n", encoding="utf-8")
+            for n, (ln, sym, w) in enumerate(lines, 1):
+                if sym:
+                    hits.append((rel, n, sym))
+                    want.append((ln, sym, w))
+        _p, by_id = self._classify(repo, hits, "slice", seeds={sym for _f, _n, sym in hits})
+        got = [(ln, sym, by_id[f"W0-R{n}"]["defines"]) for n, (ln, sym, _w) in enumerate(want, 1)]
+        self.assertEqual(got, want)
+        _p, by_id = self._classify(repo, hits[2:3], "rule")
+        self.assertEqual(by_id["W0-R1"]["defines"], "")   # 規則判定では定義かどうかが分からない
 
     # 16・20. Repo.is_static_def
     def test_is_static_def(self):
