@@ -256,12 +256,12 @@ SPECOUT_SLICE_H_AS: auto
 # SPECOUT_SLICE_PYTHON_BIN: .venv/bin/python3
 ```
 
-- `SPECOUT_WAVE_HIT_BUDGET`: 1波で処理するヒットの予算（dedup・フィルタの後の件数）。`0` で無制限。超えた場合は、
+- `SPECOUT_WAVE_HIT_BUDGET`: 1波で処理するヒットの予算（dedup・フィルタの後の件数。複数のシンボルに当たる行は1回だけ数える）。`0` で無制限。超えた場合は、
   関数シンボル → 値シンボル（グローバル変数等）、各々ヒットの少ない順に予算に収まるシンボルを採り、残りを
   「## 打ち切り記録」（理由 `hit-budget`）に残す。打ち切ったシンボルは `/xddp-investigate {CR} ripple --adopt {シンボル}`
   で新しい調査として追える。判定エンジン・検索ツールによらず同じ値。デフォルト: `10000`
 - `SPECOUT_LLM_HIT_BUDGET`: 1波で LLM 分類に回すヒット（関数の範囲を決定的に取れない言語のヒット）の上限。`0` で
-  無制限。超えた分は「## 打ち切り記録」（理由 `llm-budget`）に残す。暫定値（`SPECOUT_CLASSIFY_CHUNK_SIZE` 40 ×
+  無制限。同じ行は1回だけ数える（1行に複数のシンボルがあればシンボルごとに判定するので、判定の件数はこの値を超えうる）。超えた分は「## 打ち切り記録」（理由 `llm-budget`）に残す。暫定値（`SPECOUT_CLASSIFY_CHUNK_SIZE` 40 ×
   `SPECOUT_CLASSIFY_PARALLEL` 4 ＝ 1バッチ分）。デフォルト: `160`
 - `SPECOUT_SLICE`: 判定エンジン。`auto`＝tree-sitter があればスライス判定（関数内の静的スライス。グローバル変数の読み手・
   関数の外の値も追う）、無ければ規則判定（標準ライブラリのみ。ヒット行を含む関数を追う）。`off`＝常に規則判定。

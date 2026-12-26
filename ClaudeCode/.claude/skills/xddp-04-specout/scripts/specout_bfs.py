@@ -760,6 +760,7 @@ LEGEND_BODY = """> 本ログの表のセルに書く種別・派生元・判定�
 | 実行コマンド一覧「種別」 | `HIGH-compound` | 全域を検索する複合コマンド（スコープ〔ファイル〕を限定した検索の種別は確信度の値をそのまま書く） |
 | 実行コマンド一覧「種別」 | `FILE` | `symbol[FILE:filepath]`（そのファイルの中でしか参照できない static 等の名前）を、そのファイルの中だけで検索するコマンド。確定ファイルの確信度は HIGH |
 | 実行コマンド一覧「種別」 | `CLASS` | `symbol[CLASS:ClassName]`（C++ のメソッド・メンバー変数。ClassName は名前空間をまたいで同じ名前のクラスがあれば `ns::ClassName`〔名前空間に属さないクラスは `::ClassName`〕）を、C++ として解析するファイルで素の名前で検索するコマンド（同じ素の名前のエントリは1回の検索の結果をエントリごとに複製する）。判定でクラスを絞る。確定ファイルの確信度は HIGH |
+| 実行コマンド一覧・件数一致検証「ヒット行数（生）」列 | 件数 | 1行に検索したシンボルが複数あれば、シンボルごとに1件と数える（ヒット表の行も同じ） |
 | 件数一致検証「一致」 | `✅` / `✅ excluded(…)` | 生ヒット＝記録＋dedup除外＋フィルタ除外＋noise-collapse除外（括弧内は除外の内訳） |
 | 件数一致検証「一致」 | `⚠️ mismatch(raw=…,recorded=…,excluded=…)` | 件数が一致しない（記録の欠落の疑い） |
 | 件数一致検証「一致」 | `➖ discarded(case-a)` | 同名シンボル・異スコープのケースA で廃棄したコマンド（照合の対象外） |
@@ -1016,8 +1017,6 @@ def _zero_hit_section_body(zero_raw: list, zero_after_filter: list, entry_syms: 
         "> この波で投入されたシンボルのうち、母体コードにヒットしなかったものの一覧。",
         "> CRS の識別子の誤字・旧名称、マクロ／リフレクション経由の参照、または本当に不要な",
         "> シンボルのいずれかである。工程は停止しない。",
-        "> 同一行に複数の投入シンボルが現れる場合、ヒットの帰属は行内で最初にマッチした",
-        "> 1シンボルに寄るため（`_matching_symbol`）、稀に誤って未ヒットと報告されることがある。",
         "> 「フィルタ後0件」には、同名シンボルがスコープ限定エントリとしても投入されていた場合に",
         "> その除外分が混入することがある。",
         "",
@@ -1664,7 +1663,7 @@ def _batch_symbols(symbols: list) -> list:
 # SearchCommand は「1回の下位ツール実行（grep 1バッチ / rg 1 patternfile / 将来のタグDB1問い合わせ）」を表す:
 #   - pattern_repr: discovery-log のコマンド表に出すパターン表現
 #   - rows: [(file, line_no, content)]
-#   - candidates: そのコマンドが探索した候補シンボルの部分集合（_matching_symbol の帰属範囲）
+#   - candidates: そのコマンドが探索した候補シンボルの部分集合（_attributor の帰属範囲）
 # grep 経路は _batch_symbols で HIGH を複数コマンドに割るため、返却単位をフラットな Hit ではなく
 # SearchCommand とすることで「複数コマンド」構造と跨バッチのシンボル帰属を現行どおり保つ。
 
@@ -1874,36 +1873,24 @@ def _symbol_regex(sym: str):
     return re.compile(_word_boundary(sym))
 
 
-def _matching_symbol(content: str, candidates: list) -> str:
-    """ヒット行の帰属シンボル（候補の順で最初に行に現れるもの）。search と seed-preview が共有する。"""
-    return _attributor(candidates)(content)
-
-
 def _attributor(candidates: list):
-    """`_matching_symbol` と同じ帰属を、1コマンドの全行に対して速く求める関数を返す。識別子・root.field の候補は
-    行の識別子の集合との照合で、それ以外の候補（`$var`・`Foo::bar` 等）は正規表現で判定する。"""
+    """ヒット行の帰属シンボル（行に現れる候補の全部。候補の順のリスト）を、1コマンドの全行に対して速く求める関数を返す。
+    1つも現れなければ候補の先頭の1つだけのリスト。識別子・root.field の候補は行の識別子の集合との照合で、それ以外の候補
+    （`$var`・`Foo::bar` 等）は正規表現で判定する。search・seed-preview・verify-sweep が共有する。"""
     pos = {}
     for i, sym in enumerate(candidates):
         pos.setdefault(sym, i)
     plain = [(pos[sym], _symbol_regex(sym)) for sym in pos if not _is_indexable(sym)]
     has_pairs = any(ROOT_FIELD_RE.match(sym) for sym in pos)
-    fallback = candidates[0] if candidates else ""
+    fallback = candidates[:1] or [""]
 
-    def match(content: str) -> str:
-        best = None
-        for tok in _TOKEN_STR_RE.findall(content):
-            i = pos.get(tok)
-            if i is not None and (best is None or i < best):
-                best = i
+    def match(content: str) -> list:
+        found = {pos[tok] for tok in _TOKEN_STR_RE.findall(content) if tok in pos}
         if has_pairs and ("." in content or "->" in content):
-            for m in _FIELD_PAIR_STR_RE.finditer(content):
-                i = pos.get(m.group(1) + "." + m.group(2))
-                if i is not None and (best is None or i < best):
-                    best = i
-        for i, rx in plain:
-            if (best is None or i < best) and rx.search(content):
-                best = i
-        return candidates[best] if best is not None else fallback
+            pairs = (m.group(1) + "." + m.group(2) for m in _FIELD_PAIR_STR_RE.finditer(content))
+            found.update(pos[p] for p in pairs if p in pos)
+        found.update(i for i, rx in plain if i not in found and rx.search(content))
+        return [candidates[i] for i in sorted(found)] or list(fallback)
     return match
 
 
@@ -2108,14 +2095,15 @@ def cmd_search(args) -> None:
         attribute = _attributor(sc.candidates)
         # CLASS のスコープはクラス名（検索はファイルを限定しない。ヒットの scope_file は None）。
         display_scope = "全域" if scope is None else (f"CLASS:{scope}" if scope_kind == SCOPE_CLASS else scope)
+        # 1行に複数の候補が現れれば、候補ごとに1件のヒットにする（生ヒットもこの件数で数える）。
+        attributed = [(row, sym) for row in sc.rows for sym in attribute(row[2])]
         meta = {"command_id": cmd_id, "kind": kind, "pattern": sc.pattern_repr,
-                "scope": display_scope, "hit_count": len(sc.rows),
+                "scope": display_scope, "hit_count": len(attributed),
                 "dedup_removed": 0, "filter_removed": 0, "noise_collapse_removed": 0, "budget_removed": 0}
         cmd_meta[cmd_id] = meta
         commands.append(meta)
-        for file_, line_no, content in sc.rows:
+        for (file_, line_no, content), sym in attributed:
             metrics["raw_hits"] += 1
-            sym = attribute(content)
             rel = _rel_file(file_, repo_path)
             scls = _scope_class(sym, scope, scope_kind)
             entry = _format_entry(sym, scope, scope_kind or SCOPE_MEDIUM)
@@ -2195,16 +2183,22 @@ def cmd_search(args) -> None:
     candidates = [c for i, c in enumerate(candidates) if i not in removed]
 
     # 1波の予算（dedup・フィルタ・縮退の後の件数）。エントリ単位で、関数 → 値、ヒットの少ない順に採る。
+    # 複数のエントリに当たる行は1回だけ数える（すでに採ったエントリと同じ行は、残りの予算から引かない）。
     def _apply_budget(limit: int, reason: str, route=None) -> None:
         nonlocal candidates
-        counts = collections.Counter(c["entry"] for c in candidates if route is None or c["route"] == route)
-        if limit <= 0 or sum(counts.values()) <= limit:
+        counts = collections.Counter()
+        lines_of = {}
+        for c in candidates:
+            if route is None or c["route"] == route:
+                counts[c["entry"]] += 1
+                lines_of.setdefault(c["entry"], set()).add((c["file"], c["line_no"]))
+        if limit <= 0 or len(set().union(*lines_of.values())) <= limit:
             return
-        used = 0
+        used = set()
         dropped = set()
         for e in _budget_order(counts, kinds):
-            if used + counts[e] <= limit:
-                used += counts[e]
+            if len(used | lines_of[e]) <= limit:
+                used |= lines_of[e]
             else:
                 dropped.add(e)
                 budget_truncated.append({"wave": wave, "reason": reason, "symbol": e, "hits": counts[e]})
@@ -3887,28 +3881,31 @@ def _confirmed_files(data: dict) -> dict:
 
 
 def _preview_seed_hits(symbols: list, search_conf: dict) -> tuple:
-    """`search` と同じバックエンド・同じ帰属（`_matching_symbol`）・同じ保守的フィルタで投入シンボルを検索する。
+    """`search` と同じバックエンド・同じ帰属（`_attributor`）・同じ保守的フィルタで投入シンボルを検索する。
     状態ファイルは作らない。戻り値: (生ヒットのあったエントリの集合, {エントリ: フィルタ後のファイル集合},
-    {エントリ: フィルタ後のヒット行数}, バックエンド警告)"""
+    {エントリ: フィルタ後のヒット行数}, フィルタ後のヒット行の異なり数, バックエンド警告)"""
     backend, _effective, warning = resolve_backend(search_conf)
     repo_path = search_conf["repo_path"]
     hit_filter = search_conf.get("hit_filter", "conservative")
     raw_entries = set()
     files = {}
     line_counts = collections.Counter()
+    hit_rows = set()
 
     def _consume(results: list, scope, kind=SCOPE_MEDIUM) -> None:
         for sc in results:
             attribute = _attributor(sc.candidates)
-            for file_, _line_no, content in sc.rows:
-                sym = attribute(content)
-                key = _format_entry(sym, scope, kind)
-                raw_entries.add(key)
+            for file_, line_no, content in sc.rows:
                 ext = os.path.splitext(file_)[1].lower()
-                if hit_filter == "conservative" and _is_pure_line_comment(content, sym, ext):
-                    continue
-                files.setdefault(key, set()).add(_rel_file(file_, repo_path))
-                line_counts[key] += 1
+                rel = _rel_file(file_, repo_path)
+                for sym in attribute(content):
+                    key = _format_entry(sym, scope, kind)
+                    raw_entries.add(key)
+                    if hit_filter == "conservative" and _is_pure_line_comment(content, sym, ext):
+                        continue
+                    files.setdefault(key, set()).add(rel)
+                    line_counts[key] += 1
+                    hit_rows.add((rel, line_no))
 
     high = [s for s in symbols if _parse_entry(s)[1] is None]
     scoped = {}
@@ -3930,7 +3927,7 @@ def _preview_seed_hits(symbols: list, search_conf: dict) -> tuple:
                    for sc in backend.search([base], None)]
         for cls in sorted(set(class_by_base[base])):
             _consume(results, cls, SCOPE_CLASS)
-    return raw_entries, files, line_counts, warning
+    return raw_entries, files, line_counts, len(hit_rows), warning
 
 
 def _load_seed_input(path: Path) -> dict:
@@ -4161,8 +4158,8 @@ def cmd_seed_preview(args) -> None:
         "hit_filter": (args.hit_filter or "conservative").strip() or "conservative",
         "slice_h_as": resolve_h_as(args.slice_h_as, args.repo_path, _split_csv(args.exclude)),
     }
-    raw_entries, files, line_counts, backend_warning = (_preview_seed_hits(adopted, search_conf) if adopted
-                                                        else (set(), {}, collections.Counter(), None))
+    raw_entries, files, line_counts, adopted_total_hits, backend_warning = (
+        _preview_seed_hits(adopted, search_conf) if adopted else (set(), {}, collections.Counter(), 0, None))
 
     limit = args.max_files_per_module
     budget = int(args.wave_hit_budget or 0)
@@ -4189,7 +4186,6 @@ def cmd_seed_preview(args) -> None:
             words.insert(0, SEED_WARN_OVER_BUDGET)
             over_budget.append({"symbol": s, "hits": line_counts[s]})
         warning_of[s] = SEED_WARN_SEP.join(words)
-    adopted_total_hits = sum(line_counts.get(s, 0) for s in adopted)
     over_budget_total = budget > 0 and adopted_total_hits > budget
 
     lines = seeds["lines"]
@@ -4247,7 +4243,7 @@ def cmd_seed_preview(args) -> None:
 
 
 def _seed_total_note(total: int, budget: int, slice_engine: str, has_class: bool = False) -> str:
-    """候補表の「## 候補」の表の直前に書く1行の注記（採用シンボルの合計ヒット数）。"""
+    """候補表の「## 候補」の表の直前に書く1行の注記（採用シンボルの合計ヒット数。同じ行は1回だけ数える）。"""
     tail = ("（シードが書くグローバルは試算に含まれないため、実際の第0波の合計はこれより多くなることがあります）"
             if slice_engine == "slice" else "")
     if has_class:
@@ -6752,7 +6748,7 @@ def cmd_verify_sweep(args) -> None:
             if sym not in seen:
                 seen.add(sym)
                 entries.append(sym)
-    _raw, files, _lines, warning = _preview_seed_hits(entries, conf)
+    _raw, files, _lines, _total, warning = _preview_seed_hits(entries, conf)
     rows = sorted(e for e in entries if e not in folded)
     row_files = {e: set(files.get(e, set())) for e in rows}
     for e, sym in folded.items():

@@ -4263,10 +4263,15 @@ class IndexBackendTest(_SlicerBase):
         hits = json.loads(Path(out["hits_file"]).read_text(encoding="utf-8"))["hits"]
         self.assertEqual([(h["line_no"], h["symbol"]) for h in hits], [(2, "server.dirty"), (3, "server.dirty")])
 
-    def test_matching_symbol_handles_non_word_edges(self):
-        self.assertEqual(mod._matching_symbol("echo $var", ["Foo::bar", "$var"]), "$var")
-        self.assertEqual(mod._matching_symbol("x = server->dirty;", ["server", "server.dirty"]), "server")
-        self.assertEqual(mod._matching_symbol("x = server->dirty;", ["server.dirty", "server"]), "server.dirty")
+    def test_attribution_returns_every_candidate_in_the_line(self):
+        for content, cands, want in (
+                ("echo $var", ["Foo::bar", "$var"], ["$var"]),
+                ("Foo::bar($var)", ["$var", "x", "Foo::bar"], ["$var", "Foo::bar"]),
+                ("x = server->dirty;", ["server", "server.dirty"], ["server", "server.dirty"]),
+                ("x = server->dirty;", ["server.dirty", "server"], ["server.dirty", "server"]),
+                ("fire(dev, dev);", ["dev", "fire"], ["dev", "fire"]),
+                ("nothing", ["a", "b"], ["a"])):
+            self.assertEqual(mod._attributor(cands)(content), want, content)
 
     def test_non_identifier_symbols_are_delegated(self):
         self._write("a.cpp", "void g() { Foo::bar(); }\n")
@@ -4348,10 +4353,9 @@ class IndexBackendTest(_SlicerBase):
                 self.tearDown()
                 self.setUp()
                 got = self._hit_lines("server.dirty,server", backend)
-                # `server->dirty` の行は既存の帰属規則（_matching_symbol）どおりに帰属する
-                for sym, n in got:
-                    line = self.ROOT_FIELD_SRC.splitlines()[n - 1]
-                    self.assertEqual(sym, mod._matching_symbol(line, ["server.dirty", "server"]))
+                # `server->dirty` の行は両方のシンボルのヒットになる
+                self.assertEqual([n for s, n in got if s == "server.dirty"], [1, 2, 5, 6])
+                self.assertEqual([n for s, n in got if s == "server"], [1, 2, 4, 5, 6])
 
     def test_compound_repr_shows_root_field_as_pattern(self):
         rep = mod._grep_compound_repr(["server.dirty", "foo"])
@@ -4479,6 +4483,92 @@ class BudgetTest(_SlicerBase):
         self._classify_and_commit(out)
         self.assertEqual(self._verify()["mismatch_waves"], [])
         self.assertIn("| Wave 0 | llm-budget | `sym` | 2 |", self._log())
+
+
+class MultiSymbolLineTest(_SlicerBase):
+    """1行に複数の検索シンボルがあるとき、シンボルごとに1件のヒットにする。"""
+
+    SRC = ("def fire(dev, level):\n    return dev\n\n\n"
+           "def caller(dev):\n    fire(dev, 1)\n    # fire(dev)\n")
+
+    def _payload(self, out):
+        return json.loads(Path(out["hits_file"]).read_text(encoding="utf-8"))
+
+    def test_function_is_not_hidden_by_its_argument_name(self):
+        for backend in ["grep", "index"] + (["rg"] if mod.shutil.which("rg") else []):
+            with self.subTest(backend=backend):
+                self.tearDown()
+                self.setUp()
+                self._write("a.py", self.SRC)
+                self._init("dev,fire", backend=backend)
+                out = self._search()
+                hits = self._payload(out)["hits"]
+                self.assertEqual([h["line_no"] for h in hits if h["symbol"] == "fire"], [1, 6])
+                self.assertEqual([h["line_no"] for h in hits if h["symbol"] == "dev"], [1, 2, 5, 6])
+                self.assertEqual(out["zero_hit_symbols"], [])
+                # 生ヒットは行×シンボル（行コメントの1行も2件）。照合が一致する
+                self.assertEqual((out["raw_hits"], out["filter_removed"], out["hit_count"]), (8, 2, 6))
+                self._classify_and_commit(out)
+                self.assertEqual(self._verify()["mismatch_waves"], [])
+                self.assertIn("seed(fire)", self._log())
+                fm = self.root / "fm.md"
+                self._run(["funcmap-counts", "--discovery-log", str(self.log_path), "--out", str(fm)])
+                self.assertIn("| `fire` |", fm.read_text(encoding="utf-8"))
+
+    def test_only_the_symbol_classified_before_is_deduped(self):
+        self._write("a.py", self.SRC)
+        self._init("dev")
+        self._classify_and_commit(self._search())
+        self._set(state="in-progress", frontier=["dev", "fire"], current_wave=1)
+        out = self._search()
+        hits = self._payload(out)["hits"]
+        self.assertEqual({h["symbol"] for h in hits}, {"fire"})
+        self.assertEqual([h["line_no"] for h in hits], [1, 6])
+        self._classify_and_commit(out)
+        self.assertEqual(self._verify()["mismatch_waves"], [])
+
+    def test_budget_counts_a_shared_line_once(self):
+        for name, kw, reason in (("a.py", "wave_hit_budget", "hit-budget"), ("a.js", "llm_hit_budget", "llm-budget")):
+            with self.subTest(budget=kw):
+                src = "fire(dev);\n" * 3 + "other();\n" * 2
+                for limit, cut in ((5, []), (4, ["fire", "dev"])):
+                    self.tearDown()
+                    self.setUp()
+                    self._write(name, src)
+                    self._init("dev,fire,other", **{kw: limit})
+                    out = self._search()
+                    p = self._payload(out)
+                    self.assertEqual(sorted(t["symbol"] for t in p["budget_truncated"]), sorted(cut))
+                    self.assertTrue(all((t["reason"], t["hits"]) == (reason, 3) for t in p["budget_truncated"]))
+                    self._classify_and_commit(out)
+                    self.assertEqual(self._verify()["mismatch_waves"], [])
+
+    def test_llm_language_line_is_judged_per_symbol_and_noise_is_recorded(self):
+        for i in range(3):
+            self._write(f"m{i}.js", "fire(dev);\n")
+        self._write("n.js", "dev;\n")
+        self._init("dev,fire", max_files_per_module=3)
+        out = self._search()
+        p = self._payload(out)
+        # fire は3ファイル（上限以内）で全部残り、dev は4ファイルで代表の3件に縮退する
+        self.assertEqual((sorted(h["file"] for h in p["hits"] if h["symbol"] == "fire"), out["pre_noisy"]),
+                         (["m0.js", "m1.js", "m2.js"], ["dev"]))
+        self.assertEqual((out["llm_hit_count"], out["noise_collapse_removed"]), (6, 1))
+        self._classify_and_commit(out)
+        self.assertEqual(self._verify()["mismatch_waves"], [])
+
+    def test_preview_matches_wave_zero(self):
+        self._write("a.py", self.SRC)
+        self._write("b.py", "fire(dev, 2)\n")
+        self._init("dev,fire")
+        hits = self._payload(self._search())["hits"]
+        conf = {"repo_path": str(self.repo), "backend": "index", "exclude_patterns": [], "include_extensions": []}
+        _raw, files, lines, total, _w = mod._preview_seed_hits(["dev", "fire"], conf)
+        for s in ("dev", "fire"):
+            self.assertEqual(files[s], {h["file"] for h in hits if h["symbol"] == s})
+            self.assertEqual(lines[s], sum(h["symbol"] == s for h in hits))
+        self.assertEqual(total, len({(h["file"], h["line_no"]) for h in hits}))
+        self.assertLess(total, sum(lines.values()))
 
 
 class WaveOriginAndExtendTest(_SlicerBase):
@@ -4677,13 +4767,14 @@ class ClassEntryTest(_SlicerBase):
         self.assertIn("`run[CLASS:A]` | 行コメント", self._log())
 
     def test_budget_is_per_entry(self):
-        out = self._search_class(["run[CLASS:A]", "run[CLASS:B]", "other[CLASS:A]"], wave_hit_budget=6,
+        # 同じ行は1回だけ数える: run の2エントリは同じ行に当たるので、両方採っても1つ分しか引かない
+        self._write("d.cpp", "int q = other();\n")
+        out = self._search_class(["run[CLASS:A]", "run[CLASS:B]", "other[CLASS:A]"], wave_hit_budget=4,
                                  symbol_kinds={"other[CLASS:A]": "variable"})
         payload = json.loads(Path(out["hits_file"]).read_text(encoding="utf-8"))
         cut = [t["symbol"] for t in payload["budget_truncated"]]
-        self.assertEqual(len(cut), 1)
-        self.assertTrue(cut[0].startswith("run[CLASS:"))   # 関数（run の2エントリ）→ 値（other）の順に採る
-        self.assertIn("other[CLASS:A]", {h["entry"] for h in payload["hits"]})
+        self.assertEqual(cut, ["other[CLASS:A]"])   # 関数（run の2エントリ）→ 値（other）の順に採る
+        self.assertEqual({h["entry"] for h in payload["hits"]}, {"run[CLASS:A]", "run[CLASS:B]"})
         self._classify_and_commit(out)
         self.assertEqual(self._verify()["mismatch_waves"], [])
         self.assertIn(f"`{cut[0]}`", self._log().split(mod.TRUNCATION_HEADING)[1])
@@ -7062,7 +7153,7 @@ class SymbolIdentityBfsTest(_SlicerBase):
         self._write("a.c", "static int s_x;\n")
         self._write("b.c", "static int s_x;\n")
         conf = {"repo_path": str(self.repo), "backend": "grep", "exclude_patterns": [], "include_extensions": []}
-        _raw, files, _lines, _w = mod._preview_seed_hits(["s_x[FILE:a.c]", "s_x"], conf)
+        _raw, files, _lines, _total, _w = mod._preview_seed_hits(["s_x[FILE:a.c]", "s_x"], conf)
         self.assertEqual((sorted(files["s_x[FILE:a.c]"]), sorted(files["s_x"])), (["a.c"], ["a.c", "b.c"]))
 
     # 36・37. メッセージとログの冒頭
