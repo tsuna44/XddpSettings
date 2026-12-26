@@ -3715,11 +3715,11 @@ def _escapes_json(escapes: list) -> list:
 
 
 def _entry(hit: dict, classification: str, next_symbols: list, enclosing: str, note: str,
-           slice_info: dict, rng, summaries: dict, kinds: dict = None, name_only=()) -> dict:
+           slice_info: dict, rng, summaries: dict, kinds: dict = None, name_only=(), cls: str = "") -> dict:
     nxt = list(dict.fromkeys(next_symbols))
     return {
         "line_id": hit["line_id"], "classification": classification,
-        "next_symbols": nxt, "enclosing_function": enclosing,
+        "next_symbols": nxt, "enclosing_function": enclosing, "enclosing_class": cls or "",
         "is_external_api": False, "note": note, "slice": slice_info,
         "enclosing_range": rng, "next_symbol_summaries": summaries,
         "next_symbol_kinds": {e: k for e, k in (kinds or {}).items() if e in nxt},
@@ -3826,6 +3826,7 @@ def entry_from_slice(hit: dict, v: HitVerdict, unsupported: list, repo: Repo = N
     f = v.func
     rng = [f.node.start_point[0] + 1, f.node.end_point[0] + 1] if f is not None else None
     enclosing = f.name if f is not None else ""
+    cls = (repo.fcls(f) if repo is not None else f.cls) if f is not None else ""
     lang = lang_of(hit["file"], repo.h_as if repo is not None else "c")
     if v.status == "file-scope":
         values, kinds, name_only = _file_scope_values(repo, hit["file"], v)
@@ -3836,7 +3837,7 @@ def entry_from_slice(hit: dict, v: HitVerdict, unsupported: list, repo: Repo = N
                       kinds=kinds, name_only=name_only)
     if v.status in ("self-def", "write-only"):
         info = {"engine": "slice", "status": v.status, "escapes": []}
-        return _entry(hit, "propagation-direct", [], enclosing, f"slice: {v.status}", info, rng, {})
+        return _entry(hit, "propagation-direct", [], enclosing, f"slice: {v.status}", info, rng, {}, cls=cls)
     r = v.result
     nxt = []
     kinds = {}
@@ -3872,7 +3873,7 @@ def entry_from_slice(hit: dict, v: HitVerdict, unsupported: list, repo: Repo = N
     info = {"engine": "slice", "status": "sliced", "escapes": _escapes_json(r.escapes)}
     note = f"slice: escape={','.join(escape_kinds)}" if escape_kinds else "slice: closed"
     return _entry(hit, "propagation-direct", nxt, enclosing, note, info, rng, summaries,
-                  kinds=kinds, name_only=r.name_only | class_name_only)
+                  kinds=kinds, name_only=r.name_only | class_name_only, cls=cls)
 
 
 def slice_identity(repo: Repo, hit: dict, is_seed: bool, verdict=None) -> str:

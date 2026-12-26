@@ -543,6 +543,23 @@ class IdentityTest(_Base):
         self.assertEqual(es[0]["next_symbols"], ["g_blk"])
         self.assertNotEqual(es[1]["classification"], "false-positive")
 
+    def test_enclosing_class(self):
+        repo = self.root / "cls"
+        repo.mkdir()
+        (repo / "a.py").write_text("SEED = 1\n\n\nclass Job:\n    def run(self):\n        return SEED\n\n\n"
+                                   "def free():\n    return SEED\n", encoding="utf-8")
+        (repo / "a.cpp").write_text("int SEED;\nnamespace ns {\nclass Outer {\n public:\n  int out();\n"
+                                    "  struct Inner { int in() { return SEED; } };\n};\n"
+                                    "int Outer::out() { return SEED; }\n}\nint free_fn() { return SEED; }\n", encoding="utf-8")
+        (repo / "a.c").write_text("int SEED;\nint c_fn(void) { return SEED; }\n", encoding="utf-8")
+        hits = [("a.py", 1, "SEED"), ("a.py", 6, "SEED"), ("a.py", 10, "SEED"), ("a.cpp", 6, "SEED"), ("a.cpp", 8, "SEED"),
+                ("a.cpp", 10, "SEED"), ("a.c", 2, "SEED"), ("a.py", 5, "run")]
+        _p, by_id = self._classify(repo, hits, "slice", h_as="cpp")
+        got = [by_id[f"W0-R{n}"]["enclosing_class"].rsplit("::", 1)[-1] for n in range(1, len(hits) + 1)]
+        self.assertEqual(got, ["", "Job", "", "Inner", "Outer", "", "", "Job"])
+        _p, by_id = self._classify(repo, hits[1:2], "rule")
+        self.assertEqual(by_id["W0-R1"]["enclosing_class"], "")   # 規則判定ではクラスが分からない
+
     # 16・20. Repo.is_static_def
     def test_is_static_def(self):
         r = self._repo_index(h_as="c")

@@ -6119,12 +6119,104 @@ class AssembleSummaryTest(_DocBase):
         self.assertIn("影響仮説は作っていない", s58b)
         self.assertNotEqual(r2["inputs_fingerprint"], r1["inputs_fingerprint"])
 
+    @staticmethod
+    def _hypotheses(facts, hyp_rows=""):
+        """影響仮説のファイルの本文。facts: [(対象のキー, 対象の種別, 変わり方)]。"""
+        rows = "".join(f"| F-{i:03d} | その他 | `{k}` | {tk} | {c} | 内容 | CR-2026-970-SP-001-001.010 |\n"
+                       for i, (k, tk, c) in enumerate(facts, 1))
+        return ("# 影響仮説 — CR-2026-970 / svc\n\n## 変わる事実\n"
+                "| 事実ID | 種類 | 対象 | 対象の種別 | 変わり方 | 内容 | 根拠（CRS） |\n|---|---|---|---|---|---|---|\n" + rows
+                + "\n## 使う側の仮説\n| 仮説ID | 事実ID | 使う側 | 仮説 | 由来 | 判定 | 根拠 |\n|---|---|---|---|---|---|---|\n" + hyp_rows
+                + "\n## 使う側の仮説を立てなかった事実\n| 事実ID | 理由 |\n|---|---|\n")
+
+    def _login_row(self, facts=None):
+        """§5.1 の login_check の行。facts を渡すと影響仮説のファイルを付けて組み立てる。"""
+        extra = ()
+        if facts is not None:
+            hyp = self.out / "SPO-CR-2026-970-hypotheses.md"
+            hyp.write_text(self._hypotheses(facts), encoding="utf-8")
+            extra = ("--hypotheses-file", str(hyp))
+        self._run(self._assemble_argv(extra=extra))
+        sec = self._section("### 5.1", "### 5.2")
+        return next(ln for ln in sec.split("\n") if ln.startswith("| src/auth/login.c | login_check |"))
+
+    def _set_classes(self, run_dir, name):
+        """run_dir の判定結果の login_check の行に、属するクラスを書く。"""
+        n = 0
+        for p in (run_dir / "work" / "waves").glob("wave-*-class.json"):
+            d = json.loads(p.read_text(encoding="utf-8"))
+            for e in (d["classification"] if isinstance(d, dict) else d):
+                if e.get("enclosing_function") == "login_check":
+                    e["enclosing_class"] = name
+                    n += 1
+            p.write_text(json.dumps(d), encoding="utf-8")
+        self.assertGreater(n, 0)
+
+    def test_fact_function_is_change_target(self):
+        self._prepare()
+        base = self._login_row()
+        self.assertIn("| 参照のみ |", base)
+        hit = self._login_row([("src/auth/login.c::login_check", "関数", "変更"),
+                               ("src/auth/login.c::Auth::login_check", "関数", "削除")])
+        self.assertIn("| 変更必要 |", hit)     # クラスの分からない行は、ファイルと関数名だけで当てる
+        self.assertTrue(hit.endswith("／影響仮説 F-001, F-002 の対象 |"), hit)
+        for facts in ([("src/auth/login.c::login_check", "関数", "追加")],
+                      [("src/auth/login.c::login_check", "型", "変更")],
+                      [("src/auth/login.c", "ファイル", "変更")],
+                      [("src/net/conn.c::login_check", "関数", "変更")]):
+            self.assertEqual(self._login_row(facts), base, facts)
+
+    def test_fact_function_class_must_match(self):
+        self._set_classes(self.run_dir, "ns::Auth")
+        self._prepare()
+        self.assertIn("| 変更必要 |", self._login_row([("src/auth/login.c::Auth::login_check", "関数", "変更")]))
+        self.assertIn("| 変更必要 |", self._login_row([("src/auth/login.c::login_check", "関数", "変更")]))
+        self.assertIn("| 参照のみ |", self._login_row([("src/auth/login.c::Other::login_check", "関数", "変更")]))
+
+    def test_seed_function_keeps_plain_description(self):
+        self._prepare()
+        self._login_row([("src/auth/session.c::session_start", "関数", "変更")])
+        self.assertIn("| src/auth/session.c | session_start | 変更必要 | auth | 第0波／派生元 seed(session_start)／判定 slice(none=self-def) |",
+                      self._section("### 5.1", "### 5.2"))
+
+    def test_broken_hypotheses_file_stops(self):
+        self._prepare()
+        hyp = self.out / "SPO-CR-2026-970-hypotheses.md"
+        hyp.write_text("# 影響仮説\n", encoding="utf-8")
+        code, _o, err = self._run_exit(self._assemble_argv(extra=("--hypotheses-file", str(hyp))))
+        self.assertEqual(code, 1)
+        self.assertIn("影響仮説のファイルの書式の誤り", err)
+
+    def test_fn_effect_order(self):
+        fn = {"file": "a.py", "name": "run", "classes": ["pkg::Job"], "seed_def": False}
+        facts = [("a.py", "Job", "run", "F-001")]
+        self.assertEqual(mod._fn_effect(fn, {"run", "Job"}, True, facts), ("変更必要", ""))
+        self.assertEqual(mod._fn_effect({**fn, "seed_def": True}, set(), True, []), ("変更必要", ""))
+        self.assertEqual(mod._fn_effect(fn, {"Job"}, True, facts), ("変更必要", "／影響仮説 F-001 の対象"))
+        self.assertEqual(mod._fn_effect(fn, {"Job"}, True, []), ("要確認", "／シードのクラス Job のメソッド"))
+        self.assertEqual(mod._fn_effect(fn, {"pkg"}, True, []), ("参照のみ", ""))
+        self.assertEqual(mod._fn_effect({**fn, "classes": []}, {"Job"}, True, []), ("参照のみ", ""))
+        self.assertEqual(mod._fn_effect({**fn, "name": ""}, {"Job"}, True, facts), ("参照のみ", ""))
+        self.assertEqual(mod._fn_effect(fn, {"run", "Job"}, False, facts), ("要確認", ""))   # §5.2 は変えない
+
+    def test_classes_follow_the_run_when_adopted_runs_are_merged(self):
+        other = self._add_run("extra", seeds=["session_start"])
+        self._set_classes(other, "Auth")
+        reg = json.loads(self.runs_json.read_text(encoding="utf-8"))
+        for row in reg["runs"]:
+            row["adopted"] = True
+        self.runs_json.write_text(json.dumps(reg), encoding="utf-8")
+        self._make_summary(merged=True)
+        fns = {(f["file"], f["name"]): f["classes"] for m in json.loads(self.summary_json.read_text(encoding="utf-8"))["modules"]
+               for f in m["functions"]}
+        self.assertEqual({k: v for k, v in fns.items() if v}, {("src/auth/login.c", "login_check"): ["Auth"]})
+
     def test_hypotheses_file_fingerprint(self):
         self._prepare()
         base = self._run(self._assemble_argv())
         hyp = self.out / "SPO-X-hypotheses.md"
-        rows = "".join(f"| H-{i:03d} | F-001 | `u{i}.c` | コード | 関係なし | u{i}.c:1 |\n" for i in range(1, 41))
-        hyp.write_text("# 影響仮説\n\n" + rows, encoding="utf-8")
+        rows = "".join(f"| H-{i:03d} | F-001 | `u{i}.c` | 使う | コード | 関係なし | u{i}.c:1 |\n" for i in range(1, 41))
+        hyp.write_text(self._hypotheses([("a.h::S", "型", "変更")], rows), encoding="utf-8")
         extra = ("--hypotheses-file", str(hyp))
         r1 = self._run(self._assemble_argv(extra=extra))
         self.assertNotEqual(r1["inputs_fingerprint"], base["inputs_fingerprint"])

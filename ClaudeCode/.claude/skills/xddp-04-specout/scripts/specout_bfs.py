@@ -5107,7 +5107,7 @@ def _run_seeds(row: dict, rows: list) -> list:
 def _load_adopted(repo_dir: Path, repo_path: str = "") -> dict:
     """採用した調査の state・discovery-log を読み、合算を返す。採用した調査の状態ファイルが無い・壊れている、
     または repo_path・cr・repo が調査どうしで食い違う場合は exit 1（黙って除くと影響範囲が狭まるため）。
-    戻り値: {"data": 合算の state 相当, "rows": ヒット行, "ranges": 関数の範囲, "unsupported": grep 未対応パターンの行,
+    戻り値: {"data": 合算の state 相当, "rows": ヒット行, "ranges": 関数の範囲, "hit_classes": 関数の属するクラス, "unsupported": grep 未対応パターンの行,
             "runs": 調査ごとの情報, "log_texts": [(名前, discovery-log の本文)], "registry": runs.json,
             "states": {名前: その調査の state}}"""
     reg = _load_runs(repo_dir)
@@ -5133,7 +5133,7 @@ def _load_adopted(repo_dir: Path, repo_path: str = "") -> dict:
               "entry_point_symbols": []}
     confirmed = merged["confirmed_files"]
     seed_direct, hits = set(), {}
-    rows_all, ranges_all, unsupported, runs_info, log_texts = [], {}, [], [], []
+    rows_all, ranges_all, classes_all, unsupported, runs_info, log_texts = [], {}, {}, [], [], []
     states = {}
     for row, data in loaded:
         name = row["run"]
@@ -5172,6 +5172,8 @@ def _load_adopted(repo_dir: Path, repo_path: str = "") -> dict:
         for lid, rng in _load_class_ranges(_run_dir(repo_dir, name) / "work" / "waves",
                                            {r["wave"] for r in rows}).items():
             ranges_all[prefix + str(lid)] = rng
+        for lid, c in _load_hit_classes(_run_dir(repo_dir, name) / "work" / "waves", {r["wave"] for r in rows}).items():
+            classes_all[prefix + str(lid)] = c
         for cells in _unsupported_pattern_rows(text):
             if cells not in unsupported:
                 unsupported.append(cells)
@@ -5188,7 +5190,7 @@ def _load_adopted(repo_dir: Path, repo_path: str = "") -> dict:
     merged["seed_direct_files"] = sorted(seed_direct)
     merged["seed_direct_hits"] = hits
     merged["confirmed_file_count"] = len(confirmed)
-    return {"data": merged, "rows": rows_all, "ranges": ranges_all, "unsupported": unsupported, "runs": runs_info,
+    return {"data": merged, "rows": rows_all, "ranges": ranges_all, "hit_classes": classes_all, "unsupported": unsupported, "runs": runs_info,
             "log_texts": log_texts, "registry": reg, "states": states}
 
 
@@ -5338,6 +5340,26 @@ def _load_class_ranges(waves_dir: Path, waves: set) -> dict:
     return ranges
 
 
+def _load_hit_classes(waves_dir: Path, waves: set) -> dict:
+    """work/waves/wave-{N}-class.json の enclosing_class を {行ID: クラス名} で返す（クラスの無い関数・分からないものは含めない）。"""
+    classes = {}
+    for w in sorted(waves):
+        p = waves_dir / f"wave-{w}-class.json"
+        if not p.is_file():
+            continue
+        try:
+            entries = json.loads(p.read_text(encoding="utf-8"))
+        except ValueError:
+            continue
+        if isinstance(entries, dict):
+            entries = entries.get("classification", [])
+        for e in entries if isinstance(entries, list) else []:
+            c = e.get("enclosing_class") if isinstance(e, dict) else None
+            if isinstance(c, str) and c:
+                classes[e.get("line_id")] = c
+    return classes
+
+
 def _hit_path(row: dict, by_id: dict) -> str:
     """シードからこのヒットまでの経路（`seed(X) → 経由シンボル… → 第N波`）。最初の派生元だけをたどる。"""
     parts, cur, label, seen = [], row, None, set()
@@ -5362,8 +5384,8 @@ def _is_none_label(label: str) -> bool:
     return label == "false-positive"
 
 
-def _aggregate_functions(rows: list, ranges: dict, module_of: dict) -> list:
-    """ヒット行を (ファイル, 関数) ごとにまとめる。偽陽性の行は含めない。"""
+def _aggregate_functions(rows: list, ranges: dict, module_of: dict, hit_classes: dict) -> list:
+    """ヒット行を (ファイル, 関数) ごとにまとめる。偽陽性の行は含めない。`classes` は関数の属するクラス（分かるものだけ）。"""
     by_id = {r["line_id"]: r for r in rows}
     funcs = {}
     for r in rows:
@@ -5373,7 +5395,7 @@ def _aggregate_functions(rows: list, ranges: dict, module_of: dict) -> list:
         f = funcs.get(key)
         if f is None:
             f = funcs[key] = {"file": r["file"], "name": r["func"], "range": None, "lines": set(), "waves": set(),
-                              "labels": [], "hit_count": 0, "seed_def": False, "_best": None}
+                              "labels": [], "hit_count": 0, "seed_def": False, "classes": set(), "_best": None}
         f["lines"].add(r["line"])
         f["waves"].add(r["wave"])
         if r["label"] and r["label"] not in f["labels"]:
@@ -5381,6 +5403,8 @@ def _aggregate_functions(rows: list, ranges: dict, module_of: dict) -> list:
         f["hit_count"] += 1
         if r["wave"] == 0 and "self-def" in r["label"]:
             f["seed_def"] = True   # 第0波のシード自身の定義（変更対象）
+        if r["func"] and hit_classes.get(r["line_id"]):
+            f["classes"].add(hit_classes[r["line_id"]])
         rng = ranges.get(r["line_id"])
         if rng and r["func"] and (f["range"] is None or rng[1] - rng[0] > f["range"][1] - f["range"][0]):
             f["range"] = list(rng)
@@ -5392,6 +5416,7 @@ def _aggregate_functions(rows: list, ranges: dict, module_of: dict) -> list:
         f["min_wave"] = min(f["waves"])
         f["waves"] = sorted(f["waves"])
         f["lines"] = sorted(f["lines"])
+        f["classes"] = sorted(f["classes"])
         f["path"] = _hit_path(best, by_id)
         f["origin"] = best["origins"][0] if best["origins"] else LV.ORIGIN_UNKNOWN
         out.append(f)
@@ -5475,9 +5500,11 @@ def cmd_ripple_summary(args) -> None:
         rows = _parse_log_hits(log_text, repo_path)
         waves_dir = Path(args.waves_dir) if args.waves_dir else state_path.parent / "waves"
         ranges = _load_class_ranges(waves_dir, {r["wave"] for r in rows})
+        hit_classes = _load_hit_classes(waves_dir, {r["wave"] for r in rows})
         unsupported = _unsupported_pattern_rows(log_text)
     else:
         rows, ranges, unsupported = merged["rows"], merged["ranges"], merged["unsupported"]
+        hit_classes = merged["hit_classes"]
     ledger, pairs, targets, ledger_files = _doc_plan(data, args.ledger, args.module_assignments)
     bad = [t["file"] for t in targets if not t["module"]]
     if bad:
@@ -5494,7 +5521,7 @@ def cmd_ripple_summary(args) -> None:
         if name:
             module_of[f] = name
 
-    funcs = _aggregate_functions(rows, ranges, module_of)
+    funcs = _aggregate_functions(rows, ranges, module_of, hit_classes)
     seeds = {o[5:-1] for r in rows for o in r["origins"] if o.startswith("seed(") and o.endswith(")")}
     ledger_modules = {e["module"] for e in ledger}
     prelim_modules = {e["module"] for e in ledger if e["phase"] == LEDGER_PHASE_PRELIM}
@@ -7784,16 +7811,48 @@ def _memo_testability(memo_path: Path) -> dict:
             for _i, c in rows if len(c) > max(fi, ti) and c[ti].strip()}
 
 
-def _fn_effect(fn: dict, seeds: set, wave0: bool) -> str:
+def _load_fact_functions(path) -> list:
+    """影響仮説の「変わる事実」のうち、対象の種別が 関数、変わり方が 変更・削除 のものを
+    [(ファイル, クラス名〔キーに無ければ空〕, 関数名, 事実ID)] で返す。`path` が None・ファイルが無いときは空。書式の誤りは exit 1。"""
+    if path is None or not Path(path).is_file():
+        return []
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "xddp-common" / "scripts"))
+    import impact_hypotheses as IH
+    try:
+        facts = IH.load_hypotheses(path)["facts"]
+    except IH.HypothesesFormatError as e:
+        _err(f"影響仮説のファイルの書式の誤り:\n{e}")
+    out = []
+    for f in facts:
+        if f["target_kind"] != IH.TK_FUNC or f["change"] not in (IH.CHANGE_MODIFY, IH.CHANGE_DELETE):
+            continue
+        file, names = IH.split_key(f["target"])
+        out.append((file, names[-2] if len(names) > 1 else "", names[-1], f["id"]))
+    return out
+
+
+def _fn_effect(fn: dict, seeds: set, wave0: bool, fact_funcs: list) -> tuple:
+    """(影響種別, 説明の末尾に足す文)。第0波は上から順に、シードの関数 → 変わる事実の対象の関数 → シードのクラスのメソッド →
+    それ以外。クラスは名前空間・外側のクラスを除いた名前で比べ、fn のクラスが分からなければファイルと関数名だけで比べる。"""
     if not wave0:
-        return "要確認"
+        return "要確認", ""
     if fn["name"] in seeds or fn.get("seed_def"):
-        return "変更必要"
-    return "参照のみ"
+        return "変更必要", ""
+    if not fn["name"]:
+        return "参照のみ", ""
+    classes = {c.rsplit("::", 1)[-1] for c in fn.get("classes") or []}
+    ids = [fid for file, cls, name, fid in fact_funcs
+           if (file, name) == (fn["file"], fn["name"]) and (not cls or not classes or cls in classes)]
+    if ids:
+        return "変更必要", f"／影響仮説 {', '.join(ids)} の対象"
+    owners = sorted(classes & seeds)
+    if owners:
+        return "要確認", f"／シードのクラス {', '.join(owners)} のメソッド"
+    return "参照のみ", ""
 
 
-def _impact_rows(summary: dict, wave0: bool, seeds: set, modules=None) -> list:
-    """§5.1（wave0）・§5.2 の行。`modules` を渡すとそのモジュールの関数だけにする。"""
+def _impact_rows(summary: dict, wave0: bool, seeds: set, modules=None, fact_funcs=()) -> list:
+    """§5.1（wave0）・§5.2 の行。`fact_funcs` は _load_fact_functions の戻り値。`modules` を渡すとそのモジュールの関数だけにする。"""
     rows = []
     for m in summary["modules"]:
         if modules is not None and m["name"] not in modules:
@@ -7802,8 +7861,9 @@ def _impact_rows(summary: dict, wave0: bool, seeds: set, modules=None) -> list:
             if (fn["min_wave"] == 0) != wave0:
                 continue
             desc = f"第{fn['min_wave']}波／派生元 {fn['origin']}／判定 {', '.join(fn['labels']) or '—'}"
+            effect, why = _fn_effect(fn, seeds, wave0, fact_funcs)
             rows.append((fn["min_wave"], -fn["hit_count"], fn["file"], fn["name"],
-                         [fn["file"], fn["name"] or NO_FUNCTION_LABEL, _fn_effect(fn, seeds, wave0), m["name"], desc]))
+                         [fn["file"], fn["name"] or NO_FUNCTION_LABEL, effect, m["name"], desc + why]))
     rows.sort(key=lambda r: r[:4])
     return [r[4] for r in rows]
 
@@ -7907,7 +7967,7 @@ def _assemble_summary(spo_text: str, summary, data: dict, args, ctx: dict) -> tu
     # §5.1・§5.2
     head = ["ファイルパス", "識別子", "影響種別", "モジュール", "説明"]
     if ripple:
-        rows51 = _impact_rows(summary, True, seeds)
+        rows51 = _impact_rows(summary, True, seeds, fact_funcs=ctx["fact_funcs"])
     else:
         rows51 = [[e["file"], "（モジュール資料を参照）",
                    "依頼調査で特定" if e["phase"] == LEDGER_PHASE_REQUESTED else "下調べで特定", e["module"], e["behavior"]]
@@ -8162,7 +8222,8 @@ def cmd_assemble_spo(args) -> None:
     指定なし: 台帳のファイルだけで配置を判定し、統合パスのモジュール資料の差し込み、モジュール資料の「波紋調査の結果」、
     SPO・モジュール資料の版の確定、SPO サマリーのスクリプトが書く欄（§1・§1.x・§5.0・§5.1・§5.2・§5.5・§8・§9）を書く。
     `--hypotheses-section-file` があれば §5.8（影響仮説）の注記の後をその内容で置き換え、入力の指紋に含める。
-    `--hypotheses-file` があれば影響仮説のファイルの内容を入力の指紋に含める（SPO の本文は変えない）。
+    `--hypotheses-file` があれば影響仮説のファイルの内容を入力の指紋に含め、変わる事実の対象の関数を §5.1 で「変更必要」にする
+    （ファイルが無ければ使わない。書式の誤りは exit 1）。
     `--repo-dir` の採用した調査の合算で組み立てる（採用した調査が0件なら波紋調査なしとして書く。`work/no-ripple.json`・
     `work/ripple-unavailable.json` の有無と初回の調査の状態で文言を書き分ける〔_ripple_none_kind〕。初回の波紋調査を実行できなかった・
     途中の repo は、採用した調査があっても §5.0 の注記と §9 の自動転記の行を書く）。合算の要約は `{repo-dir}/work/ripple-summary.json`（ripple-summary --repo-dir の出力）。
@@ -8305,7 +8366,8 @@ def cmd_assemble_spo(args) -> None:
     ctx = {"layout": layout, "letters": letters, "pairs": pairs, "ledger": ledger,
            "documented_modules": {e["module"] for e in ledger}, "exclude_patterns": exclude_patterns,
            "testability": _memo_testability(memo_path), "notes": notes,
-           "runs": merged["runs"], "ripple_none": ripple_none}
+           "runs": merged["runs"], "ripple_none": ripple_none,
+           "fact_funcs": _load_fact_functions(args.hypotheses_file)}
     # 入力の指紋と document agent の起動の要否は §9 を組み立てる前に求める（§9 の document agent の行を消すかを決めるため）
     hyp_section = ""
     if args.hypotheses_section_file:
@@ -9155,7 +9217,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_as.add_argument("--entry-points", default=None)
     # SPO §5.8 の本文（impact_hypotheses.py spo-section の --out）。未指定なら §5.8 を変えない。
     p_as.add_argument("--hypotheses-section-file", default=None)
-    # 影響仮説のファイル（document agent が §7・§9 を書く入力）。指定したときだけ内容を入力の指紋に入れる。
+    # 影響仮説のファイル（変わる事実の対象の関数を §5.1 で「変更必要」にする。document agent が §7・§9 を書く入力でもあり、
+    # 指定したときだけ内容を入力の指紋に入れる）。
     p_as.add_argument("--hypotheses-file", default=None)
     p_as.add_argument("--cr", required=True)
     p_as.add_argument("--today", required=True)
