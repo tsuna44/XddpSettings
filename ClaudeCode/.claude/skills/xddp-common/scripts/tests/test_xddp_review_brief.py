@@ -395,6 +395,7 @@ class ReviewBriefTestCase(unittest.TestCase):
     def test_crs_views_excluded_everywhere(self):
         self._write("03_change-requirements/CRS-X.md", "本文（要確認）\n")
         self._write("03_change-requirements/CRS-X-view.html", "本文（要確認）\n")
+        self._write("03_change-requirements/open-items-X.md", "本文（要確認）\n")
         (self.root / "03_change-requirements/CRS-X.xlsx").write_bytes(b"PK\x03\x04")
         for baseline in (False, True):
             if baseline:
@@ -408,10 +409,12 @@ class ReviewBriefTestCase(unittest.TestCase):
             self.assertIn("CRS-X.md", brief_text)
             self.assertNotIn("CRS-X.xlsx", brief_text)
             self.assertNotIn("CRS-X-view.html", brief_text)
+            self.assertNotIn("open-items-X.md", brief_text)
 
     def test_is_crs_view_positions(self):
         self.assertTrue(mod._is_crs_view("03_change-requirements/CRS-X.xlsx"))
         self.assertTrue(mod._is_crs_view("03_change-requirements/CRS-X-view.html"))
+        self.assertTrue(mod._is_crs_view("03_change-requirements/open-items-X.md"))
         for rel in ("03_change-requirements/CRS-X.md", "03_change-requirements/TM-X.md",
                     "03_change-requirements/other.xlsx", "01_requirements/CRS-X.xlsx",
                     "03_change-requirements/work/crs-excel-edits/CRS-X-20260101-000000.xlsx"):

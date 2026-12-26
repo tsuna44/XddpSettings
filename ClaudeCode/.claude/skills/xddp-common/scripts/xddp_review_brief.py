@@ -14,7 +14,7 @@ grep未対応パターン・要確認/推定注記・確信度 MEDIUM）を機�
 工程1 の要求書作成支援の参照資料（`01_requirements/req-assist/refs/` 配下）と試行のフォルダの中
 （`01_requirements/req-assist/trials/{試行}/` 配下。試行ファイル自体は対象）も、人が置いた元の資料・観測の
 生データとして①③から除外し、②には件数のみを別の見出しで示す。
-CRS から作る確認用の `03_change-requirements/CRS-*.xlsx`・`CRS-*-view.html` は、CRS と内容が重なるので①②③のどれにも入れない。
+CRS から作る確認用の `03_change-requirements/CRS-*.xlsx`・`CRS-*-view.html`・`open-items-*.md` は、CRS と内容が重なるので①②③のどれにも入れない。
 
 Usage:
   python3 xddp_review_brief.py baseline --root CR_PATH --step STEP_NUM --out OUT_JSON
@@ -101,10 +101,10 @@ def _is_control_file(path: Path, root: Path) -> bool:
 
 
 def _is_crs_view(rel: str) -> bool:
-    """CR_PATH 相対パスが、CRS から作る確認用の Excel・HTML（03_change-requirements/ 直下）かを判定する。"""
+    """CR_PATH 相対パスが、CRS から作る確認用の Excel・HTML・未決の一覧（03_change-requirements/ 直下）かを判定する。"""
     path = PurePosixPath(rel)
     return path.parent.as_posix() == "03_change-requirements" and (
-        path.match("CRS-*.xlsx") or path.match("CRS-*-view.html"))
+        path.match("CRS-*.xlsx") or path.match("CRS-*-view.html") or path.match("open-items-*.md"))
 
 
 def _is_work_file(rel: str) -> bool:

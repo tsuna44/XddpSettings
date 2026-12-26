@@ -1,5 +1,6 @@
 import io
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -227,6 +228,169 @@ class CrsOpenItemsTestCase(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual([i["level"] for i in data["items"]], ["UR", "SR", "SP"])
         self.assertEqual(data["open_count"], 3)
+
+    def test_note_and_ids_and_list_file(self):
+        s5 = self._s5("| Q1 | 上限値 | 100か200か | 2026-12-01 |\n| — | 再送の要否 | 決まっていない | — |")
+        text = HEADER + ur_block(sr_status="確定 / ❓ 未決", sp_status="❓ 未決") + s5
+        _, data, _, _ = self.run_list(text)
+        self.assertEqual(data["ids"], ["CR-T-SR-001-001", "CR-T-SP-001-001.010", "Q1"])
+        self.assertEqual(data["note"].split("\n"), [
+            "⚠️ 変更要求仕様書に未決の項目が 4 件あります（決めるのは人です）:",
+            "- CR-T-SR-001-001（ステータス未記入）SRタイトル",
+            "- CR-T-SP-001-001.010（❓ 未決）仕様1：懸念メモ",
+            "- 未決事項 Q1：上限値 — 100か200か",
+            "- 未決事項 再送の要否 — 決まっていない"])
+        self.assertIsNone(data["list_file"])
+        _, data, _, _ = self.run_list(HEADER + ur_block() + SAMPLE_S5)
+        self.assertEqual((data["note"], data["ids"]), ("", []))
+
+
+PROGRESS = """# 進捗
+
+| # | 工程 | 担当 | 状態 | 詳細ステップ | 成果物 | 完了日 |
+|---|---|---|---|---|---|---|
+| 4a | スペックアウト | AI | 🔄 進行中 | - | - | - |
+| 5 | 実装方式検討 | AI | ⬜ 未着手 | - | - | - |
+
+## 備考・メモ
+
+⚠️ 工程4a: 何かの警告
+
+## 次に実行すべきコマンド
+
+`/x`
+"""
+
+
+class WriteTestCase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.cr = Path(self.tmp.name) / "CR-T"
+        self.dir = self.cr / "03_change-requirements"
+        self.dir.mkdir(parents=True)
+        self.crs = self.dir / "CRS-CR-T.md"
+        self.out = self.dir / "open-items-CR-T.md"
+        self.progress = self.cr / "progress.md"
+        self.progress.write_text(PROGRESS, encoding="utf-8")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_main(self, module, *argv):
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = module.main(list(argv))
+        return code, out.getvalue(), err.getvalue()
+
+    def write(self, text=None):
+        if text is not None:
+            self.crs.write_text(text, encoding="utf-8")
+        return self.run_main(mod, "write", "--cr-path", str(self.cr))
+
+    def run_script(self, name, *argv):
+        script = Path(mod.__file__).resolve().parent / name
+        p = subprocess.run([sys.executable, str(script), *map(str, argv)], capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        return p.stdout
+
+    def lines_in_progress(self):
+        return [l for l in self.progress.read_text(encoding="utf-8").split("\n") if l.startswith("❓")]
+
+    def open_crs(self, long="懸念メモ"):
+        s5 = SAMPLE_S5.replace("| Q1 | {項目名} | {確認が必要な内容} | {YYYY-MM-DD} |",
+                               "| Q1 | 上限値 | 100か200か | 2026-12-01 |\n| Q2 | 再送 | — | — |")
+        head = HEADER.replace("## 1.", "**版数：** 1.2\n\n## 1.", 1)
+        return head + ur_block(sr_status="確定 / ❓ 未決", sp_status="❓ 未決").replace("懸念メモ", long) + s5
+
+    def test_writes_all_items_and_progress_line(self):
+        long = "長い懸念" * 200
+        code, out, err = self.write(self.open_crs(long))
+        self.assertEqual((code, out, err), (0, f"❓ 未決の項目: 4 件。一覧: {self.out}\n", ""))
+        text = self.out.read_text(encoding="utf-8")
+        for part in ("# 未決の項目（CR-T）", "CRS-CR-T.md（版数 1.2）から", "`/xddp-revise CR-T req`", "全 4 件",
+                     "## 要求・仕様（2 件）", "- CR-T-SR-001-001（ステータス未記入）SRタイトル\n",
+                     f"- CR-T-SP-001-001.010（❓ 未決）仕様1：{long}\n", "## 5. 未決事項（2 件）",
+                     "- Q1：上限値 — 100か200か（対応期限: 2026-12-01）\n", "- Q2：再送\n"):
+            self.assertIn(part, text)
+        self.assertEqual(self.lines_in_progress(),
+                         ["❓ 未決の項目: 4 件（[一覧](03_change-requirements/open-items-CR-T.md)）。決まったら `/xddp-revise CR-T req` で反映"])
+        notes = self.progress.read_text(encoding="utf-8").split("## 備考・メモ")[1].split("## 次に")[0]
+        self.assertIn("❓ 未決の項目", notes)
+        self.assertEqual([p.name for p in self.dir.iterdir() if p.name.startswith(".")], [])
+
+    def test_value_with_newline_is_one_line(self):
+        self.assertEqual(mod._item_line({"id": "X", "class": "open", "status": "❓ 未決", "title": "a\nb",
+                                         "kenen": "c\r\n  d"}), "- X（❓ 未決）a b：c d")
+
+    def test_one_side_empty(self):
+        self.write(HEADER + ur_block(sp_status="❓ 未決") + SAMPLE_S5)
+        self.assertIn("## 5. 未決事項（0 件）\n\n（なし）\n", self.out.read_text(encoding="utf-8"))
+
+    def test_rerun_is_noop_and_count_changes_replace_the_line(self):
+        self.write(self.open_crs())
+        before = (self.out.stat().st_mtime_ns, self.out.read_bytes(), self.progress.stat().st_mtime_ns)
+        self.write()
+        self.assertEqual((self.out.stat().st_mtime_ns, self.out.read_bytes(), self.progress.stat().st_mtime_ns), before)
+        self.write(HEADER + ur_block(sp_status="❓ 未決") + SAMPLE_S5)
+        self.assertEqual(self.lines_in_progress(),
+                         ["❓ 未決の項目: 1 件（[一覧](03_change-requirements/open-items-CR-T.md)）。決まったら `/xddp-revise CR-T req` で反映"])
+
+    def test_zero_clears_the_line_and_the_old_list(self):
+        self.write(self.open_crs())
+        code, out, _ = self.write(HEADER + ur_block() + SAMPLE_S5)
+        self.assertEqual((code, out), (0, "未決の項目はありません\n"))
+        text = self.out.read_text(encoding="utf-8")
+        self.assertIn("未決の項目はありません。", text)
+        self.assertNotIn("Q1", text)
+        self.assertEqual(self.lines_in_progress(), [])
+        self.assertEqual(self.progress.read_text(encoding="utf-8"), PROGRESS)
+
+    def test_progress_missing_or_without_notes(self):
+        self.progress.unlink()
+        code, _, err = self.write(self.open_crs())
+        self.assertEqual(code, 0)
+        self.assertIn("⚠️ progress.md", err)
+        self.assertTrue(self.out.is_file())
+        self.progress.write_text("# 進捗\n", encoding="utf-8")
+        self.write()
+        self.assertIn("## 備考・メモ\n\n❓ 未決の項目: 4 件", self.progress.read_text(encoding="utf-8"))
+
+    def test_unreadable_crs_changes_nothing(self):
+        self.write(self.open_crs())
+        before = (self.out.read_bytes(), self.progress.read_bytes())
+        code, out, err = self.write(HEADER + "- **CR-T-SP-001-001.020**: 早い\n\n" + ur_block() + SAMPLE_S5)
+        self.assertEqual((code, out), (2, ""))
+        self.assertTrue(err)
+        self.assertEqual((self.out.read_bytes(), self.progress.read_bytes()), before)
+        self.crs.unlink()
+        self.assertEqual(self.write()[0], 2)
+
+    def test_list_file_only_when_current(self):
+        def list_file():
+            return json.loads(self.run_main(mod, "list", "--crs-file", str(self.crs))[1])["list_file"]
+        self.crs.write_text(self.open_crs(), encoding="utf-8")
+        self.assertIsNone(list_file())
+        self.write()
+        self.assertEqual(list_file(), str(self.out))
+        self.crs.write_text(self.open_crs("変えた"), encoding="utf-8")
+        self.assertIsNone(list_file())
+
+    def test_line_survives_completion_and_is_not_a_warning(self):
+        self.write(self.open_crs())
+        self.run_script("xddp_progress.py", "update", "--cr-path", self.cr, "--step", "4a", "--state", "✅ 完了")
+        self.run_script("xddp_progress.py", "note-remove", "--cr-path", self.cr, "--step", "4a")
+        self.assertEqual(len(self.lines_in_progress()), 1)
+        self.assertNotIn("⚠️ 工程4a", self.progress.read_text(encoding="utf-8"))
+        out = self.run_script("xddp_progress.py", "entry", "--cr-path", self.cr, "--step", "5")
+        self.assertNotIn("未決の項目", out)
+
+    def test_resumed_gate_sees_no_change(self):
+        self.write(self.open_crs())
+        snap = self.cr / ".gate-snapshot.json"
+        self.run_script("xddp_gate_snapshot.py", "snapshot", "--root", self.cr, "--out", snap)
+        self.write()
+        out = self.run_script("xddp_gate_snapshot.py", "diff", "--snapshot", snap, "--only", "03_change-requirements")
+        self.assertFalse(json.loads(out)["changed"])
 
 
 if __name__ == "__main__":
