@@ -174,7 +174,7 @@ def _fn_effect(fn: dict, seeds: set, wave0: bool) -> str:
 `make smoke-full PHASE=04` はユーザーが実施する。
 
 **結果（2026-12-26）:**
-- `make test` は緑（refcheck errors 0、以前からの warnings 2）。足したテストは8件（`test_specout_bfs.py` 7件、`test_specout_slice.py` 1件）。
+- `make test` は緑（refcheck errors 0、以前からの warnings 2）。足したテストは7件（`test_specout_bfs.py` 6件、`test_specout_slice.py` 1件）。
 - CR-2026-910 の2 repo で、波紋調査の判定から SPO の組み立てまでを `e609a99` と今のスクリプトで行った。SPO 全体の差分は3行だけ（`handle` が変更必要、`record`・`__post_init__` が要確認）。`raise_alert` は「変更必要」のまま。discovery-log は同じ。
 - funcmap の影響種別を新しい §5.1 に合わせた写しで、lint の F3・F4 は 0 件。
 - 確かめていないこと: `make smoke-full`、LLM が新しい注記を読んで funcmap を書く動き、名前空間のある実際の C++ のコード（テストのコードだけで確認）。
