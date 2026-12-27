@@ -28,7 +28,7 @@ apply して使用する。「レビュー完了」入力後の最終AIレビュ
   文はスクリプトが書くので、`ARTIFACTS_TEXT` には書かない
 - `RESUMABLE`（任意, default: `false`）: `true` の場合、ゲートを抜けたことを再開の記録に残す。
   `~/.claude/skills/xddp-common/procedures/resume-units.md` を Read 済みの工程だけが渡す
-- `RESUME`（任意, default: `false`）: `true` の場合、止まっていたゲートの続きから行う（前に取ったスナップショットと比べる）
+- `RESUME`（任意, default: `false`）: `true` の場合、止まっていたゲートの続きから行う（止まる前に取ったスナップショットと、工程のフォルダの中だけを比べる）
 - `GATE_OUTPUTS`（`RESUMABLE` のとき必須）: その工程の成果物とレビューファイルのパスの一覧（成果物を先頭に書く）
 
 **Output:**
@@ -53,12 +53,12 @@ apply して使用する。「レビュー完了」入力後の最終AIレビュ
    - 渡す値は、言い換えない・縮めない・一部を省かない。値の無い部品は、目印の行ごと書かない（`[[artifacts]]` は必須）。目印の行と `XDDP_GATE_EOF` は、字下げせず行頭から書く。
    - stderr に ⚠️ があれば、そのまま人に示す（手順2.7）。
    - スクリプトが無い・終了コードが 0 以外なら、stderr を示し、`INTRO_NOTE`・`ARTIFACTS_TEXT`・`REVISE_COMMAND`・`OPTION_NOTE` をすべてそのまま示し、`SHOW_OPEN_ITEMS` が true なら「⚠️ 未決の項目は確かめられていません。`03_change-requirements/open-items-{CR}.md` を見てください」と添え、`CRS_VIEWS` にある形式のファイル（`03_change-requirements/` の `CRS-{CR}-view.html`・`CRS-{CR}.xlsx`）の場所も示して、「レビュー完了」の入力を案内する（ゲートは止めない）。
-2.5. （`RESUME` = `true` なら行わない）CR フォルダ全体のスナップショットを取得する（ユーザーの確認待ちに入る前に実行すること）:
+2.5. CR フォルダ全体のスナップショットを取得する（ユーザーの確認待ちに入る前に実行すること）:
    Run via Bash:
-   `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_gate_snapshot.py snapshot --root {CR_PATH} --step {STEP_NUM} --label "{STEP_LABEL}" --out {CR_PATH}/.gate-snapshot.json`
+   `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_gate_snapshot.py snapshot --root {CR_PATH} --step {STEP_NUM} --label "{STEP_LABEL}" --out {CR_PATH}/.gate-snapshot.json --resume {RESUME}`
    If the script is not found: tell the user to run `setup.sh` and stop. If it errors: display stderr and stop.
-   （手順2 が書く `.review-brief.md`・`review-request.md` は比べる対象に入らない。`progress.md` は手順2 で書き終えているので、
-   スナップショットより後に手順2 を行わない。）
+   （手順2 が書く `.review-brief.md`・`review-request.md` と、`progress.md` は比べる対象に入らない。）
+   ゲートが開いたままなら、スクリプトが前のスナップショットを残す（`kept: true`）。`.gate-snapshot.json` を消したり、取り直したりしない。
 2.7. 人に示す。返答は次の順に書く:
    a. 返答の1行目: 手順2 の stdout の1行目（`📄 人レビューの案内の全文: …`）。そのまま写す。この行より前に何も書かない
    b. stdout の残りの全行。言い換えない・縮めない・並べ替えない
@@ -66,10 +66,10 @@ apply して使用する。「レビュー完了」入力後の最終AIレビュ
    手順2 の stderr の ⚠️ は b の後に書く。手順2 のスクリプトが失敗したときは、a・b の代わりに、手順2 の失敗したときの案内を示す。
 3. Wait for the user to confirm.
 4. `CHANGED` の判定: Run via Bash:
-   `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_gate_snapshot.py diff --snapshot {CR_PATH}/.gate-snapshot.json`
-   `RESUME` = `true` なら、末尾に `--step {STEP_NUM} --label "{STEP_LABEL}" --only {工程のフォルダ}` を付ける
-   （`{工程のフォルダ}` は、`GATE_OUTPUTS` の先頭のファイルがある `{CR_PATH}` 直下のフォルダ。例: `02_analysis`。
-   スナップショットが無い・別のゲートのものなら、スクリプトが `changed` = true を返す）。
+   `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_gate_snapshot.py diff --snapshot {CR_PATH}/.gate-snapshot.json --step {STEP_NUM} --label "{STEP_LABEL}"`
+   `RESUME` = `true` なら、末尾に `--only {工程のフォルダ}` を付ける
+   （`{工程のフォルダ}` は、`GATE_OUTPUTS` の先頭のファイルがある `{CR_PATH}` 直下のフォルダ。例: `02_analysis`）。
+   スナップショットが無い・別のゲートのものなら、スクリプトが `changed` = true を返す。
    出力 JSON の `changed`（true/false）を `CHANGED`、`changed_files` を `CHANGED_FILES` とする（`reason` が `no-matching-snapshot` なら `CHANGED_FILES` は null）。
    ユーザーの発言が具体的な修正内容に言及しているのに `changed=false` の場合のみ
    （CR フォルダ外のファイル編集の検出漏れ対策）、「ファイルを変更しましたか？」と確認してから判定を上書きする（上書きしたら `CHANGED_FILES` は null）。

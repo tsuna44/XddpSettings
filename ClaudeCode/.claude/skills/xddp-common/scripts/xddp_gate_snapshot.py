@@ -7,15 +7,20 @@ CR フォルダ全体（{CR_PATH} 配下一括）のファイル群について 
 動作させるため）。差分判定は SHA-256 の一致/不一致で行う（mtime のみだと touch で誤検出するため）。
 
 Usage:
-  python3 xddp_gate_snapshot.py snapshot --root CR_PATH --out OUT_JSON [--step STEP --label LABEL] [--extra-file FILE]...
+  python3 xddp_gate_snapshot.py snapshot --root CR_PATH --out OUT_JSON [--step STEP --label LABEL] [--resume true|false] [--extra-file FILE]...
   python3 xddp_gate_snapshot.py diff --snapshot OUT_JSON [--step STEP --label LABEL] [--only DIR]
 
 snapshot の --step・--label は、どの工程のどのゲートのものかを残す。
+再開できる工程（xddp_progress.RESUMABLE_STEPS）では、同じ工程・同じゲートのスナップショットがある間は、ゲートが開いたままとみなし、
+取り直さずに残す（{"kept": true}。取り直すと、待っている間の人の直しが「変更なし」になる）。ゲートを抜けた・作り直す・工程が
+終わったときに、xddp_resume.py が消す。
+--resume true（止まっていたゲートの続き）で、残せるスナップショットが無いときは、何も書かない
+（{"kept": false, "reason": "no-matching-snapshot"}。後の diff が changed: true を返す）。
 diff に --step・--label を渡すと、スナップショットが無い・読めない・別のゲートのものであるときに、エラーにせず
 {"changed": true, "reason": "no-matching-snapshot"} を返す（止まっていたゲートの再開用。安全側に倒す）。
 --only は、CR フォルダからの相対パスか絶対パスのフォルダの中だけを比べる。
 OS・Office が作るファイル（`.DS_Store`・`~$` で始まるもの）と、制御ファイル（レビューブリーフ・人レビューの案内・ベースライン・
-再開の記録）は比べない。
+再開の記録・progress.md・計測のファイル）は比べない。
 
 Output: 成功時は stdout に JSON 1オブジェクト（{"ok": true, ...}）。
         失敗時は exit code 非0 + stderr にメッセージ。
@@ -26,6 +31,10 @@ import hashlib
 import json
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import xddp_progress  # noqa: E402
 
 
 def _err(msg: str) -> None:
@@ -45,9 +54,9 @@ def _is_control_file(path: Path, root: Path) -> bool:
     if path.parent != root:
         return False
     name = path.name
-    if name in (".review-brief.md", "review-request.md"):
+    if name in (".review-brief.md", "review-request.md", "progress.md", "metrics.jsonl"):
         return True
-    if name.startswith(".phase-baseline-") and name.endswith(".json"):
+    if name.startswith((".phase-baseline-", ".phase-metrics-")) and name.endswith(".json"):
         return True
     if name.startswith(".step-resume-"):
         return True
@@ -77,6 +86,12 @@ def cmd_snapshot(args) -> None:
     if not root.exists():
         _err(f"root ディレクトリが見つかりません: {root}")
     out_path = Path(args.out)
+    if args.step in xddp_progress.RESUMABLE_STEPS:
+        kept = _load_matching(out_path, args.step, args.label) is not None
+        if kept or args.resume == "true":
+            print(json.dumps({"ok": True, "kept": kept, "out": str(out_path),
+                              **({} if kept else {"reason": "no-matching-snapshot"})}, ensure_ascii=False))
+            return
     exclude_abs = {out_path.resolve()}
     files = _scan(root, exclude_abs)
     extra_files = list(args.extra_file or [])
@@ -136,7 +151,8 @@ def cmd_diff(args) -> None:
         ef_path = Path(ef)
         if ef_path.exists():
             current[f"extra:{ef}"] = {"mtime": ef_path.stat().st_mtime, "sha256": _sha256(ef_path)}
-    old_files = {rel: meta for rel, meta in snapshot["files"].items() if not _is_os_file(Path(rel).name)}
+    old_files = {rel: meta for rel, meta in snapshot["files"].items()
+                 if not _is_os_file(Path(rel).name) and not _is_control_file(Path(rel), Path())}
     if args.only:
         prefix = _only_prefix(root, args.only)
         current = {rel: meta for rel, meta in current.items() if rel.startswith(prefix)}
@@ -162,6 +178,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_snapshot.add_argument("--extra-file", action="append", default=[])
     p_snapshot.add_argument("--step", default=None)
     p_snapshot.add_argument("--label", default=None)
+    p_snapshot.add_argument("--resume", choices=("true", "false"), default="false")
     p_snapshot.set_defaults(func=cmd_snapshot)
 
     p_diff = sub.add_parser("diff")

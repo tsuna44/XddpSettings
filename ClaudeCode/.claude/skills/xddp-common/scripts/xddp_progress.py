@@ -21,7 +21,7 @@ Usage:
 update:
   --next-command は「## 次に実行すべきコマンド」のコードブロックの中身を置き換える（節が無ければ警告して続ける）。
   --keep-notes を付けると、✅ 完了 にしても `⚠️ 工程{STEP}:` の行を消さない。
-  再開できる工程（RESUMABLE_STEPS）を ✅・⏭️ にすると、その工程の再開の記録（xddp_resume.py）を消す。
+  再開できる工程（RESUMABLE_STEPS）を ✅・⏭️ にすると、その工程の再開の記録（xddp_resume.py）と、ゲートの前のスナップショットを消す。
 
 entry:
   工程の始めの確かめに使う値を返す（progress.md は変えない）。self＝自分の状態、prev_incomplete＝表で上にある工程のうち

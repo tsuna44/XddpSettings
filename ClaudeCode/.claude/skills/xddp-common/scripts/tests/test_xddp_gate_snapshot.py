@@ -114,6 +114,49 @@ class GateSnapshotTestCase(unittest.TestCase):
         self.snap_path.unlink()
         self.assertEqual(self._diff(*same)["reason"], "no-matching-snapshot")
 
+    def _edit_crs(self, text):
+        (self.root / "03_change-requirements" / "CRS-CR-2026-999.md").write_text(text, encoding="utf-8")
+
+    def test_open_gate_snapshot_is_kept(self):
+        gate = ["--step", "3", "--label", "Step B2"]
+        self._snapshot(*gate)
+        self._edit_crs("人の直し")
+        for resume in ([], ["--resume", "false"], ["--resume", "true"]):
+            with self.subTest(resume=resume):
+                self.assertTrue(self._snapshot(*gate, *resume)["kept"])
+                for argv in ([], gate, [*gate, "--only", "03_change-requirements"]):
+                    self.assertEqual(self._diff(*argv)["changed_files"], ["03_change-requirements/CRS-CR-2026-999.md"])
+
+    def test_other_gate_or_not_resumable_step_is_taken_again(self):
+        for first, second in ((["--step", "6a", "--label", "A"], ["--step", "6a", "--label", "B"]),
+                              (["--step", "5", "--label", "A"], ["--step", "6a", "--label", "A"]),
+                              (["--step", "1", "--label", "Step 4"],) * 2, ([], [])):
+            with self.subTest(second=second):
+                self._snapshot(*first)
+                self._edit_crs(f"{first}{second}")
+                self.assertNotIn("kept", self._snapshot(*second))
+                self.assertFalse(self._diff(*second)["changed"])
+
+    def test_resume_without_matching_snapshot_writes_nothing(self):
+        gate = ["--step", "3", "--label", "Step B2"]
+        self._snapshot("--step", "2", "--label", "Step B2")
+        for text in (self.snap_path.read_text(encoding="utf-8"), "{", None):
+            with self.subTest(text=text and text[:10]):
+                self.snap_path.unlink() if text is None else self.snap_path.write_text(text, encoding="utf-8")
+                r = self._snapshot(*gate, "--resume", "true")
+                self.assertEqual((r["kept"], r["reason"]), (False, "no-matching-snapshot"))
+                self.assertEqual(self.snap_path.read_text(encoding="utf-8") if self.snap_path.exists() else None, text)
+                self.assertTrue(self._diff(*gate)["changed"])
+
+    def test_progress_and_metrics_are_ignored(self):
+        self._snapshot()
+        data = json.loads(self.snap_path.read_text(encoding="utf-8"))
+        data["files"]["progress.md"] = {"mtime": 0, "sha256": "x"}  # 除外する前に取ったスナップショット
+        self.snap_path.write_text(json.dumps(data), encoding="utf-8")
+        for name in ("metrics.jsonl", ".phase-metrics-4a.json"):
+            (self.root / name).write_text("x", encoding="utf-8")
+        self.assertEqual(self._diff()["changed_files"], [])
+
     def test_diff_only_compares_the_folder(self):
         self._snapshot()
         (self.root / "a.md").write_text("changed", encoding="utf-8")

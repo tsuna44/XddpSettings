@@ -40,6 +40,10 @@ stderr に ⚠️ を出す。init・clear は、正しい記録を消さない�
   digest   標準入力のファイル（1行に1つ。DIR からの相対パスか絶対パス）の名前と内容から、1つの SHA-256 を返す。
            並び順・重複によらない。無いファイルは「無い」として数える。CR フォルダの外も指定できる
 
+ゲートの前のスナップショット（`.gate-snapshot.json`。xddp_gate_snapshot.py）は、ある間はゲートが開いたままとみなされる。
+その工程のものを、次のときに消す: done で単位 `gate:{ラベル}` を記録した（ラベルも同じもの）、drop・finish_spo で `gate:` を
+取り消した（単位の記録が無くても）、読める記録があるときの init、記録を消した（工程の完了時・clear）。
+
 status の出力:
   done            終わった単位（終わった順）。出力のファイルが1つでも無くなっている単位は入れない
   begun           begin だけで done の無い単位（begin のときにあった出力が無くなっている単位は入れない）
@@ -76,6 +80,8 @@ import md_tables  # noqa: E402
 RECORD_VERSION = 1
 RECORD_STEPS = {"4b": "4a", "6b": "6a", "8": "7"}  # 進捗表の工程 → その作業を残す記録の工程
 RECORD_PREFIX = ".step-resume-"
+GATE_PREFIX = "gate:"
+GATE_SNAPSHOT = ".gate-snapshot.json"
 FLOWS = ("normal", "merged")
 PROFILE_LABEL = "CR プロファイル"
 MODE_LABEL = "開発モード"
@@ -184,7 +190,26 @@ def _save(cr_path, step: str, data: dict) -> None:
             tmp.unlink()
 
 
+def _close_gate(cr_path, step: str, label=None) -> None:
+    """開いているとみなされるゲートのスナップショットを消す（step のもの。label を渡せば、そのゲートのものだけ）。"""
+    path = Path(cr_path) / GATE_SNAPSHOT
+    try:
+        snapshot = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(snapshot, dict) and snapshot.get("step") == step and label in (None, snapshot.get("label")):
+            path.unlink()
+    except (FileNotFoundError, ValueError):
+        return
+    except OSError as e:
+        print(f"⚠️ ゲートのスナップショットを消せませんでした: {e}", file=sys.stderr)
+
+
+def _drops_gate(names, prefixes) -> bool:
+    return any(n.startswith(GATE_PREFIX) for n in names) or any(
+        p.startswith(GATE_PREFIX) or GATE_PREFIX.startswith(p) for p in prefixes)
+
+
 def remove(cr_path, step: str) -> bool:
+    _close_gate(cr_path, step)
     path = record_path(cr_path, step)
     if not path.exists():
         return False
@@ -285,7 +310,11 @@ def cmd_init(args) -> dict:
         root = Path(args.cr_path)
         data["old_reviews"] = {}
         _note_old_reviews(root, data, _review_files(root, args.step))
+    # 記録が無い・壊れているときの init は、ゲート待ちの「続きから」でも行われるので、スナップショットを残す
+    had_record = load(args.cr_path, args.step)[0] is not None
     _save(args.cr_path, args.step, data)
+    if had_record:
+        _close_gate(args.cr_path, args.step)
     return compute_status(args.cr_path, args.step)[0]
 
 
@@ -337,6 +366,8 @@ def cmd_done(args) -> dict:
     _put(data, {"unit": args.unit, "state": "done", "outputs": outputs, "inputs": inputs,
                 "input_dirs": input_dirs, "notes": notes})
     _save(root, args.step, data)
+    if args.unit.startswith(GATE_PREFIX):
+        _close_gate(root, args.step, args.unit[len(GATE_PREFIX):])
     return {"unit": args.unit}
 
 
@@ -376,6 +407,8 @@ def cmd_drop(args) -> dict:
         root = Path(args.cr_path)
         _note_old_reviews(root, data, _dropped_reviews(root, args.step, names, prefixes))
     _save(args.cr_path, args.step, data)
+    if _drops_gate(names, prefixes):
+        _close_gate(args.cr_path, args.step)
     return {"dropped": dropped, **compute_status(args.cr_path, args.step)[0]}
 
 
@@ -518,6 +551,8 @@ def finish_spo(cr_path, repo: str, scope: str, changed: list, llm_rewrite: bool)
         data["units"] = [u for u in data["units"] if u["unit"] not in dropped]
     _put(data, {"unit": unit, "state": "done", "outputs": outputs, "inputs": {}, "input_dirs": {}, "notes": notes})
     _save(root, SPECOUT_STEP, data)
+    if llm_rewrite and _drops_gate(names, prefixes):
+        _close_gate(root, SPECOUT_STEP)
     return {"unit": unit, "result": "recorded", "changed": [], "dropped": dropped,
             "status": compute_status(root, SPECOUT_STEP)[0]}
 

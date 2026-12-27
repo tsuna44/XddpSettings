@@ -60,6 +60,52 @@ class ResumeTestCase(ResumeTestBase):
         self.init()
         self.done("crs", [CRS], ["01_requirements/", ANA])
 
+    # --- ゲートのスナップショットを消す ---
+
+    def snap(self, step="3", label="Step B2"):
+        self.write(mod.GATE_SNAPSHOT, json.dumps({"step": step, "label": label}))
+
+    def assertOpen(self, is_open):
+        self.assertEqual((self.cr / mod.GATE_SNAPSHOT).exists(), is_open)
+
+    def test_gate_done_closes_the_same_gate_only(self):
+        self.init()
+        self.snap()
+        self.done("crs", [CRS])
+        self.done("gate:Step X")
+        self.assertEqual(self.raw("done", "--unit", "gate:Step B2", "--outputs", "nai.md")[0], 1)
+        self.assertOpen(True)
+        self.done("gate:Step B2")
+        self.assertOpen(False)
+
+    def test_drop_gate_closes_even_without_the_unit(self):
+        self.make_crs()
+        for argv, is_open in ((["--unit", "crs"], True), (["--unit-prefix", "review:", "final:"], True),
+                              (["--unit-prefix", "review:", "gate:"], False), (["--unit", "gate:Step B2"], False)):
+            with self.subTest(argv=argv):
+                self.snap()
+                self.run_ok("drop", *argv)
+                self.assertOpen(is_open)
+
+    def test_init_closes_only_with_a_readable_record(self):
+        self.snap()
+        self.init()
+        self.assertOpen(True)
+        mod.record_path(self.cr, "3").write_text("{", encoding="utf-8")
+        self.init()
+        self.assertOpen(True)
+        self.init()
+        self.assertOpen(False)
+
+    def test_remove_closes_the_step_without_a_record(self):
+        for step, is_open in (("2", True), ("3", False)):
+            self.snap(step)
+            self.assertFalse(mod.remove(self.cr, "3"))
+            self.assertOpen(is_open)
+        self.write(mod.GATE_SNAPSHOT, "{")
+        mod.remove(self.cr, "3")
+        self.assertOpen(True)
+
     # --- 記録と照合 ---
 
     def test_status_without_record(self):
@@ -391,6 +437,12 @@ class SpecoutRecordTestCase(ResumeTestBase):
 
     def fill(self, repo="a", n=1, row="✅ 完了"):
         return mod.fill_specout_gaps(self.cr, repo, n, row)
+
+    def test_rewritten_spo_closes_the_gate(self):
+        for rewrite in (False, True):
+            self.write(mod.GATE_SNAPSHOT, '{"step": "4a", "label": "Step A3"}')
+            self.finish("a", rewrite=rewrite)
+            self.assertEqual((self.cr / mod.GATE_SNAPSHOT).exists(), not rewrite)
 
     def test_outputs_of_spo(self):
         self.assertEqual(sorted(mod.specout_outputs(self.cr, "a")),
