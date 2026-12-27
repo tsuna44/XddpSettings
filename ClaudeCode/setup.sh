@@ -1,14 +1,19 @@
 #!/usr/bin/env bash
 # setup.sh — Copy .claude/* to ~/.claude/: copy files missing in ~/.claude, overwrite files whose
 #            source is newer (mtime), and skip the rest.
-#            Also removes old XDDP skill/command files from previous numbering scheme.
+#            Files that a previous run installed and that no longer exist in the source are removed
+#            (recorded in ~/.claude/.xddp-setup-manifest; files edited after the install are kept).
+#            Also removes old XDDP files installed before the manifest existed (fixed lists below).
 
 set -euo pipefail
 
 SRC="$(cd "$(dirname "$0")/.claude" && pwd)"
 DEST="$HOME/.claude"
+MANIFEST="$DEST/.xddp-setup-manifest"  # one line per installed file: "<cksum> <size> <relative path>"
 
 # --- Step 0: Remove old XDDP files that conflict with current numbering scheme ---
+# These lists (Step 0 - 0.5) are for files installed before the manifest existed. Do not add newly
+# deleted files here: Step 2 removes them.
 OLD_XDDP_FILES=(
   "skills/xddp-specout-feedback.md"
   "skills/xddp-tm-generate.md"
@@ -141,7 +146,7 @@ OLD_XDDP_FILES=(
 cleaned=()
 for rel in "${OLD_XDDP_FILES[@]}"; do
   old_file="$DEST/$rel"
-  if [[ -e "$old_file" ]]; then
+  if [[ -e "$old_file" || -L "$old_file" ]]; then  # -L: also a link whose target is gone
     rm "$old_file"
     cleaned+=("$rel")
   fi
@@ -164,7 +169,7 @@ OLD_XDDP_AGENT_FILES=(
 cleaned_agents=()
 for rel in "${OLD_XDDP_AGENT_FILES[@]}"; do
   old_file="$DEST/$rel"
-  if [[ -e "$old_file" ]]; then
+  if [[ -e "$old_file" || -L "$old_file" ]]; then  # -L: also a link whose target is gone
     rm "$old_file"
     cleaned_agents+=("$rel")
   fi
@@ -271,6 +276,58 @@ while IFS= read -r -d '' src_file; do
   fi
 done < <(find "$SRC" -type f -not -name "CLAUDE.md" -not -path "*/__pycache__/*" -not -name "*.pyc" -print0 | sort -z)
 
+# --- Step 2: Remove files that a previous run installed and that no longer exist in the source ---
+removed=()
+kept=()
+unknown=()
+
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+# The checksum of the source (not of DEST) is recorded, so a file edited in DEST never matches.
+(cd "$SRC" && find . -type f -not -name "CLAUDE.md" -not -path "*/__pycache__/*" -not -name "*.pyc" -print0 \
+  | xargs -0 cksum | sed 's#^\([0-9]* [0-9]*\) \./#\1 #' | sort -k3) > "$work/new"
+cut -d' ' -f3- "$work/new" > "$work/new-paths"
+: > "$work/kept"
+
+if [[ -s "$work/new" ]]; then
+  if [[ -f "$MANIFEST" ]]; then
+    while read -r sum size rel; do
+      case "$rel" in
+        */../*|*/..) continue ;;
+        skills/*|agents/*) ;;
+        *) continue ;;
+      esac
+      grep -Fxq -- "$rel" "$work/new-paths" && continue
+      old_file="$DEST/$rel"
+      [[ -f "$old_file" ]] || continue
+      if [[ "$(cksum < "$old_file")" != "$sum $size" ]]; then
+        kept+=("$rel")
+        echo "$sum $size $rel" >> "$work/kept"
+        continue
+      fi
+      rm "$old_file"
+      removed+=("$rel")
+      dir="$(dirname "$rel")"
+      if [[ "$rel" == *.py ]]; then
+        rm -f "$DEST/$dir/__pycache__/$(basename "$rel" .py)".*.pyc
+        rmdir "$DEST/$dir/__pycache__" 2>/dev/null || true
+      fi
+      while [[ "$dir" == */* ]] && rmdir "$DEST/$dir" 2>/dev/null; do
+        dir="$(dirname "$dir")"
+      done
+    done < "$MANIFEST"
+  fi
+  cat "$work/new" "$work/kept" > "$work/manifest"
+  cp "$work/manifest" "$MANIFEST"
+
+  # Files under XDDP names that this script has no record of: only report them.
+  cut -d' ' -f3- "$work/manifest" > "$work/known"
+  while IFS= read -r rel; do
+    grep -Fxq -- "$rel" "$work/known" || unknown+=("$rel")
+  done < <(cd "$DEST" && find skills agents -type f \( -path "skills/xddp[-.]*" -o -path "agents/xddp[-.]*" \) \
+    -not -path "*/__pycache__/*" -not -path "*/.pytest_cache/*" -not -name ".DS_Store" 2>/dev/null | sort)
+fi
+
 echo "=== XDDP Setup ==="
 echo ""
 
@@ -286,6 +343,30 @@ if [[ ${#updated[@]} -gt 0 ]]; then
   echo "↑ Updated (${#updated[@]} files):"
   for f in "${updated[@]}"; do
     echo "    $f"
+  done
+  echo ""
+fi
+
+if [[ ${#removed[@]} -gt 0 ]]; then
+  echo "✗ Removed — no longer in the source (${#removed[@]} files):"
+  for f in "${removed[@]}"; do
+    echo "    $f"
+  done
+  echo ""
+fi
+
+if [[ ${#kept[@]} -gt 0 ]]; then
+  echo "⚠️ No longer in the source, but kept because the content differs from what was installed (${#kept[@]} files). Delete them if you do not need them:"
+  for f in "${kept[@]}"; do
+    echo "    $DEST/$f"
+  done
+  echo ""
+fi
+
+if [[ ${#unknown[@]} -gt 0 ]]; then
+  echo "⚠️ Not in the source and not installed by a recorded run (${#unknown[@]} files; not touched):"
+  for f in "${unknown[@]}"; do
+    echo "    $DEST/$f"
   done
   echo ""
 fi

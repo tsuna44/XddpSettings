@@ -18,6 +18,7 @@ bash ClaudeCode/setup.sh
 - `~/.claude/` に該当ファイルがなければコピー
 - `ClaudeCode/.claude/` 側が新しければ **自動上書き更新**（mtime 比較）
 - `~/.claude/` 側が新しければスキップ
+- 前に `setup.sh` が置いて、`ClaudeCode/.claude/` から消えたファイルは **自動削除**（内容が変わっていたもの・記録の無いものは消さずに表示。ファイルを消すときに `setup.sh` の一覧へ足す必要はない）
 
 スキル・テンプレートを編集したら `setup.sh` を再実行してデプロイすること。
 `~/.claude/` を直接編集すると次回 `setup.sh` 実行時に上書きされるため、必ず `ClaudeCode/.claude/` 側を編集する。
