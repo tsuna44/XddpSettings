@@ -90,7 +90,7 @@ Read `~/.claude/skills/xddp-common/procedures/resume-units.md`（以降の各手
 | 単位 | 入力 | 出力 | 残す値 |
 |---|---|---|---|
 | `scope` | — | — | `{"repos": AFFECTED_REPOS, "entry_points": ENTRY_POINTS_BY_REPO}` |
-| `spo:{repo}`（毎回行う） | — | `SPO(repo)` | — |
+| `spo:{repo}`（毎回行う。`finish-record` が記録する） | — | `SPO(repo)` | `{"cross_sha": 仕上げたときの cross SPO の SHA-256}`（スクリプトが書く） |
 | `cross-spo` | 各 repo の `SPO-{CR}.md` | cross SPO（作らないときは無し） | `{"has_cross": HAS_CROSS, "keep_previous": 前回の cross SPO を外すかの答え}` |
 | `review:…`（repo ごと、cross） | — | `SPO(repo)`（cross は cross SPO）とレビューファイル | — |
 | `gate:Step A3` | — | 全 repo の `SPO(repo)`、cross SPO、レビューファイル | `changed`・`changed_files` |
@@ -102,8 +102,8 @@ Read `~/.claude/skills/xddp-common/procedures/resume-units.md`（以降の各手
 
 | きっかけ | `--unit` | `--unit-prefix` | 退避するレビューファイル |
 |---|---|---|---|
-| Step A-Document で `spo:{repo}` が書き換わった | `cross-spo` `hypotheses` `crs-update` | `review:{その repo のレビューファイル}` `review:{cross のレビューファイル}` `gate:` `final:` | その repo と cross |
-| 伝播の後の仕上げで `spo:{repo}` が書き換わった | `hypotheses` `crs-update` | `review:{その repo のレビューファイル}` `gate:` `final:` | その repo |
+| Step A-Document で `spo:{repo}` が書き換わった（取り消しは `finish-record` が行う） | `cross-spo` `hypotheses` `crs-update` | `review:{その repo のレビューファイル}` `review:{cross のレビューファイル}` `gate:` `final:` | その repo と cross |
+| 伝播の後の仕上げで `spo:{repo}` が書き換わった（取り消しは `finish-record` が行う） | `hypotheses` `crs-update` | `review:{その repo のレビューファイル}` `gate:` `final:` | その repo |
 | `cross-spo` を始める | `cross-spo` `hypotheses` `crs-update` | `review:{cross のレビューファイル}` `gate:` `final:` | cross |
 | Step 0.57 で `1` になった | `hypotheses` `crs-update` | `gate:` `final:` | — |
 
@@ -879,16 +879,20 @@ Read `~/.claude/skills/xddp-common/procedures/specout-finish.md`, apply "## Spec
   SPECOUT_MAX_FILES_PER_MODULE: {SPECOUT_MAX_FILES_PER_MODULE}, SPECOUT_MAX_AFFECTED_FILES: {SPECOUT_MAX_AFFECTED_FILES},
   EFFECTIVE_DIAGRAM_LEVEL: {EFFECTIVE_DIAGRAM_LEVEL}, EFFECTIVE_SEQUENCE_LEVELS: {EFFECTIVE_SEQUENCE_LEVELS},
   EFFECTIVE_SPO_DETAIL_LEVEL: {EFFECTIVE_SPO_DETAIL_LEVEL}, RERUN_COMMAND: `/xddp-04-specout {CR}`, TODAY: {TODAY}, SPECOUT_SLICE: {SPECOUT_SLICE}, SPECOUT_SLICE_PYTHON_BIN: {SPECOUT_SLICE_PYTHON_BIN},
-  SPECOUT_SLICE_H_AS: {SPECOUT_SLICE_H_AS}, DESIGN_COCHANGE_MIN_FIELDS: {DESIGN_COCHANGE_MIN_FIELDS}, DESIGN_COCHANGE_MAX_DEPTH: {DESIGN_COCHANGE_MAX_DEPTH}
-→ let `FINISH_STATUS`, `ADOPTED_RUNS`, `REWRITTEN_SECTIONS`。
+  SPECOUT_SLICE_H_AS: {SPECOUT_SLICE_H_AS}, DESIGN_COCHANGE_MIN_FIELDS: {DESIGN_COCHANGE_MIN_FIELDS}, DESIGN_COCHANGE_MAX_DEPTH: {DESIGN_COCHANGE_MAX_DEPTH},
+  RESUME_CR_PATH: {CR_PATH}, RESUME_SCOPE: `document`（伝播の後の再適用では `propagation`）
+→ let `FINISH_STATUS`, `ADOPTED_RUNS`, `REWRITTEN_SECTIONS`, `RESUME_STATE`。
 （単位 `spo:{repo}` は `done` でも飛ばさない。入力が変わらなければ "## Specout Finish" がエージェントを呼ばない）
 - `FINISH_STATUS` = `stopped`: "## Progress Update" を CR_PATH: {CR_PATH}, STEP_NUM: 4a, STATE: 🔄 進行中,
   DETAIL_STEP: `Step A-Document: SPO の仕上げで停止（{repo}）` で適用し、停止する（再実行は `/xddp-04-specout {CR}`）。
 - `ok`: per-repo progress table を更新: `| {repo} | {Discovery 列} | ✅ 完了 | {TODAY} |`（Discovery 列は、`work/no-ripple.json` がある
   repo は `⏭️ 初回なし（人の判断）`、`work/ripple-unavailable.json` がある repo は `⚠️ 初回なし（判定エンジンを確認できず）`、
   `ENGINE_INCOMPLETE_REPOS` の repo は `⚠️ 波紋調査が途中（判定エンジンが使えない）`、それ以外は `✅ 完了`。`ADOPTED_RUNS` が空でなければ `（採用 {件数} 件）` を添える）。
-  続けて単位の記録を合わせる: 書き換わったら「取り消す範囲」の表の行（伝播の後の再適用では「伝播の後の仕上げ」の行）を行ってから、`spo:{repo}` を `done` にする。
-  書き換わらなければ `spo:{repo}` を `done` にする（「## Resume Units」の決まり18 に当たるときは記録し直さない）。
+  続けて単位の記録を合わせる。単位の取り消しと `spo:{repo}` の記録は、`finish-record` が済ませている（`drop`・`done` は行わない）:
+  - `RESUME_STATE` の `dropped` が空でなければ、「取り消す範囲」の表の行（伝播の後の再適用では「伝播の後の仕上げ」の行）のレビューファイルを `backup` する。
+  - `RESUME_STATE` の `status` で、`DONE_UNITS`・`BEGUN_UNITS`・`SAVED_NOTES`・`OUTPUTS_CHANGED`・`STALE_REVIEWS` を「## Resume Units」の決まり11 のとおり置き換える。
+  - `RESUME_STATE` が空なら ⚠️ で伝え、`drop` が失敗したとき（決まり11）と同じに扱う: この5つをすべて空とし、続きの単位から順に行う。
+    1つでも空の repo があれば、後の repo の `status` では置き換えず、Step A-cross を始めるまで空のままにする。
 
 ## Step A-cross: Cross-repo SPO Synthesis (only when HAS_CROSS = true)
 
@@ -901,7 +905,20 @@ Update progress table: `| cross | — | 🔄 進行中 | - |`
 必ず Read `~/.claude/skills/xddp-04-specout/cross-spo.md`, apply "## Cross SPO Synthesis"。変数はこのスキルの値をそのまま使う。
 → `HAS_CROSS`（依存が見つからなければ false に変わる）。
 
-この Step をどの経路で終えるときも、最後に `cross-spo` を `done` にする（cross SPO を作らない・外したときは `--outputs` を付けない。`has_cross` は、この Step を終えたときの `HAS_CROSS`）。
+この Step をどの経路で終えるときも、最後に、当たるほうのコマンドを Bash で実行する（単位 `cross-spo` の記録。`keep_previous` に人の答えがあれば、JSON に足す）。
+
+cross SPO を作った、または前回のものを使う:
+
+```bash
+PY=$(command -v python3 || command -v python) && echo '{"has_cross": true}' | "$PY" ~/.claude/skills/xddp-common/scripts/xddp_resume.py done --cr-path "{CR_PATH}" --step 4a --unit cross-spo --outputs "04_specout/cross/SPO-{CR}-cross.md" --inputs {各 repo の "04_specout/{repo}/SPO-{CR}.md" を空白区切り} --notes-stdin
+```
+
+cross SPO を作らない・外した:
+
+```bash
+PY=$(command -v python3 || command -v python) && echo '{"has_cross": false}' | "$PY" ~/.claude/skills/xddp-common/scripts/xddp_resume.py done --cr-path "{CR_PATH}" --step 4a --unit cross-spo --inputs {各 repo の "04_specout/{repo}/SPO-{CR}.md" を空白区切り} --notes-stdin
+```
+
 ただし、`HAS_CROSS` = true なのに `{CR_PATH}/04_specout/cross/SPO-{CR}-cross.md` が無ければ `done` にせず、上の手順を Read して行う。
 
 ## Step A-cross-propagate: Cross-repo Symbol Propagation（HAS_CROSS = true かつ SPECOUT_CROSS_PROPAGATE = true の場合のみ）
@@ -983,7 +1000,7 @@ While `issues_remain` and `round ≤ max_rounds`:
    ],
    REVIEW_ROUND: {round}, OUTPUT_FILE: {CR_PATH}/04_specout/{repo}/review/04_specout-review.md,
    （`STEP_LIGHT_REVIEW` = `true` の場合のみ追加）EXTRA_REVIEWER_PARAMS: LIGHT_REVIEW: `true`,
-   PROGRESS_CR_PATH: {CR_PATH}, PROGRESS_STEP_NUM: 4a, METRICS_TARGET: {repo}
+   PROGRESS_CR_PATH: {CR_PATH}, PROGRESS_STEP_NUM: 4a, METRICS_TARGET: {repo}, RESUME_RECORD: true
 
 2. Read review file.
    - Section 2 の表に、対応状況が `⬜ 未対応` の 🔴・🟡 の行が無い → `issues_remain = false`, exit loop.
@@ -1065,7 +1082,7 @@ Let `HYP_EDITED_REPOS` = `AFFECTED_REPOS` のうち、`{CR_PATH}/04_specout/{rep
 > 1. 反映する
 > 2. 反映しない
 - **反映する:** For each `{repo}` in `HYP_EDITED_REPOS`: Read `~/.claude/skills/xddp-common/procedures/specout-finish.md`, apply "## Specout Finish" を、
-  `RERUN_COMMAND` 以外は Step A-Document と同じ入力で適用する。`RERUN_COMMAND` には `この確認の「再試行する」` を渡す
+  `RERUN_COMMAND`・`RESUME_CR_PATH`・`RESUME_SCOPE` 以外は Step A-Document と同じ入力で適用する（`RESUME_CR_PATH`・`RESUME_SCOPE` は渡さない）。`RERUN_COMMAND` には `この確認の「再試行する」` を渡す
   （工程4a はまだ完了していないため `/xddp-investigate … finish` は使えない。`/xddp-04-specout {CR}` は、この確認を離れて工程を再実行する案内になるため渡さない）。
   → let `FINISH_STATUS`, `SPO_BACKUP`。
   - `ok`: `{repo}` を `FINISHED_REPOS` に入れる（下の Final Review Pass の対象にする）。Specout Finish が `ok` で終わる警告（追加下調べの上限超え・残り、

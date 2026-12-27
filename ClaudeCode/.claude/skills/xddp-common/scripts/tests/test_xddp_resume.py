@@ -1,5 +1,7 @@
 import io
 import json
+import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -18,7 +20,7 @@ REVIEW = "03_change-requirements/review/03_change-requirements-review.md"
 LOOP = f"review:{REVIEW}"
 
 
-class ResumeTestCase(unittest.TestCase):
+class ResumeTestBase(unittest.TestCase):
     def setUp(self):
         self.tmpdir = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmpdir.cleanup)
@@ -43,6 +45,8 @@ class ResumeTestCase(unittest.TestCase):
         self.assertEqual(code, 0, err)
         return json.loads(out)
 
+
+class ResumeTestCase(ResumeTestBase):
     def init(self, *argv):
         return self.run_ok("init", "--profile", "full", "--mode", "change", *argv)
 
@@ -353,6 +357,201 @@ class ResumeTestCase(unittest.TestCase):
         with self.assertRaises(SystemExit) as cm:
             self.raw("init", "--profile", "full")
         self.assertEqual(cm.exception.code, 2)
+
+
+
+SPO_A, SPO_B = "04_specout/a/SPO-CR-1.md", "04_specout/b/SPO-CR-1.md"
+FM_A = "04_specout/a/SPO-CR-1-funcmap.md"
+CROSS = "04_specout/cross/SPO-CR-1-cross.md"
+REV_A, REV_B = mod.specout_review("a"), mod.specout_review("b")
+
+
+class SpecoutRecordTestCase(ResumeTestBase):
+    """工程4a の、スクリプトが記録する単位（finish_spo・fill_specout_gaps）。"""
+
+    def setUp(self):
+        super().setUp()
+        self.cr = Path(self.tmpdir.name) / "work space" / "folder"      # 空白を含み、CR 番号と違うフォルダ名
+        for rel in (SPO_A, FM_A, "04_specout/a/modules/m/x-spo.md", "04_specout/a/SPO-CR-1-hypotheses.md", SPO_B):
+            self.write(rel, rel)
+        self.sdone("scope", stdin='{"repos": ["a", "b"]}', init=True)
+
+    def sdone(self, unit, outputs=(), inputs=(), stdin=None, init=False):
+        if init:
+            self.run_ok("init", "--profile", "full", "--mode", "change", step="4a")
+        argv = ["--unit", unit, "--outputs", *outputs] + (["--inputs", *inputs] if inputs else [])
+        self.run_ok("done", *argv, *(["--notes-stdin"] if stdin else []), step="4a", stdin=stdin)
+
+    def status(self):
+        return self.run_ok("status", step="4a")
+
+    def finish(self, repo, scope="document", changed=None, rewrite=False):
+        changed = mod.specout_changed(self.cr, repo) if changed is None else changed
+        return mod.finish_spo(self.cr, repo, scope, changed, rewrite)
+
+    def fill(self, repo="a", n=1, row="✅ 完了"):
+        return mod.fill_specout_gaps(self.cr, repo, n, row)
+
+    def test_outputs_of_spo(self):
+        self.assertEqual(sorted(mod.specout_outputs(self.cr, "a")),
+                         sorted([SPO_A, FM_A, "04_specout/a/modules/m/x-spo.md"]))
+
+    def test_first_finish_records(self):
+        r = self.finish("a")
+        self.assertEqual((r["result"], r["dropped"], r["status"]["done"]), ("recorded", [], ["scope", "spo:a"]))
+        self.assertEqual(r["status"]["notes"]["spo:a"], {"cross_sha": ""})
+
+    def test_human_edit_is_kept_without_previous_spo_record(self):
+        # レビューの記録だけがある SPO を人が直した: 記録しない（直しが outputs_changed に残る）
+        self.write(REV_A, "r")
+        self.sdone(f"review:{REV_A}", [SPO_A, REV_A])
+        self.write(SPO_A, "human")
+        r = self.finish("a")
+        self.assertEqual((r["result"], r["status"]["outputs_changed"]), ("not_recorded", [SPO_A]))
+
+    def test_ai_fix_is_not_a_human_edit(self):
+        self.finish("a")
+        self.write(SPO_A, "fixed by AI")
+        self.write(REV_A, "r")
+        self.sdone(f"review:{REV_A}#f1", [SPO_A, REV_A])
+        self.assertEqual(self.finish("a")["result"], "recorded")
+
+    def test_rewrite_drops_and_records_at_once(self):
+        self.write(CROSS, "c")
+        for unit, outs in ((f"review:{REV_A}", [SPO_A]), (f"review:{REV_B}", [SPO_B]), ("cross-spo", [CROSS]),
+                           (f"review:{mod.CROSS_REVIEW}#r1", [CROSS]), ("gate:Step A3", [SPO_A])):
+            self.sdone(unit, outs)
+        self.write(SPO_A, "rewritten")
+        with mock.patch.object(mod, "_save", wraps=mod._save) as save:
+            r = self.finish("a", changed=[SPO_A], rewrite=True)
+        self.assertEqual(save.call_count, 1)
+        self.assertEqual(r["status"]["done"], ["scope", f"review:{REV_B}", "spo:a"])
+        self.assertEqual(sorted(r["dropped"]), sorted(["cross-spo", f"review:{REV_A}", f"review:{mod.CROSS_REVIEW}#r1",
+                                                       "gate:Step A3"]))
+
+    def test_propagation_scope_keeps_cross_and_its_sha(self):
+        self.finish("a")
+        self.write(CROSS, "c")
+        self.sdone("cross-spo", [CROSS], [SPO_A])
+        self.write(SPO_A, "rewritten")
+        r = self.finish("a", scope="propagation", rewrite=True)
+        self.assertEqual(r["dropped"], [])
+        self.assertIn("cross-spo", r["status"]["done"])
+        self.assertEqual(r["status"]["notes"]["spo:a"], {"cross_sha": ""})
+
+    def test_drop_scopes_match_skill_table(self):
+        skill = (Path(mod.__file__).resolve().parents[2] / "xddp-04-specout" / "SKILL.md").read_text(encoding="utf-8")
+        for scope, head in (("document", "| Step A-Document で"), ("propagation", "| 伝播の後の仕上げで")):
+            row = next(ln for ln in skill.split("\n") if ln.startswith(head)).split("|")
+            table = [[c.strip("`") for c in re.findall(r"`[^`]+`", row[i])] for i in (2, 3)]
+            names, prefixes = mod.SPO_DROP_SCOPES[scope]
+            prefixes = [p.format(repo_review="{その repo のレビューファイル}", cross_review="{cross のレビューファイル}")
+                        for p in prefixes]
+            self.assertEqual(table, [list(names), prefixes], scope)
+
+    def test_cross_sha_ignores_audit_note(self):
+        self.assertEqual(mod.cross_sha(self.cr), "")
+        self.write(CROSS, "# c\n\nbody\n")
+        sha = mod.cross_sha(self.cr)
+        self.write(CROSS, "# c\n\nbody\n\n\n" + mod.CROSS_AUDIT_HEADING + "（自動追記・Step A-cross-propagate）\n- x\n")
+        self.assertEqual(mod.cross_sha(self.cr), sha)
+        self.write(CROSS, "# c\n\nbody2\n")
+        self.assertNotEqual(mod.cross_sha(self.cr), sha)
+        # 見出しは cross-propagation.md と同じ
+        doc = (Path(mod.__file__).resolve().parents[2] / "xddp-04-specout" / "cross-propagation.md").read_text(encoding="utf-8")
+        self.assertIn(mod.CROSS_AUDIT_HEADING, doc)
+
+    # cross-spo を補う
+    def _made_cross(self):
+        self.finish("a")
+        self.finish("b")
+        self.write(CROSS, "made after finish")
+
+    def test_fill_cross_spo(self):
+        self._made_cross()
+        self.assertEqual(self.fill()["recorded"], ["cross-spo"])
+        st = self.status()
+        self.assertEqual((st["notes"]["cross-spo"], st["outputs_changed"], st["inputs_changed"]), ({"has_cross": True}, [], []))
+        self.assertEqual(self.fill()["recorded"], [])
+        self.write(SPO_B, "x")
+        self.assertEqual(self.status()["inputs_changed"], [SPO_B])       # 入力は対象の repo の SPO
+
+    def test_fill_cross_spo_refuses(self):
+        def refused(prepare, row="✅ 完了"):
+            self.sdone("scope", stdin='{"repos": ["a", "b"]}', init=True)
+            for rel in (SPO_A, SPO_B):
+                self.write(rel, rel)
+            (self.cr / CROSS).unlink(missing_ok=True)
+            prepare()
+            before = self.status()
+            self.assertEqual(self.fill(row=row)["recorded"], [])
+            self.assertEqual(self.status(), before)
+
+        def not_remade():                                               # 仕上げの後に作り直されていない（監査記録だけ足された）
+            self.write(CROSS, "old")
+            self.finish("a"), self.finish("b")
+            self.write(CROSS, "old\n\n" + mod.CROSS_AUDIT_HEADING + "\n- x\n")
+
+        def begun():
+            self._made_cross()
+            self.run_ok("begin", "--unit", "cross-spo", "--notes-stdin", step="4a", stdin='{"keep_previous": "yes"}')
+
+        def reviewed():
+            self._made_cross()
+            self.sdone(f"review:{REV_B}#r1", [SPO_B])
+
+        def edited():
+            self._made_cross()
+            self.write(SPO_B, "human")
+
+        def gated():
+            self._made_cross()
+            self.sdone("gate:Step A3", [SPO_A])
+
+        refused(self._made_cross, row="🔄 進行中")
+        refused(self._made_cross, row=None)
+        for prepare in (not_remade, begun, reviewed, edited, gated, lambda: self.write(CROSS, "no spo record")):
+            refused(prepare)
+
+    # 前の回の修正を補う
+    def test_fill_previous_fix(self):
+        self.finish("a")
+        unit = f"review:{REV_A}#f1"
+        self.write(REV_A, "**レビュー回数：** 1回目  ")
+        self.assertEqual(self.fill(n=1)["recorded"], [])                 # 1回目のレビューの前
+        self.assertEqual(self.fill(n=3)["recorded"], [])                 # 回数が合わない
+        self.write(SPO_A, "fixed")
+        self.assertEqual(self.fill(n=2)["recorded"], [unit])
+        self.assertEqual(self.status()["outputs_changed"], [])
+        self.assertEqual(self.fill(n=2)["recorded"], [])
+        self.run_ok("begin", "--unit", unit, "--outputs", SPO_A, step="4a")
+        self.assertEqual(self.fill(n=2)["recorded"], [unit])             # begin だけなら補う
+        self.sdone(f"review:{REV_A}#r2", [SPO_A])
+        self.run_ok("drop", "--unit", unit, step="4a")
+        self.assertEqual(self.fill(n=2)["recorded"], [])                 # 後の記録がある
+
+    def test_cross_spo_commands_in_skill_run(self):
+        """SKILL.md に書いた `cross-spo` の記録のコマンドが、空白を含むパスでもそのまま動く。"""
+        skills = Path(mod.__file__).resolve().parents[2]
+        text = (skills / "xddp-04-specout" / "SKILL.md").read_text(encoding="utf-8")
+        commands = re.findall(r"```bash\n(PY=.*--unit cross-spo.*)\n```", text)
+        self.assertEqual(len(commands), 2)
+        self.write(CROSS, "c")
+        for command, has_cross in zip(commands, (True, False)):
+            command = re.sub(r"\{各 repo の [^\n]*? を空白区切り\}", f'"{SPO_A}" "{SPO_B}"', command)
+            command = command.replace("{CR_PATH}", str(self.cr)).replace("{CR}", "CR-1")
+            command = command.replace("~/.claude/skills/xddp-common/scripts/xddp_resume.py", f'"{mod.__file__}"')
+            r = subprocess.run(["sh", "-c", command], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            data = json.loads((self.cr / ".step-resume-4a.json").read_text(encoding="utf-8"))
+            unit = next(u for u in data["units"] if u["unit"] == "cross-spo")
+            self.assertEqual((unit["notes"], sorted(unit["outputs"]), sorted(unit["inputs"])),
+                             ({"has_cross": has_cross}, [CROSS] if has_cross else [], [SPO_A, SPO_B]))
+
+    def test_errors_without_record(self):
+        self.run_ok("clear", step="4a")
+        for call in (lambda: self.finish("a"), self.fill, lambda: mod.specout_changed(self.cr, "a")):
+            self.assertRaises(mod.ResumeError, call)
 
 
 if __name__ == "__main__":

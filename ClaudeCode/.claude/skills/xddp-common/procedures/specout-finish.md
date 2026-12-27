@@ -12,22 +12,25 @@ repo 1つの SPO を、下調べの資料と**採用した波紋調査の合算*
 採用した調査のシードは `assemble-spo` が加える）, `XDDP_DIR`, `DOCS`, `EXCLUDE_PATTERNS`, `INCLUDE_EXTENSIONS`,
 `SPECOUT_MAX_FILES_PER_MODULE`, `SPECOUT_MAX_AFFECTED_FILES`, `EFFECTIVE_DIAGRAM_LEVEL`, `EFFECTIVE_SEQUENCE_LEVELS`,
 `EFFECTIVE_SPO_DETAIL_LEVEL`（"## Specout Doc Levels" の返り値）, `RERUN_COMMAND`（止まったときに人が再実行するコマンド）, `TODAY`,
-`SPECOUT_SLICE`, `SPECOUT_SLICE_PYTHON_BIN`, `SPECOUT_SLICE_H_AS`, `DESIGN_COCHANGE_MIN_FIELDS`, `DESIGN_COCHANGE_MAX_DEPTH`（手順4.9.1 の影響仮説の再検査で使う）
+`SPECOUT_SLICE`, `SPECOUT_SLICE_PYTHON_BIN`, `SPECOUT_SLICE_H_AS`, `DESIGN_COCHANGE_MIN_FIELDS`, `DESIGN_COCHANGE_MAX_DEPTH`（手順4.9.1 の影響仮説の再検査で使う）,
+`RESUME_CR_PATH`・`RESUME_SCOPE`（任意。工程4a の Step A-Document だけが渡す。再開の記録の `spo:{repo}` をスクリプトに記録させる）
 
 **Output:** `FINISH_STATUS`（`ok` / `stopped`）, `REWRITTEN_SECTIONS`（スクリプト・document agent が書き直した SPO の節）,
-`SPO_BACKUP`（退避した SPO のパス。無ければ空）, `ADOPTED_RUNS`（採用した調査の名前）
+`SPO_BACKUP`（退避した SPO のパス。無ければ空）, `ADOPTED_RUNS`（採用した調査の名前）,
+`RESUME_STATE`（手順8 の stdout の `resume`。`RESUME_CR_PATH` が渡されなかったとき・失敗したときは空）
 
 Let `OUT` = `{CR_PATH}/04_specout/{repo}`、`WORK` = `{OUT}/work`、
 `PY` = `command -v python3 || command -v python` の結果、`BFS` = `~/.claude/skills/xddp-04-specout/scripts/specout_bfs.py`、
 `TPL` = `--repo-dir {OUT} --repo-path {REPOS_MAP[repo]} --repo {repo} --output-dir {OUT} --summary-template ~/.claude/skills/xddp-04-specout/templates/04_specout-summary-template.md --module-template ~/.claude/skills/xddp-04-specout/templates/04_specout-module-template.md --max-files-per-module {SPECOUT_MAX_FILES_PER_MODULE} --detail-level {SPO_DETAIL_LEVEL} --cr {CR} --today {TODAY}`
 （`{SPO_DETAIL_LEVEL}` は `EFFECTIVE_SPO_DETAIL_LEVEL` を `--detail-level` の値へ写したもの: `full` → `standard`、`brief` → `brief`）、
+`RES` = `RESUME_CR_PATH` が渡されたら `--resume-cr-path "{RESUME_CR_PATH}" --resume-scope {RESUME_SCOPE}`、渡されなければ空、
 `DOC_IN` = `--crs-file {CR_PATH}/03_change-requirements/CRS-{CR}.md --entry-points '{ENTRY_POINTS をカンマ区切り}' --metrics {CR_PATH}/metrics.jsonl`。
 以降の Bash 呼び出しで、スクリプトが見つからない場合は setup.sh の実行を案内して停止し、exit 非0（下記で別の扱いを定めた終了コードを
 除く）の場合は stderr を表示して `FINISH_STATUS` = `stopped` で呼び出し元へ戻る。止まった後の再開は「### 途中で止まった場合」。
 
 **Process:**
 
-0. **開始の記録と SPO の退避** — Run via Bash: `"$PY" "$BFS" finish-record --repo-dir {OUT} --status running --today {TODAY}`。
+0. **開始の記録と SPO の退避** — Run via Bash: `"$PY" "$BFS" finish-record --repo-dir {OUT} --status running --today {TODAY} {RES}`。
    `{OUT}/SPO-{CR}.md` があれば `{WORK}/spo-backup/SPO-{CR}-{日時（YYYYmmddHHMMSS）}.md` に写し、`SPO_BACKUP` = そのパス
    （人が直した欄が書き直されても差分で確かめられるように）。Run via Bash: `"$PY" "$BFS" run-list --repo-dir {OUT}` →
    `ADOPTED_RUNS` = stdout の `adopted_runs`（`adopted_unreadable` が空でなければ、その調査を `/xddp-investigate {CR} unadopt --name {名前}`
@@ -158,7 +161,7 @@ Let `OUT` = `{CR_PATH}/04_specout/{repo}`、`WORK` = `{OUT}/work`、
      CR: {CR}, CR_PATH: {CR_PATH}, repo: {repo}, run: {名前}, SPECOUT_MAX_AFFECTED_FILES: {SPECOUT_MAX_AFFECTED_FILES}, ONLY_SUMMARY: true
    失敗しても止まらず、警告だけを出す。
 
-8. **成功の記録** — Run via Bash: `"$PY" "$BFS" finish-record --repo-dir {OUT} --status ok --today {TODAY}`。
+8. **成功の記録** — Run via Bash: `"$PY" "$BFS" finish-record --repo-dir {OUT} --status ok --today {TODAY} {RES}`。`RESUME_STATE` = stdout の `resume`（stderr に ⚠️ があれば人に示す）。
    `FINISH_STATUS` = `ok`。`REWRITTEN_SECTIONS` = 手順5 の `sections_written`（スクリプトが書く節。§5.8 を含む）と、document agent を起動した場合は LLM が書く欄
    （§2〜§4・§5.3・§5.4・§5.6・§5.7・§7・§9 の document agent の行・§10）。
 

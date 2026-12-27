@@ -5801,6 +5801,7 @@ class RippleTraceTest(_DocBase):
                     cmd = cmd.replace("{TPL}", "--repo-dir x --repo-path x --repo r --output-dir x --summary-template x "
                                                 "--module-template x --max-files-per-module 1 --cr C --today t")
                     cmd = cmd.replace("{DOC_IN}", "--crs-file x --entry-points ''")
+                cmd = cmd.replace("{RES}", "--resume-cr-path x --resume-scope document")
                 # 置き換え先は整数の引数にも通る値（choices の引数は下で有効な値にする）
                 cmd = re.sub(r"\{[^{}]*\}", "1", re.sub(r"\{[^{}]*\}", "1", cmd))
                 cmd = cmd.replace("[", "").replace("]", "").split(" > ")[0]
@@ -8117,6 +8118,74 @@ class RippleRunsTest(_DocBase):
         self.assertFalse(needed())
         self._cmd("run-unadopt", "initial", "--by", "human", "--today", "t")
         self.assertTrue(needed())                                                     # 採用の集合が違う
+
+    def test_finish_record_updates_resume_record(self):
+        sys.path.insert(0, str(Path(mod.__file__).resolve().parents[2] / "xddp-common" / "scripts"))
+        import xddp_resume as XR
+        cr = self.root / "CR 1"
+        out = cr / "04_specout" / "svc"
+        shutil.copytree(self.out, out)
+        spo, rec = out / "SPO-CR-1.md", out / "work" / "specout-finish.json"
+        spo.write_text("v1", encoding="utf-8")
+        base = ["finish-record", "--repo-dir", str(out), "--today", "t"]
+        res = ["--resume-cr-path", str(cr), "--resume-scope", "document"]
+        rel = "04_specout/svc/SPO-CR-1.md"
+        review = f"review:{XR.specout_review('svc')}"
+        read = lambda: json.loads(rec.read_text(encoding="utf-8"))  # noqa: E731
+        status = lambda: XR.compute_status(cr, "4a")[0]  # noqa: E731
+
+        def xr(*argv):
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(XR.main([argv[0], "--cr-path", str(cr), "--step", "4a", *argv[1:]]), 0)
+
+        # 再開の記録が無い: 仕上げは成功し、resume は空
+        self._run(base + ["--status", "running", *res])
+        code, r, err = self._run_exit(base + ["--status", "ok", *res])
+        self.assertEqual((code, r["resume"], read()["status"]), (0, {}, "ok"))
+        self.assertIn("⚠️", err)
+        # 引数が無ければ、記録に触れず、出力も今までと同じ
+        xr("init", "--profile", "full", "--mode", "change")
+        self._run(base + ["--status", "running"])
+        self.assertEqual(read(), {"status": "running", "date": "t"})
+        self.assertNotIn("resume", self._run(base + ["--status", "ok"]))
+        self.assertEqual(status()["done"], [])
+        plain = read()
+        # 記録する。ok の記録の中身は今までと同じ
+        self._run(base + ["--status", "running", *res])
+        self.assertEqual(self._run(base + ["--status", "ok", *res])["resume"]["result"], "recorded")
+        self.assertEqual((status()["done"], read()), (["spo:svc"], plain))
+        # 人の直し: 途中で止まって再実行しても引き継ぎ、記録しない
+        xr("done", "--unit", review, "--outputs", rel)
+        spo.write_text("human", encoding="utf-8")
+        self._run(base + ["--status", "running", *res])
+        self._run(base + ["--status", "running", *res])
+        self.assertEqual(read()["resume_changed"], [rel])
+        self.assertEqual(self._run(base + ["--status", "ok", *res])["resume"]["result"], "not_recorded")
+        self.assertEqual(status()["outputs_changed"], [rel])
+        # LLM の欄の書き直し: 途中で止まっても印を引き継ぎ、取り消してから記録する
+        self._run(base + ["--status", "running", *res])
+        mod._mark_llm_rewrite(out)
+        self._run(base + ["--status", "running", *res])
+        self.assertTrue(read()["llm_rewrite"])
+        # 再開の記録を保存した後、ok にする前に止まっても、次の実行がやり直せる
+        with patch.object(mod, "_write_text", side_effect=OSError("stop")), self.assertRaises(OSError):
+            mod.cmd_finish_record(mod.build_parser().parse_args(base + ["--status", "ok", *res]))
+        self.assertEqual((read()["status"], read()["llm_rewrite"], status()["done"]), ("running", True, ["spo:svc"]))
+        r = self._run(base + ["--status", "ok", *res])["resume"]
+        self.assertEqual((r["result"], status()["done"], status()["outputs_changed"]), ("recorded", ["spo:svc"], []))
+        self.assertEqual(read(), plain)
+        # 記録の保存に失敗した・記録が壊れている: 仕上げは成功し、resume は空
+        resume_file = cr / ".step-resume-4a.json"
+        with patch.object(XR, "_save", side_effect=OSError("full")):
+            code, r, err = self._run_exit(base + ["--status", "ok", *res])
+        self.assertEqual((code, r["resume"]), (0, {}))
+        self.assertIn("⚠️", err)
+        resume_file.write_text("{broken", encoding="utf-8")
+        code, r, err = self._run_exit(base + ["--status", "ok", *res])
+        self.assertEqual((code, r["resume"], resume_file.read_text(encoding="utf-8")), (0, {}, "{broken"))
+        mod._mark_llm_rewrite(out)                                                    # ok の後は印を付けない
+        self.assertEqual(read(), plain)
+        self.assertEqual(self._run_exit(base + ["--status", "ok", "--resume-cr-path", str(cr)])[0], 2)
 
     # 合算
     def _second_run(self):

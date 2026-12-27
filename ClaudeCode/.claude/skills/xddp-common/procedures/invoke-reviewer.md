@@ -21,6 +21,8 @@
 - `METRICS_TARGET`（任意）: `record --target` にそのまま渡す識別子文字列
 - `CROSS_GATE`（任意。`DOCUMENT_TYPE` = `SPO` のときだけ使う。`stop` か `warn`。default: `stop`）: cross SPO が未作成のときに
   レビューを止めるか、警告して続けるか。`/xddp-review` だけが `warn` を渡す
+- `RESUME_RECORD`（任意。`DOCUMENT_TYPE` = `SPO` のときだけ使う。default: `false`）: `true` なら、機械検査が、再開の記録の漏れを補う。
+  工程4a の repo ごとのレビューループだけが渡す
 
 **Process:**
 1. Run via Bash:
@@ -29,7 +31,8 @@
      （TARGET_FILES が指定されている場合）--files {TARGET_FILES をカンマ区切りで展開} \
      （TARGET_FILE が指定されている場合）--file {TARGET_FILE} \
      --doc-type {DOCUMENT_TYPE} \
-     （DOCUMENT_TYPE が SPO の場合のみ）--cross-gate {CROSS_GATE}
+     （DOCUMENT_TYPE が SPO の場合のみ）--cross-gate {CROSS_GATE} \
+     （RESUME_RECORD が true の場合のみ）--resume-round {REVIEW_ROUND}
    ```
    → 結果 JSON を `LINT_RESULTS` とする。スクリプトが見つからない場合は setup.sh 実行を案内して停止する。
    **終了コード 3、または JSON の `ok` が `false`（cross SPO が未作成）の場合は、手順 2 に進まず（レビュアーを起動せず）停止する。** stderr を表示し、

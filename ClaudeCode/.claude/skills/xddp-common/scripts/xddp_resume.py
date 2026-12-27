@@ -51,7 +51,8 @@ Output: 成功時は stdout に JSON 1オブジェクト（{"ok": true, ...}）�
 Exit codes: 0=成功（記録が無い・壊れているときの status も 0）／1=実行時の誤り（CR フォルダが無い・記録が無いか壊れている・
   done の出力が無い・書き込めない等）／2=引数の誤り
 
-呼び出し元（import する）: `xddp_progress.py`（entry と、工程の完了時の記録の削除）
+呼び出し元（import する）: `xddp_progress.py`（entry と、工程の完了時の記録の削除）、`specout_bfs.py finish-record`（工程4a の
+  `spo:{repo}` の取り消しと記録。finish_spo）、`artifact_lint.py --resume-round`（工程4a の漏れた記録を補う。fill_specout_gaps）
 """
 
 import argparse
@@ -59,6 +60,7 @@ import datetime
 import hashlib
 import json
 import os
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -409,6 +411,167 @@ def cmd_digest(args) -> dict:
         entries[name.as_posix()] = _sha256(path)
     text = json.dumps(sorted(entries.items()), ensure_ascii=False)
     return {"digest": hashlib.sha256(text.encode("utf-8")).hexdigest(), "files": len(entries)}
+
+
+# -- 工程4a（スクリプトが記録する単位） ----------------------------------------------------------
+# 照合（_compare）はファイルごとに最後の記録とだけ比べる。人が直した成果物を今の内容で記録すると、直しが outputs_changed から
+# 消えて AI レビューを通らなくなるので、直しを隠す記録はしない。
+
+SPECOUT_STEP = "4a"
+SPECOUT_DIR = "04_specout"
+CROSS_UNIT = "cross-spo"
+CROSS_REVIEW = f"{SPECOUT_DIR}/cross/review/04_specout-cross-review.md"
+# cross-propagation.md が cross SPO の末尾に足す監査記録の見出し
+CROSS_AUDIT_HEADING = "## 追加探索の実施記録"
+# LLM の欄が書き直されたときに取り消す単位（名前, 名前の先頭）。xddp-04-specout/SKILL.md「取り消す範囲」の表の1・2行目と同じにする
+SPO_DROP_SCOPES = {
+    "document": ((CROSS_UNIT, "hypotheses", "crs-update"), ("review:{repo_review}", "review:{cross_review}", "gate:", "final:")),
+    "propagation": (("hypotheses", "crs-update"), ("review:{repo_review}", "gate:", "final:")),
+}
+REVIEW_COUNT_RE = re.compile(r"レビュー回数[^0-9\n]*(\d+)")
+
+
+def specout_review(repo: str) -> str:
+    return f"{SPECOUT_DIR}/{repo}/review/04_specout-review.md"
+
+
+def specout_outputs(cr_path, repo: str) -> list:
+    """`SPO(repo)`（SPO・funcmap・modules/ 配下の .md のうちある物）の、CR フォルダからの相対パス。"""
+    root = Path(cr_path)
+    d = root / SPECOUT_DIR / repo
+    files = [p for p in sorted(d.glob("SPO-*.md")) if not p.name.endswith("-hypotheses.md")]
+    files += sorted((d / "modules").rglob("*.md"))
+    return [p.relative_to(root).as_posix() for p in files if p.is_file()]
+
+
+def _cross_spo(root: Path):
+    """cross SPO の相対パス（無ければ None）。"""
+    found = sorted((root / SPECOUT_DIR / "cross").glob("SPO-*-cross.md"))
+    return found[0].relative_to(root).as_posix() if found else None
+
+
+def cross_sha(cr_path) -> str:
+    """cross SPO の SHA-256（無ければ空文字列）。伝播が末尾に足す監査記録と、残りの末尾の空白・改行は除いて求める。"""
+    root = Path(cr_path)
+    rel = _cross_spo(root)
+    if rel is None:
+        return ""
+    lines = (root / rel).read_text(encoding="utf-8").split("\n")
+    end = next((i for i, ln in enumerate(lines) if ln.startswith(CROSS_AUDIT_HEADING)), len(lines))
+    return hashlib.sha256("\n".join(lines[:end]).rstrip().encode("utf-8")).hexdigest()
+
+
+def _changed_files(cr_path) -> set:
+    """記録の後に変わったファイル（出力・入力とも）。"""
+    st = compute_status(cr_path, SPECOUT_STEP)[0]
+    return set(st["outputs_changed"]) | set(st["inputs_changed"])
+
+
+def specout_changed(cr_path, repo: str) -> list:
+    """`SPO(repo)` のうち、最後の記録から変わっているもの（仕上げの前に呼べば、人の直し）。"""
+    _load_for_write(cr_path, SPECOUT_STEP)
+    return sorted(set(specout_outputs(cr_path, repo)) & _changed_files(cr_path))
+
+
+def finish_spo(cr_path, repo: str, scope: str, changed: list, llm_rewrite: bool) -> dict:
+    """SPO の仕上げの成功を記録する。LLM の欄が書き直されていれば、取り消し（SPO_DROP_SCOPES）と記録を1回の保存で行う
+    （記録だけが残って止まると、書き直された SPO のレビューが飛ばされるため）。書き直されず、仕上げの前に人の直し（changed）が
+    あれば記録しない。`cross_sha` は、cross SPO が仕上げの後に作り直されたかを fill_specout_gaps が見分けるために残す。"""
+    root = Path(cr_path)
+    unit = f"spo:{repo}"
+    data = _load_for_write(root, SPECOUT_STEP)
+    if changed and not llm_rewrite:
+        return {"unit": unit, "result": "not_recorded", "changed": sorted(changed), "dropped": [],
+                "status": compute_status(root, SPECOUT_STEP)[0]}
+    outputs = {rel: _sha256(root / rel) for rel in specout_outputs(root, repo)}
+    if not outputs:
+        raise ResumeError(f"SPO がありません（{unit} を記録しませんでした）: {SPECOUT_DIR}/{repo}")
+    before = next((u for u in data["units"] if u["unit"] == unit), None)
+    notes = {"cross_sha": cross_sha(root)} if scope == "document" else (before or {}).get("notes")
+    dropped = []
+    if llm_rewrite:
+        names, prefixes = SPO_DROP_SCOPES[scope]
+        prefixes = tuple(p.format(repo_review=specout_review(repo), cross_review=CROSS_REVIEW) for p in prefixes)
+        dropped = [u["unit"] for u in data["units"] if u["unit"] in names or u["unit"].startswith(prefixes)]
+        data["units"] = [u for u in data["units"] if u["unit"] not in dropped]
+    _put(data, {"unit": unit, "state": "done", "outputs": outputs, "inputs": {}, "input_dirs": {}, "notes": notes})
+    _save(root, SPECOUT_STEP, data)
+    return {"unit": unit, "result": "recorded", "changed": [], "dropped": dropped,
+            "status": compute_status(root, SPECOUT_STEP)[0]}
+
+
+def _cross_gap_reason(root: Path, data: dict, cross_row, inputs: list) -> str:
+    """`cross-spo` を補えない理由（補えるなら空）。"""
+    units = data["units"]
+    rel = _cross_spo(root)
+    if any(u["unit"] == CROSS_UNIT for u in units):
+        return "記録がある"
+    if rel is None or not (cross_row or "").startswith("✅"):
+        return "cross SPO が無いか、progress.md の cross 行が ✅ でない"
+    before = [u["notes"]["cross_sha"] for u in units
+              if u["unit"].startswith("spo:") and "cross_sha" in (u.get("notes") or {})]
+    if not before or cross_sha(root) in before:
+        return "SPO の仕上げの後に cross SPO が作られたと確かめられない"
+    if any(u["unit"].startswith("review:") and set(inputs) & set(u["outputs"]) for u in units):
+        return "入力になる SPO のレビューの記録がある"
+    if {rel, *inputs} & _changed_files(root):
+        return "記録の後に直された SPO がある"
+    return ""
+
+
+def _fix_gap_reason(root: Path, data: dict, review: str, n: int) -> str:
+    """`review:{review}#f{n}`（n 回目の修正）を補えない理由（補えるなら空）。"""
+    if n < 1:
+        return "1回目のレビュー"
+    path = root / review
+    m = REVIEW_COUNT_RE.search(path.read_text(encoding="utf-8")) if path.is_file() else None
+    if m is None or int(m.group(1)) != n:
+        return f"レビューファイルの「レビュー回数」が {n} でない"
+    for u in data["units"]:
+        if u["unit"] == f"review:{review}":
+            return "レビューループ全体の記録がある"
+        later = re.fullmatch(re.escape(f"review:{review}") + r"#([rf])(\d+)", u["unit"])
+        if later and (int(later.group(2)) > n or (later.group(1) == "f" and int(later.group(2)) == n
+                                                  and u["state"] == "done")):
+            return "記録がある"
+    return ""
+
+
+def fill_specout_gaps(cr_path, repo: str, review_round: int, cross_row) -> dict:
+    """工程4a の repo ごとのレビューループで、`review_round` 回目のレビューの直前に、漏れた記録（`cross-spo` と、前の回の修正
+    `#f{n}`）を補う。`#f{n}` を記録しても続きは次の回のレビューから始まるので、人の直しもレビューされる。"""
+    root = Path(cr_path)
+    data = _load_for_write(root, SPECOUT_STEP)
+    if any(u["unit"].startswith("gate:") for u in data["units"]):
+        return {"recorded": [], "skipped": [{"unit": "*", "reason": "人レビューのゲートの記録がある"}]}
+    scope = next((u.get("notes") or {} for u in data["units"] if u["unit"] == "scope"), {})
+    spos = [p for p in sorted((root / SPECOUT_DIR).glob("*/SPO-*.md"))
+            if p.parent.name != "cross" and not p.name.endswith(("-funcmap.md", "-hypotheses.md"))]
+    repos = scope.get("repos")
+    inputs = [p.relative_to(root).as_posix() for p in spos if not isinstance(repos, list) or p.parent.name in repos]
+    review = specout_review(repo)
+    n = review_round - 1
+    fix_unit = f"review:{review}#f{n}"
+    recorded, skipped = [], []
+
+    def put(unit, outputs, inputs_, notes):
+        _put(data, {"unit": unit, "state": "done", "outputs": {r: _sha256(root / r) for r in outputs},
+                    "inputs": {r: _sha256(root / r) for r in inputs_}, "input_dirs": {}, "notes": notes})
+        recorded.append(unit)
+
+    reason = _cross_gap_reason(root, data, cross_row, inputs)
+    if reason:
+        skipped.append({"unit": CROSS_UNIT, "reason": reason})
+    else:
+        put(CROSS_UNIT, [_cross_spo(root)], inputs, {"has_cross": True})
+    reason = _fix_gap_reason(root, data, review, n)
+    if reason:
+        skipped.append({"unit": fix_unit, "reason": reason})
+    else:
+        put(fix_unit, [*specout_outputs(root, repo), review], [], (_begun(data, fix_unit) or {}).get("notes"))
+    if recorded:
+        _save(root, SPECOUT_STEP, data)
+    return {"recorded": recorded, "skipped": skipped}
 
 
 def build_parser() -> argparse.ArgumentParser:

@@ -76,6 +76,7 @@ Usage:
   python3 specout_bfs.py run-reset --repo-dir OUTPUT_DIR --run NAME --today TODAY
   python3 specout_bfs.py run-list --repo-dir OUTPUT_DIR
   python3 specout_bfs.py finish-record --repo-dir OUTPUT_DIR --status running|ok --today TODAY
+      [--resume-cr-path CR_PATH --resume-scope document|propagation]
   python3 specout_bfs.py finish-needed --repo-dir OUTPUT_DIR
   python3 specout_bfs.py doc-targets (--path STATE_JSON | --repo-dir OUTPUT_DIR [--repo-path REPO_PATH])
       [--ledger LEDGER_MD] [--memo MEMO_MD]
@@ -5052,16 +5053,61 @@ def _docs_sha256(repo_dir: Path) -> dict:
     return {"ledger": _file_sha256(work / LEDGER_FILE), "request_log": _file_sha256(work / DOC_REQUEST_LOG_FILE)}
 
 
+def _read_finish_record(repo_dir: Path) -> dict:
+    """SPO の仕上げの記録（無い・読めなければ空の dict）。"""
+    try:
+        record = json.loads(_finish_record_path(repo_dir).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return record if isinstance(record, dict) else {}
+
+
+def _resume_call(label: str, func):
+    """工程4a の再開の記録（xddp_resume.py）を扱う。失敗しても仕上げは止めず、⚠️ を stderr に出して None を返す。"""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "xddp-common" / "scripts"))
+    import xddp_resume as XR
+    try:
+        return func(XR)
+    except (XR.ResumeError, XR.UsageError, OSError, ValueError) as e:
+        print(f"⚠️ 再開の記録の{label}に失敗しました（SPO の仕上げは続けます）: {e}", file=sys.stderr)
+        return None
+
+
+def _mark_llm_rewrite(repo_dir: Path) -> None:
+    """仕上げの途中（running）なら、LLM の欄を書き直すことを残す（finish-record の ok が、取り消す単位を決めるのに使う）。"""
+    record = _read_finish_record(repo_dir)
+    if record.get("status") == "running" and not record.get("llm_rewrite"):
+        _write_text(_finish_record_path(repo_dir), json.dumps({**record, "llm_rewrite": True}, ensure_ascii=False) + "\n")
+
+
 def cmd_finish_record(args) -> None:
     """SPO の仕上げの開始（running）と成功（ok。採用した調査の名前の集合と、台帳・依頼調査の記録の SHA-256 も）を
-    `work/specout-finish.json` に書く。"""
+    `work/specout-finish.json` に書く。
+    `--resume-cr-path`（工程4a だけが渡す）があれば、再開の記録の `spo:{repo}` も扱う。running は、人が直した SPO を
+    `resume_changed` に残す（前の仕上げが途中なら、前の値と合わせ、`llm_rewrite` を引き継ぐ）。ok は、取り消しと記録を行い、
+    結果を stdout の `resume` に返す（失敗したら空）。再開の記録を先に保存し、その後に ok にする（間で止まってもやり直せる）。"""
+    if bool(args.resume_cr_path) != bool(args.resume_scope):
+        print("finish-record: --resume-cr-path と --resume-scope は組で渡してください", file=sys.stderr)
+        sys.exit(EXIT_USAGE)
     repo_dir = Path(args.repo_dir)
+    prev = _read_finish_record(repo_dir)
+    prev = prev if prev.get("status") == "running" else {}
     record = {"status": args.status, "date": args.today}
+    extra = {}
+    if args.resume_cr_path and args.status == "running":
+        changed = _resume_call("確認", lambda XR: XR.specout_changed(args.resume_cr_path, repo_dir.resolve().name)) or []
+        record["resume_changed"] = sorted({*changed, *(prev.get("resume_changed") or [])})
+        if prev.get("llm_rewrite"):
+            record["llm_rewrite"] = True
+    elif args.resume_cr_path:
+        extra["resume"] = _resume_call("更新", lambda XR: XR.finish_spo(
+            args.resume_cr_path, repo_dir.resolve().name, args.resume_scope, prev.get("resume_changed") or [],
+            bool(prev.get("llm_rewrite")))) or {}
     if args.status == "ok":
         record["adopted_runs"] = sorted(_adopted_names(_load_runs(repo_dir)))
         record["docs_sha256"] = _docs_sha256(repo_dir)
     _write_text(_finish_record_path(repo_dir), json.dumps(record, ensure_ascii=False) + "\n")
-    print(json.dumps({"ok": True, **record}, ensure_ascii=False))
+    print(json.dumps({"ok": True, **record, **extra}, ensure_ascii=False))
 
 
 def cmd_finish_needed(args) -> None:
@@ -8407,6 +8453,8 @@ def cmd_assemble_spo(args) -> None:
     inputs_changed = fingerprint != _saved_fingerprint(work)
     doc_agent_needed = inputs_changed or not (out_dir / f"SPO-{args.cr}-funcmap.md").is_file()
     ctx["doc_agent_needed"] = doc_agent_needed
+    if doc_agent_needed:
+        _mark_llm_rewrite(out_dir)
     new_text, written, missing = _assemble_summary("\n".join(lines), summary, data, args, ctx)
     if args.hypotheses_section_file:
         spo_lines = new_text.split("\n")
@@ -9178,6 +9226,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_fr.add_argument("--repo-dir", required=True)
     p_fr.add_argument("--status", required=True, choices=["running", "ok"])
     p_fr.add_argument("--today", required=True)
+    p_fr.add_argument("--resume-cr-path", default=None)
+    p_fr.add_argument("--resume-scope", choices=["document", "propagation"], default=None)
     p_fr.set_defaults(func=cmd_finish_record)
 
     p_fn = sub.add_parser("finish-needed")

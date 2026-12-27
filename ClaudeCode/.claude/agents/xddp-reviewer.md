@@ -135,7 +135,7 @@ You will receive:
   such as `…010・.020`) and I3 (IDs with this CR's prefix that the CRS does not define). I3 does not look at
   変更履歴 sections or at IDs that appear in the CRS 変更履歴 (deleted IDs are handled by the CRS deletion
   propagation), and I1/I3 allow IDs that appear in the CR's requirement documents (`01_requirements/*.md`).
-  Among fenced code blocks, only Mermaid blocks are checked. `cross_gate`（SPO のみ）is a gate status for the caller, not a finding — do not transcribe it. Treat every other item found in `LINT_RESULTS` as a confirmed finding — transcribe it
+  Among fenced code blocks, only Mermaid blocks are checked. `cross_gate`（SPO のみ）is a gate status for the caller, not a finding — do not transcribe it. `resume_record`（SPO のみ）is a log of resume bookkeeping, not a finding — do not transcribe it either. Treat every other item found in `LINT_RESULTS` as a confirmed finding — transcribe it
   into `## 2. 指摘事項と対応内容` rather than re-deriving it yourself. For the `crs`/`ana`/`spo`/`ids` categories,
   transcribe each `error` as a 🔴-equivalent finding and each `warning` as a 🟡-equivalent finding; for
   the other categories, use 🟡（or 🔴 if it blocks downstream consumption）. This frees you to focus your

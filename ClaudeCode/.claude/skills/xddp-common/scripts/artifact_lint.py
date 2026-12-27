@@ -62,7 +62,7 @@ xddp-reviewer（AIレビュアー）へ渡す前段の機械検査。検出の�
 Usage:
   python3 artifact_lint.py --file TARGET_FILE --doc-type DOCUMENT_TYPE
   python3 artifact_lint.py --files f1,f2,... --doc-type DOCUMENT_TYPE
-  python3 artifact_lint.py --file SPO_FILE --doc-type SPO [--cross-gate {stop,warn,off}]
+  python3 artifact_lint.py --file SPO_FILE --doc-type SPO [--cross-gate {stop,warn,off}] [--resume-round N]
 
 --cross-gate（`--file` と `--doc-type SPO` の組だけ。既定 stop）: cross SPO が未作成のまま SPO のレビューを始めないための検査。
   結果は `cross_gate`（status・mode・cr・cross_row・expected）。off は検査しない（cross を作る前の SPO の仕上げ用）。
@@ -70,6 +70,10 @@ Usage:
     stop は終了コード 3、warn は 0。
   - `stale`: cross SPO はあるが、cross 行が `✅` でない（前回の実行の残りの疑い）。どのモードでも止めない。
   - `ok`・`not_applicable`（単一リポジトリ、cross SPO 自身、`04_specout/{repo}/SPO-{CR}.md` の形でないファイル）。
+
+--resume-round（`--file` と `--doc-type SPO` の組だけ。工程4a の repo ごとのレビューループだけが渡す）: N 回目のレビューの直前に、
+  再開の記録（`.step-resume-4a.json`）の漏れを `xddp_resume.py` の関数で補う。本スクリプトが成果物以外に書き込むのはこのときだけ。
+  結果は `resume_record`（`recorded`・`skipped`）。失敗しても ⚠️ を stderr に出すだけで、検査の結果と終了コードは変えない。
 
 Output: 成功時は stdout に JSON 1オブジェクト（{"ok": true, ...}）。
         失敗時（ファイル不在等）は exit code 1 + stderr にメッセージ。
@@ -1166,6 +1170,21 @@ def _cross_gate(path: Path, mode: str) -> dict:
     return result
 
 
+def _fill_resume(path: Path, review_round: int) -> dict:
+    """工程4a の再開の記録の漏れを補う。リポジトリごとの SPO（`04_specout/{repo}/SPO-….md`）だけを扱う。"""
+    path = path.resolve()
+    specout = path.parent.parent
+    if specout.name != "04_specout" or path.parent.name == "cross":
+        return {"recorded": [], "skipped": [{"unit": "*", "reason": "リポジトリごとの SPO ではない"}]}
+    import xddp_resume
+    try:
+        return xddp_resume.fill_specout_gaps(specout.parent, path.parent.name, review_round,
+                                             _step4a_cross_row(specout.parent / "progress.md")[1])
+    except (xddp_resume.ResumeError, xddp_resume.UsageError, OSError, ValueError) as e:
+        print(f"⚠️ 再開の記録の漏れを補えませんでした（検査は続けます）: {e}", file=sys.stderr)
+        return {"recorded": [], "skipped": [{"unit": "*", "reason": f"失敗: {e}"}]}
+
+
 def cmd_run(args) -> None:
     if args.files:
         paths = [Path(p.strip()) for p in args.files.split(",") if p.strip()]
@@ -1177,6 +1196,8 @@ def cmd_run(args) -> None:
         if args.doc_type == "SPO" and mode != "off":
             result["cross_gate"] = _cross_gate(Path(args.file), mode)
         blocked = mode == "stop" and result.get("cross_gate", {}).get("status") == "missing"
+        if args.resume_round is not None and not blocked:
+            result["resume_record"] = _fill_resume(Path(args.file), args.resume_round)
         print(json.dumps({"ok": not blocked, **result}, ensure_ascii=False))
         if blocked:
             print(f"cross SPO が未作成です（{result['cross_gate']['expected']}）。Step A-cross が完了していないため、"
@@ -1192,6 +1213,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--doc-type", required=True)
     parser.add_argument("--cross-gate", choices=["stop", "warn", "off"],
                         help="SPO の cross SPO 未作成の検査（--file と --doc-type SPO の組だけ。既定 stop）")
+    parser.add_argument("--resume-round", type=int, default=None,
+                        help="工程4a の再開の記録の漏れを補う（--file と --doc-type SPO の組だけ。値はレビューの回数）")
     parser.set_defaults(func=cmd_run)
     return parser
 
@@ -1201,6 +1224,8 @@ def main() -> None:
     args = parser.parse_args()
     if args.files and args.cross_gate in ("stop", "warn"):
         parser.error("--cross-gate は --file と併用してください")
+    if args.resume_round is not None and (args.files or args.doc_type != "SPO"):
+        parser.error("--resume-round は --file と --doc-type SPO と併用してください")
     try:
         args.func(args)
     except SystemExit:

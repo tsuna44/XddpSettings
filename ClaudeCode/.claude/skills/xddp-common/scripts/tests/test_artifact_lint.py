@@ -1431,6 +1431,44 @@ class SpoLintTestCase(unittest.TestCase):
         finally:
             os.chdir(cwd)
 
+    # -- --resume-round（工程4a の再開の記録の漏れを補う） ----------------------------------------
+
+    def _resume(self, spo, *argv):
+        args = mod.build_parser().parse_args(["--file", str(spo), "--doc-type", "SPO", *argv])
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            args.func(args)
+        return json.loads(out.getvalue()), err.getvalue()
+
+    def test_resume_round_fills_only_when_given(self):
+        import xddp_resume
+        spo = self._setup()
+        self._setup(repo="cross", funcmap=None)
+        review = spo.parent / "review" / "04_specout-review.md"
+        review.parent.mkdir()
+        review.write_text("**レビュー回数：** 1回目  \n", encoding="utf-8")
+        with redirect_stdout(io.StringIO()):
+            xddp_resume.main(["init", "--cr-path", str(self.cr), "--step", "4a", "--profile", "full", "--mode", "change"])
+        record = self.cr / ".step-resume-4a.json"
+        before = record.read_text(encoding="utf-8")
+        for argv in ([], ["--cross-gate", "warn"], ["--cross-gate", "off"]):
+            r, _ = self._resume(spo, *argv)
+            self.assertNotIn("resume_record", r)
+        self.assertEqual(record.read_text(encoding="utf-8"), before)
+        r, err = self._resume(spo, "--resume-round", "2")
+        self.assertEqual((r["ok"], r["resume_record"]["recorded"], err),
+                         (True, ["review:04_specout/repoA/review/04_specout-review.md#f1"], ""))
+        cross = self.cr / "04_specout" / "cross" / "SPO-CR-2026-970.md"
+        self.assertEqual(self._resume(cross, "--resume-round", "2")[0]["resume_record"]["recorded"], [])
+
+    def test_resume_round_failure_does_not_change_result(self):
+        spo = self._setup()
+        want, _ = self._resume(spo)
+        got, err = self._resume(spo, "--resume-round", "1")          # 再開の記録が無い
+        self.assertEqual(got.pop("resume_record")["recorded"], [])
+        self.assertEqual(got, want)
+        self.assertIn("⚠️", err)
+
     # -- F2・F4 の名前の照合（修飾名・種別の注記） ------------------------------------------------
 
     def test_symbol_keys(self):
