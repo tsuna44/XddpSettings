@@ -392,6 +392,65 @@ class WriteTestCase(unittest.TestCase):
         out = self.run_script("xddp_gate_snapshot.py", "diff", "--snapshot", snap, "--only", "03_change-requirements")
         self.assertFalse(json.loads(out)["changed"])
 
+    GUIDE = ("既存の処理に左右される未決は、今決めずに残せます。工程4 で母体を調べた後に決めて、"
+             "`/xddp-revise CR-T req` で反映できます。")
+    LINE = "❓ 未決の項目: 4 件（[一覧](03_change-requirements/open-items-CR-T.md)）。決まったら `/xddp-revise CR-T req` で反映"
+    LINE_GUIDE = "。既存の処理に左右されるものは、今決めずに残し、工程4 で母体を調べた後に決めてよい"
+
+    def set_progress(self, state="⬜ 未着手", mode="change", config=None):
+        mode_line = f"**開発モード：** {mode}  \n\n" if mode else ""
+        self.progress.write_text(mode_line + PROGRESS.replace("🔄 進行中", state), encoding="utf-8")
+        cfg = self.cr.parent / "xddp.config.md"
+        cfg.write_text(f"```yaml\nDEVELOPMENT_MODE: {config}\n```\n" if config else "# config\n", encoding="utf-8")
+
+    def list_and_write(self, text=None):
+        self.write(text or self.open_crs())
+        code, out, _ = self.run_main(mod, "list", "--crs-file", str(self.crs))
+        return code, json.loads(out)["note"], self.lines_in_progress()
+
+    def test_guide_before_step4(self):
+        for mode, config in (("change", None), ("defect", None), ("change", "new"), (None, "change"), (None, None)):
+            with self.subTest(mode=mode, config=config):
+                self.set_progress(mode=mode, config=config)
+                code, note, lines = self.list_and_write()
+                self.assertEqual((code, lines), (1, [self.LINE + self.LINE_GUIDE]))
+                self.assertEqual(note.split("\n")[1], self.GUIDE)
+                self.assertEqual(len(note.split("\n")), 6)
+
+    def test_no_guide_after_step4_or_in_new_mode(self):
+        cases = [dict(state=s) for s in ("✅ 完了", "🔄 進行中", "👀 レビュー待ち", "⏭️ スキップ")]
+        for case in cases + [dict(mode="new"), dict(mode="new", config="change"), dict(mode=None, config="new")]:
+            with self.subTest(**case):
+                self.set_progress(**case)
+                code, note, lines = self.list_and_write()
+                self.assertEqual((code, lines), (1, [self.LINE]))
+                self.assertNotIn("今決めず", note)
+
+    def test_no_guide_without_open_items(self):
+        self.set_progress()
+        self.assertEqual(self.list_and_write(HEADER + ur_block() + SAMPLE_S5), (0, "", []))
+
+    def test_no_guide_when_progress_is_unusable(self):
+        broken = {"無い": None, "UTF-8 でない": b"\xff\xfe| 4a |", "表が無い": "# 進捗\n".encode(),
+                  "4a の行が無い": PROGRESS.replace("| 4a |", "| 4x |").encode()}
+        for name, data in broken.items():
+            with self.subTest(name):
+                self.progress.unlink(missing_ok=True)
+                if data is not None:
+                    self.progress.write_bytes(data)
+                self.assertEqual(self.write(self.open_crs())[0], 0)
+                code, out, _ = self.run_main(mod, "list", "--crs-file", str(self.crs))
+                self.assertEqual(code, 1)
+                self.assertNotIn("今決めず", json.loads(out)["note"])
+
+    def test_guide_goes_away_after_step4_and_never_enters_the_list(self):
+        self.set_progress()
+        self.list_and_write()
+        before = self.out.read_bytes()
+        self.run_script("xddp_progress.py", "update", "--cr-path", self.cr, "--step", "4a", "--state", "🔄 進行中")
+        self.assertEqual(self.list_and_write()[2], [self.LINE])
+        self.assertEqual(self.out.read_bytes(), before)
+
 
 if __name__ == "__main__":
     unittest.main()

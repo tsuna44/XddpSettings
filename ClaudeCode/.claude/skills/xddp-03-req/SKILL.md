@@ -138,7 +138,7 @@ Read `~/.claude/skills/xddp-common/procedures/check-crs-excel-edits.md`, apply "
 Read `~/.claude/skills/xddp-common/procedures/regenerate-crs-excel.md`, apply "## Regenerate CRS Excel" with:
   CR_PATH: {CR_PATH}
   CR: {CR}
-→ let `CRS_VIEWS_TEXT`, `CRS_VIEWS_NOTE`.
+→ let `CRS_VIEWS_TEXT`.
 
 **取り込みの記録**（Excel を取り込んだ直後に行う。途中で止まっても、取り込んだ CRS の最終レビューを忘れないため）:
 `xddp_resume.py` で、`drop --cr-path {CR_PATH} --step 3 --unit-prefix final:`、続けて `done --cr-path {CR_PATH} --step 3 --unit excel-import --outputs {CR_PATH}/03_change-requirements/CRS-{CR}.md` を実行する（`--inputs` は付けない）。
@@ -149,10 +149,6 @@ Read `~/.claude/skills/xddp-common/procedures/check-open-items.md`, apply "## Ch
   CRS_FILE: {CR_PATH}/03_change-requirements/CRS-{CR}.md
   ON_ERROR: continue
 → let `OPEN_COUNT`, `OPEN_ITEMS_NOTE`, `OPEN_IDS`.
-
-Let `OPEN_GUIDE` = （`OPEN_COUNT` ≥ 1 かつ `DEVELOPMENT_MODE` が `new` 以外の場合）次の1行 ／（それ以外）空文字列:
-  `- 既存の処理に左右される未決は、今決めずに残せます。工程4 で母体を調べた後に決めて、/xddp-revise {CR} req で反映できます`
-Let `GATE_OPTION_NOTE` = `CRS_VIEWS_NOTE` と `OPEN_GUIDE` のうち、空でないものを改行でつないだ文字列。
 
 **ゲートで未決事項の相談を受けたとき:**
 - 何を実現したいか（意図）で答えられる問いに言い換え、選択肢を示す。決めるのは人。
@@ -174,7 +170,6 @@ Read `~/.claude/skills/xddp-common/procedures/human-review-gate.md`, apply "## H
   RESUMABLE: true
   RESUME: （`ENTRY_ACTION` = `resume_gate` の場合）true ／（それ以外）false
   GATE_OUTPUTS: [{CR_PATH}/03_change-requirements/CRS-{CR}.md, {CR_PATH}/03_change-requirements/review/03_change-requirements-review.md]
-  （GATE_OPTION_NOTE が空でない場合のみ追加）OPTION_NOTE: {GATE_OPTION_NOTE}
 → let `CHANGED`.
 
 Read `~/.claude/skills/xddp-common/procedures/check-crs-excel-edits.md`, apply "## Check CRS Excel Edits" with:

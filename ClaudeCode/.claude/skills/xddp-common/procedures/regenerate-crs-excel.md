@@ -12,9 +12,8 @@ CRS Markdown から確認用の Excel・HTML と未決の一覧を再生成す�
 - `MD2EXCEL_PYTHON_BIN`（暗黙。呼び出し元が `## CR Resolution` 経由で解決済みの値をそのまま参照する。
   `DEVELOPMENT_MODE` 等と同じ扱いのため、apply 呼び出し時に明示的に渡す必要はない）
 
-**Output:**（作れたものの分だけ。どちらも作れなければ空。使わない呼び出し元は無視してよい）
-- `CRS_VIEWS_TEXT`: ゲートの成果物の一覧に足す文
-- `CRS_VIEWS_NOTE`: ゲートの修正方法に足す文
+**Output:**（作れたものの分だけ。Excel・HTML のどちらも作れなければ空。使わない呼び出し元は無視してよい）
+- `CRS_VIEWS_TEXT`: ゲートの成果物の一覧に足す文（使い方を含む）
 
 **Process:**
 1. Let `CRS_PATH` = `{CR_PATH}/03_change-requirements/CRS-{CR}.md`.
@@ -31,14 +30,13 @@ CRS Markdown から確認用の Excel・HTML と未決の一覧を再生成す�
    `PY=$(command -v python3 || command -v python); "$PY" ~/.claude/skills/xddp-crs-view/scripts/crs_view.py {CRS_PATH} --format html --out {CR_PATH}/03_change-requirements/CRS-{CR}-view.html; echo "HTML_EXIT=$?"; "$PY" ~/.claude/skills/xddp-common/scripts/crs_open_items.py write --cr-path {CR_PATH}; echo "OPEN_ITEMS_EXIT=$?"`
    `HTML_EXIT` が 0 でなければ、エラーに続けて「⚠️ HTML を作り直せませんでした。CRS-{CR}-view.html は前の版のままです（まだ無ければ作られていません）」と人に伝える。工程は止めない。
    `OPEN_ITEMS_EXIT` が 0 なら、「未決の項目」の行をそのまま人に示す（⚠️ の行があれば、それも示す）。0 でなければ、エラーに続けて「⚠️ 未決の一覧を作り直せませんでした。open-items-{CR}.md は前の版のままです（まだ無ければ作られていません）」と人に伝える。工程は止めない。
-7. 今回作れたもの（Excel は `Unchanged` を含む）だけを使って Output を組み立てる。
+7. 今回作れたもの（Excel は `Unchanged` を含む）だけを使って Output を組み立てる。作れなかった形式は、使い方の子の行も省く。
    `CRS_VIEWS_TEXT`:
    - 見やすい形式（CRS の「2. 要求と仕様」・未決事項・気づき・付記・変更履歴を写したもの。それ以外の章は CRS で確認する）:
      - （HTML）`{CR_PATH}/03_change-requirements/CRS-{CR}-view.html`（ブラウザで開く。絞り込み・検索・指摘の入力ができる）
+       - 指摘を書いたら、`/xddp-crs-view {CR}` に続けて「指摘を.md出力」か「指摘をコピー」の内容を貼り付ける。取り込んだ後、`/xddp-revise {CR} req` で CRS に反映する
      - （Excel）`{EXCEL_PATH}`
-   `CRS_VIEWS_NOTE`:
-   - （HTML）HTML で指摘を書いた場合: `/xddp-crs-view {CR}` に続けて、「指摘を.md出力」か「指摘をコピー」の内容を貼り付ける。レビューファイルに取り込んだ後、`/xddp-revise {CR} req` で CRS に反映する
-   - （Excel）Excel を直した場合: 保存してから「レビュー完了」と入力する。CRS に取り込むかを確認する
+       - 直したら、保存してから「レビュー完了」と入力する。CRS に取り込むかを確認する
 
 > **Design policy:** The sole definition of the Excel format is in `~/.claude/skills/xddp-md2excel/SKILL.md` and `~/.claude/skills/xddp-md2excel/scripts/crs_md2excel.py`.
 > This skill does not define its own format; it always delegates to xddp-md2excel to prevent format divergence by generation path.

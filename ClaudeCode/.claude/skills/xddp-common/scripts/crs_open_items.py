@@ -34,9 +34,15 @@ list の出力（stdout に JSON 1オブジェクト。終了コード 0・1 の
     "section5": [{"no", "title", "content", "deadline"}, ...],
     "unset":    ["ID", ...],                                                  # unset・unknown（参考。数えない）
     "ids":      ["ID か Q番号", ...],                                         # items・section5 の順（「#」が空の行は入れない）
-    "note":     "人に示す完成した文",                                         # open_count が 0 なら空文字列
+    "note":     "人に示す完成した文",                                         # open_count が 0 なら空文字列。下の案内を含む
     "list_file": "PATH" | null                                                # write が書く一覧。無い・今の CRS と違うなら null
   }
+
+工程4 の前の案内（`note` の2行目と、write が書く progress.md の行の末尾）:
+  既存の処理に左右される未決は残せることを伝える。open_count が1以上、progress.md の工程4a の状態が `⬜` で始まる、
+  開発モードが `new` でない（`xddp_config.resolve_dev_mode`）、の全部を満たすときだけ入れる。
+  progress.md が無い・読めない、工程の表・工程4a の行が無いときは入れない（エラーにもしない）。
+  CR フォルダは、list では CRS_PATH の2つ上とみなす。一覧のファイルには入れない（中身を CRS だけから決めるため）
 
 write の動き（CR 番号は CR_PATH のフォルダ名）:
   1. `{CR_PATH}/03_change-requirements/open-items-{CR}.md` に全件を書く（0件でも書く）。中身は CRS だけから決まり、
@@ -67,6 +73,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import crs_model  # noqa: E402
+import xddp_config  # noqa: E402
 import xddp_progress  # noqa: E402
 
 STATUS_WORDS = ("未決", "要検討", "懸念あり", "確定")
@@ -179,11 +186,33 @@ def build_ids(data: dict) -> list:
         _one_line(r["no"]) for r in data["section5"] if _one_line(r["no"]) not in EMPTY_VALUES]
 
 
-def build_note(data: dict) -> str:
+def can_defer(cr_path: Path) -> bool:
+    """既存の処理に左右される未決を、工程4 の後まで残せるか（工程4a が未着手で、新規開発でない）。"""
+    try:
+        lines = (cr_path / "progress.md").read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError):
+        return False
+    # xddp_progress._find_row は表・行が無いと終了コード 1 で止まるので使わない（list の 1 は「未決あり」）
+    rows = (xddp_progress._split_row(line) for line in lines if line.startswith("|"))
+    state = next((r[3] for r in rows if len(r) > 3 and r[0] == "4a"), "")
+    if not state.startswith("⬜"):
+        return False
+    try:
+        config = xddp_config.find_config(cr_path.resolve())
+        root = config.parent if config else cr_path
+        return xddp_config.resolve_dev_mode(root, cr_path)["DEVELOPMENT_MODE"] != "new"
+    except (OSError, UnicodeDecodeError):
+        return False
+
+
+def build_note(data: dict, cr: str, defer: bool) -> str:
     if data["open_count"] == 0:
         return ""
+    guide = ("既存の処理に左右される未決は、今決めずに残せます。工程4 で母体を調べた後に決めて、"
+             f"`/xddp-revise {cr} req` で反映できます。")
     return "\n".join(
         [f"⚠️ 変更要求仕様書に未決の項目が {data['open_count']} 件あります（決めるのは人です）:"]
+        + ([guide] if defer else [])
         + [_item_line(i) for i in data["items"]]
         + [f"- 未決事項 {_row_text(r)}" for r in data["section5"]])
 
@@ -237,11 +266,13 @@ def _write_text(path: Path, text: str) -> None:
         raise
 
 
-def update_progress_line(progress: Path, count: int, link: str, cr: str) -> None:
+def update_progress_line(progress: Path, count: int, link: str, cr: str, defer: bool) -> None:
     """progress.md の `❓ 未決の項目:` の行を今の件数にする（0件なら消す）。変わらなければ書かない。"""
     text = progress.read_text(encoding="utf-8")
     lines = text.split("\n")
     new = f"{PROGRESS_LINE_PREFIX} {count} 件（[一覧]({link})）。決まったら `/xddp-revise {cr} req` で反映" if count else None
+    if new is not None and defer:
+        new += "。既存の処理に左右されるものは、今決めずに残し、工程4 で母体を調べた後に決めてよい"
     start, end = xddp_progress._find_section_bounds(lines, xddp_progress.NOTES_HEADING)
     at = next((i for i in range(start or 0, end or 0) if lines[i].strip().startswith(PROGRESS_LINE_PREFIX)), None)
     xddp_progress._remove_note_lines(lines, lambda line: line.startswith(PROGRESS_LINE_PREFIX))
@@ -271,7 +302,7 @@ def cmd_write(cr_path: Path) -> int:
         return 2
     count = data["open_count"]
     try:
-        update_progress_line(cr_path / "progress.md", count, f"{CRS_DIR}/{out.name}", cr)
+        update_progress_line(cr_path / "progress.md", count, f"{CRS_DIR}/{out.name}", cr, can_defer(cr_path))
     except (OSError, UnicodeDecodeError) as e:
         print(f"⚠️ progress.md に未決の件数を書けませんでした: {e}", file=sys.stderr)
     print(f"{PROGRESS_LINE_PREFIX} {count} 件。一覧: {out}" if count else "未決の項目はありません")
@@ -303,7 +334,9 @@ def main(argv=None) -> int:
         return 2
     try:
         result = collect(str(path))
-        result.update(ids=build_ids(result), note=build_note(result), list_file=current_list_file(result, path))
+        cr_path = path.resolve().parent.parent
+        note = build_note(result, cr_path.name, can_defer(cr_path))
+        result.update(ids=build_ids(result), note=note, list_file=current_list_file(result, path))
     except (OSError, UnicodeDecodeError, ValueError) as e:
         print(f"error: CRS を読めませんでした: {e}", file=sys.stderr)
         return 2
