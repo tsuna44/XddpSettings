@@ -151,7 +151,8 @@ class EntryTestCase(unittest.TestCase):
         base = ["--cr-path", str(self.cr), "--step", "3"]
         self.assertEqual(self.entry("3")["resume"], {
             "supported": True, "available": False, "exists": False, "broken": False, "flow_changed": False,
-            "done": [], "begun": [], "changed_since_begin": {}, "notes": {}, "inputs_changed": [], "outputs_changed": []})
+            "done": [], "begun": [], "changed_since_begin": {}, "notes": {}, "inputs_changed": [], "outputs_changed": [],
+            "recoverable": []})
         with redirect_stdout(io.StringIO()):
             xddp_resume.main(["init", *base, "--profile", "full", "--mode", "change"])
         self.assertFalse(self.entry("3")["resume"]["available"])
@@ -165,6 +166,35 @@ class EntryTestCase(unittest.TestCase):
         self.assertFalse(self.entry("3")["resume"]["available"])
         self.assertTrue(self.entry("4a")["resume"]["supported"])
         self.assertFalse(self.entry("4b")["resume"]["supported"])
+
+    def test_recoverable(self):
+        base = ["--cr-path", str(self.cr), "--step", "5"]
+        review = "05_architecture/a/review/05_architecture-review.md"
+        with redirect_stdout(io.StringIO()):
+            xddp_resume.main(["init", *base, "--profile", "full", "--mode", "change"])
+        for x in ("", "-approach-A", "-comparison"):
+            self.write(f"05_architecture/a/DSN-CR-1{x}.md")
+        self.review(review, ("🔴 重大", "⬜ 未対応"))
+        text = (self.cr / review).read_text(encoding="utf-8")
+        self.write(review, "**レビュー実施日：** 2026-01-01  \n**レビュアー：** AI  \n**レビュー回数：** 1回目  \n\n" + text)
+        self.progress({"5": "🔄 進行中"})
+
+        def snapshot():
+            return {p: p.read_bytes() for p in self.cr.rglob("*") if p.is_file()}
+
+        before = snapshot()
+        r = self.entry("5")["resume"]
+        self.assertEqual((r["available"], r["recoverable"], r["done"]), (True, ["dsn:a", f"review:{review}#f1"], []))
+        self.assertEqual(snapshot(), before)
+        for state in (TODO, DONE, "👀 レビュー待ち"):
+            self.progress({"5": state})
+            r = self.entry("5")["resume"]
+            self.assertEqual((r["available"], r["recoverable"]), (False, []))
+        self.progress({"5": "🔄 進行中"})
+        (self.cr / review).write_bytes(b"\xff\xfe\xff")
+        r = self.entry("5")["resume"]                                    # 読めなくても entry は止まらない
+        self.assertEqual((r["available"], r["recoverable"]), (False, []))
+        self.assertIn("⚠️", self.stderr)
 
     def test_req(self):
         note = "⚠️ 工程1: 試行で入れた一時的な変更が 1 件片付いていません"

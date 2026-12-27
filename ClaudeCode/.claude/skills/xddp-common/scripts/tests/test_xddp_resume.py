@@ -554,5 +554,284 @@ class SpecoutRecordTestCase(ResumeTestBase):
             self.assertRaises(mod.ResumeError, call)
 
 
+DSN_FILES = [f"05_architecture/a/DSN-CR-1{x}.md" for x in ("", "-approach-A", "-comparison")]
+DSN_REVIEW = "05_architecture/a/review/05_architecture-review.md"
+DSN_LOOP = f"review:{DSN_REVIEW}"
+DSN_CROSS = "05_architecture/cross/DSN-CR-1-cross.md"
+DSN_CROSS_REVIEW = "05_architecture/cross/review/05_architecture-cross-review.md"
+CHD = "06_design/a/CHD-CR-1-UR-001.md"
+CHD_REVIEW = "06_design/a/review/06_design-review-CR-1-UR-001.md"
+OPEN, FIXED = ("🔴 重大", "⬜ 未対応"), ("🔴 重大", "✅ 対応済")
+
+
+class RecoverTestCase(ResumeTestBase):
+    """工程5・6a の漏れた記録を、レビューファイルから補う（recover）。"""
+
+    def review(self, rel=DSN_REVIEW, count="1回目", *rows, date="2026-01-02", by="AI（別コンテキスト）", table=True):
+        text = (f"# レビュー結果\n\n**レビュー実施日：** {date}  \n**レビュアー：** {by}  \n**レビュー回数：** {count}  \n\n"
+                "## 2. 指摘事項と対応内容\n\n")
+        if table:
+            text += "| # | 重要度 | 場所 | 指摘内容 | 対応内容 | 対応状況 |\n|---|---|---|---|---|---|\n"
+            text += "".join(f"| {i} | {sev} | x | x | x | {st} |\n" for i, (sev, st) in enumerate(rows, 1))
+        self.write(rel, text)
+
+    def start(self, step="5"):
+        self.step = step
+        self.run_ok("init", "--profile", "full", "--mode", "change", step=step)
+
+    def dsn(self):
+        for rel in DSN_FILES:
+            self.write(rel, rel)
+
+    def rec(self, command, unit, outputs):
+        return self.run_ok(command, "--unit", unit, "--outputs", *outputs, step=self.step)
+
+    def recover(self):
+        """計算だけの結果と書いた結果が同じで、計算だけではファイルが変わらないことも見る。"""
+        path = self.cr / f".step-resume-{self.step}.json"
+        before = path.read_bytes()
+        expected = mod.recoverable_units(self.cr, self.step)
+        self.assertEqual(path.read_bytes(), before)
+        r = self.run_ok("recover", step=self.step)
+        self.assertEqual(r["recovered"], expected)
+        if not expected:
+            self.assertEqual(path.read_bytes(), before)
+        return r
+
+    def data(self):
+        return json.loads((self.cr / f".step-resume-{self.step}.json").read_text(encoding="utf-8"))
+
+    # --- 補う単位と状態 ---
+
+    def test_step5_all_missing(self):
+        self.start()
+        self.dsn()
+        self.assertEqual(self.recover()["recovered"], [])                # レビューがまだ無い
+        self.review(DSN_REVIEW, "2回目", FIXED, ("🔵 提案", "⬜ 未対応"))
+        r = self.recover()
+        self.assertEqual(r["recovered"], ["dsn:a", f"{DSN_LOOP}#f2"])
+        self.assertEqual((r["done"], r["begun"], r["outputs_changed"]), (["dsn:a", f"{DSN_LOOP}#f2"], [], []))
+        self.assertEqual(sorted(self.data()["units"][0]["outputs"]), sorted(DSN_FILES))
+        self.assertEqual(self.recover()["recovered"], [])                # 2度目は何もしない
+
+    def test_open_findings_or_unreadable_table_leave_fix_begun(self):
+        for rows, table in (((OPEN,), True), ((("🟡 軽微", "⬜ 未対応"),), True), ((), False)):
+            with self.subTest(rows=rows, table=table):
+                self.start()
+                self.run_ok("drop", "--unit-prefix", "dsn:", step="5")
+                self.cr.joinpath(DSN_REVIEW).unlink(missing_ok=True)
+                self.start()
+                self.dsn()
+                self.review(DSN_REVIEW, "1回目", *rows, table=table)
+                r = self.recover()
+                self.assertEqual((r["done"], r["begun"]), (["dsn:a"], [f"{DSN_LOOP}#f1"]))
+
+    def test_step5_needs_complete_set(self):
+        self.start()
+        self.review()
+        self.assertEqual(self.recover()["recovered"], [])
+        self.write(DSN_FILES[0], "index")
+        self.assertEqual(self.recover()["recovered"], [])
+        self.write(DSN_FILES[1], "A")                                    # 案が1つなら比較は無い
+        self.assertEqual(self.recover()["recovered"], ["dsn:a", f"{DSN_LOOP}#f1"])
+
+    def test_step6a_needs_batch_plan(self):
+        unit = f"chd:{CHD.removeprefix('06_design/')}"
+        self.start("6a")
+        self.write(CHD, "chd")
+        self.review(CHD_REVIEW)
+        self.assertEqual(self.recover()["recovered"], [])
+        self.write("06_design/a/CHD-CR-1.md", "index")
+        self.rec("done", "batch-plan", ["06_design/a/CHD-CR-1.md"])
+        self.assertEqual(self.recover()["recovered"], [unit, f"review:{CHD_REVIEW}#f1"])
+
+    def test_later_records_are_kept(self):
+        for command, unit, added in (("done", "", False), ("done", "#r1", False), ("done", "#r2", False), ("done", "#f1", False),
+                                     ("begin", "#f1", False), ("begin", "#r2", True), ("begin", "#r1", True)):
+            with self.subTest(command=command, unit=unit):
+                self.cr.joinpath(DSN_REVIEW).unlink(missing_ok=True)
+                self.start()
+                self.dsn()
+                self.rec("done", "dsn:a", DSN_FILES)
+                self.review()
+                self.rec(command, DSN_LOOP + unit, [DSN_REVIEW])
+                r = self.recover()
+                self.assertEqual(r["recovered"], [f"{DSN_LOOP}#f1"] if added else [])
+                if added:                                                # begin だけの記録は残さない
+                    self.assertEqual((r["done"], r["begun"]), (["dsn:a", f"{DSN_LOOP}#f1"], []))
+
+    def test_older_round_records_do_not_block(self):
+        self.start()
+        self.dsn()
+        self.rec("done", "dsn:a", DSN_FILES)
+        self.rec("done", f"{DSN_LOOP}#f1", DSN_FILES)
+        self.rec("begin", f"{DSN_LOOP}#r2", [DSN_REVIEW])
+        self.review(DSN_REVIEW, "2回目", OPEN)
+        r = self.recover()
+        self.assertEqual((r["done"], r["begun"]), (["dsn:a", f"{DSN_LOOP}#f1"], [f"{DSN_LOOP}#f2"]))
+
+    # --- 人の直し ---
+
+    def test_human_edit_is_reported_when_artifact_was_recorded(self):
+        for rows in ((), (OPEN,)):
+            with self.subTest(rows=rows):
+                self.cr.joinpath(DSN_REVIEW).unlink(missing_ok=True)
+                self.start()
+                self.dsn()
+                self.rec("done", "dsn:a", DSN_FILES)
+                self.review(DSN_REVIEW, "1回目", *rows)
+                self.write(DSN_FILES[1], "human")
+                before = self.run_ok("status", step="5")["outputs_changed"]
+                self.assertEqual(before, [DSN_FILES[1]])
+                r = self.recover()
+                self.assertEqual(r["recovered"], [f"{DSN_LOOP}#f1"])
+                if not rows:
+                    self.assertEqual(r["outputs_changed"], [DSN_FILES[1]])
+                else:                                                    # begin だけの単位は今の値を持ち、修正から始まる
+                    self.assertEqual(r["begun"], [f"{DSN_LOOP}#f1"])
+
+    def test_reviewed_records_are_removed_with_missing_artifact(self):
+        self.start()
+        self.dsn()
+        self.review()
+        self.rec("begin", "dsn:a", DSN_FILES)
+        self.review(DSN_REVIEW, "1回目", date="2026-01-03")
+        self.rec("done", f"{DSN_LOOP}#r1", [DSN_REVIEW])                 # 出力がレビューファイルだけの記録
+        self.rec("done", DSN_LOOP, [DSN_REVIEW])
+        self.write(DSN_FILES[1], "human")
+        r = self.recover()
+        self.assertEqual((r["done"], r["begun"]), (["dsn:a", f"{DSN_LOOP}#f1"], []))
+
+    # --- cross ---
+
+    def test_cross(self):
+        self.start()
+        self.dsn()
+        self.write(DSN_CROSS, "cross")
+        self.review(DSN_CROSS_REVIEW)
+        self.assertEqual(self.recover()["recovered"], [])                # repo の成果物の記録も証拠も無い
+        self.rec("done", f"review:{DSN_CROSS_REVIEW}#r1", [DSN_CROSS_REVIEW])
+        self.review()
+        r = self.recover()
+        self.assertEqual(r["done"], ["cross-dsn", "dsn:a", f"{DSN_LOOP}#f1"])
+
+    def test_cross_recorded_keeps_its_review(self):
+        self.start()
+        self.dsn()
+        self.write(DSN_CROSS, "cross")
+        self.review(DSN_CROSS_REVIEW)
+        self.rec("done", "cross-dsn", [DSN_CROSS])
+        self.rec("done", f"review:{DSN_CROSS_REVIEW}#r1", [DSN_CROSS_REVIEW])
+        self.review()
+        self.assertIn(f"review:{DSN_CROSS_REVIEW}#r1", self.recover()["done"])
+
+    # --- 古いレビュー ---
+
+    def test_old_review_after_init(self):
+        self.dsn()
+        self.review(DSN_REVIEW, "2回目", OPEN)
+        self.start()
+        self.assertEqual(self.recover()["recovered"], [])
+        self.review(DSN_REVIEW, "2回目", FIXED)                          # 対応状況だけが変わった
+        self.assertEqual(self.recover()["recovered"], [])
+        self.review(DSN_REVIEW, "1回目", date="2026-01-03")
+        self.assertEqual(self.recover()["recovered"], ["dsn:a", f"{DSN_LOOP}#f1"])
+
+    def test_old_review_after_drop_and_begin(self):
+        def drop_unit():
+            self.run_ok("drop", "--unit", f"{DSN_LOOP}#r1", step="5")
+
+        def drop_prefix():
+            self.run_ok("drop", "--unit-prefix", DSN_LOOP, step="5")
+
+        def drop_folder():
+            self.run_ok("drop", "--unit-prefix", "review:05_architecture/", step="5")
+
+        def begin():
+            self.rec("begin", "dsn:a", DSN_FILES)
+
+        for remake in (drop_unit, drop_prefix, drop_folder, begin):
+            with self.subTest(remake=remake.__name__):
+                self.cr.joinpath(DSN_REVIEW).unlink(missing_ok=True)
+                self.start()
+                self.dsn()
+                self.review()
+                remake()
+                self.assertEqual(self.recover()["recovered"], [])
+                self.review(DSN_REVIEW, "2回目")
+                self.assertEqual(self.recover()["recovered"], ["dsn:a", f"{DSN_LOOP}#f2"])
+
+    def test_second_begin_keeps_new_review_as_evidence(self):
+        self.start()
+        self.dsn()
+        self.rec("begin", "dsn:a", DSN_FILES)
+        self.review()
+        self.rec("begin", "dsn:a", DSN_FILES)
+        self.assertEqual(self.recover()["recovered"], ["dsn:a", f"{DSN_LOOP}#f1"])
+
+    def test_unreadable_review(self):
+        bad = self.cr / DSN_REVIEW
+        self.dsn()
+        self.review()
+        bad.write_bytes(b"\xff\xfe\xff")
+        for command, argv in (("init", ["--profile", "full", "--mode", "change"]),
+                              ("begin", ["--unit", "dsn:a", "--outputs", *DSN_FILES]),
+                              ("drop", ["--unit-prefix", DSN_LOOP])):
+            code, _, err = self.raw(command, *argv, step="5")
+            self.assertEqual(code, 0, err)
+            self.assertIn("⚠️", err)
+        self.step = "5"
+        self.assertEqual(self.data()["old_reviews"], {DSN_REVIEW: None})
+        self.assertEqual(self.recover()["recovered"], [])
+        self.review()                                                    # 後で読めても証拠にしない
+        self.assertEqual(self.recover()["recovered"], [])
+
+    def test_unreadable_new_review_stops_recover_only(self):
+        self.start()
+        self.dsn()
+        self.review()
+        (self.cr / DSN_REVIEW).write_bytes(b"\xff\xfe\xff")
+        before = self.data()
+        code, _, err = self.raw("recover", step="5")
+        self.assertNotEqual(code, 0)
+        self.assertIn("補いませんでした", err)
+        self.assertEqual(self.data(), before)
+
+    # --- 補わない記録 ---
+
+    def test_not_recovered(self):
+        self.start()
+        self.dsn()
+        self.review(by="山田")                                           # 人が書いたレビュー
+        self.assertEqual(self.recover()["recovered"], [])
+        self.review(count="")
+        self.assertEqual(self.recover()["recovered"], [])
+        self.review()
+        data = self.data()
+        path = self.cr / ".step-resume-5.json"
+        old = {k: v for k, v in data.items() if k != "old_reviews"}      # 前の版の記録
+        path.write_text(json.dumps(old), encoding="utf-8")
+        self.assertEqual(self.recover()["recovered"], [])
+        self.rec("begin", "dsn:a", DSN_FILES)
+        self.assertNotIn("old_reviews", self.data())
+        path.write_text(json.dumps(data), encoding="utf-8")
+        self.rec("done", "gate:Step B2", DSN_FILES)
+        self.assertEqual(self.recover()["recovered"], [])
+
+    def test_other_steps(self):
+        self.start("3")
+        self.assertNotIn("old_reviews", self.data())
+        self.assertEqual(self.recover()["recovered"], [])
+
+    def test_review_count_notations(self):
+        for count, n in (("2回目（最後）", 2), ("3回目（REVIEW_ROUND: 3）。前回の指摘 2 件", 3), ("4", 4)):
+            with self.subTest(count=count):
+                self.cr.joinpath(DSN_REVIEW).unlink(missing_ok=True)
+                self.start()
+                self.dsn()
+                self.review(DSN_REVIEW, count)
+                self.assertEqual(self.recover()["recovered"], ["dsn:a", f"{DSN_LOOP}#f{n}"])
+
+
 if __name__ == "__main__":
     unittest.main()

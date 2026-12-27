@@ -27,7 +27,8 @@ entry:
   工程の始めの確かめに使う値を返す（progress.md は変えない）。self＝自分の状態、prev_incomplete＝表で上にある工程のうち
   ✅・⏭️ でないもの、prev_open_findings＝実際の前の工程のレビューファイルに残る未対応の 🔴・🟡 の数（工程8 以降は数えない）、
   gate_waiting＝人レビュー待ちのゲートのラベル（--flow merged では常に null）、req＝要求書の有無・次のコマンド・
-  `⚠️ 工程1:` の行、resume＝xddp_resume.py status の内容と supported・available。
+  `⚠️ 工程1:` の行、resume＝xddp_resume.py status の内容と supported・available、
+  recoverable（状態が 🔄 のとき、レビューファイルから記録の漏れを補える単位。書くのは xddp_resume.py recover）。
   Exit codes: 0=成功／1=progress.md か工程の行が無い
 
 note-add:
@@ -449,37 +450,6 @@ REVIEW_DIRS = {
 }
 CODING_STEP = "7"  # この工程より後の始めでは、前の工程の指摘を数えない（コーディング・検証には指摘の表が無い）
 GATE_WAITING_RE = re.compile(r"^(.+?):\s*人レビュー待ち$")
-OPEN_FINDING = "⬜ 未対応"
-
-
-def _open_findings(path: Path) -> tuple:
-    """レビューファイルの「## 2.」の表で、対応状況が ⬜ 未対応 の (🔴 の数, 🟡 の数)。"""
-    lines = path.read_text(encoding="utf-8").split("\n")
-    sec = md_tables.find_section(lines, md_tables.H2_NUM_RE, 2, "2")
-    critical = minor = 0
-    if not sec:
-        return critical, minor
-    severity = status = None
-    in_table = False
-    for i in range(sec[0] + 1, sec[1]):
-        if not md_tables.is_table_line(lines[i]):
-            in_table = False
-            continue
-        cells = md_tables.split_row(lines[i])
-        if not in_table:  # 表のヘッダー（「重要度の定義」の表には対応状況の列が無い）
-            in_table = True
-            severity, status = md_tables.col(cells, "重要度"), md_tables.col(cells, "対応状況")
-            continue
-        if severity is None or status is None or max(severity, status) >= len(cells):
-            continue
-        # 「✅ 対応済／⬜ 未対応／…」のままのテンプレートの行は数えない
-        if not cells[status].startswith(OPEN_FINDING) or "／" in cells[status]:
-            continue
-        if cells[severity].startswith("🔴"):
-            critical += 1
-        elif cells[severity].startswith("🟡"):
-            minor += 1
-    return critical, minor
 
 
 def _prev_open_findings(cr_path: Path, prev_steps: list) -> list:
@@ -494,7 +464,7 @@ def _prev_open_findings(cr_path: Path, prev_steps: list) -> list:
             continue
         out = []
         for f in files:
-            critical, minor = _open_findings(f)
+            critical, minor = xddp_resume.open_findings(f) or (0, 0)
             if critical or minor:
                 out.append({"file": f.relative_to(cr_path).as_posix(), "critical": critical, "minor": minor})
         return out
@@ -511,6 +481,12 @@ def cmd_entry(args) -> None:
         _err(f"ステップ番号 {args.step} の行が見つかりません")
     own = rows[idx]
     resume, available = xddp_resume.compute_status(cr_path, args.step, args.profile, args.mode, args.flow)
+    recoverable = []
+    if own[3].startswith("🔄"):
+        try:
+            recoverable = xddp_resume.recoverable_units(cr_path, args.step)
+        except (OSError, ValueError) as e:
+            print(f"⚠️ 再開の記録の漏れを確かめられませんでした: {e}", file=sys.stderr)
     gate = GATE_WAITING_RE.match(own[4]) if own[3].startswith("👀") and args.flow != "merged" else None
     if gate and f"gate:{gate.group(1)}" in resume["done"]:
         gate = None
@@ -526,7 +502,8 @@ def cmd_entry(args) -> None:
         "req": {"exists": any(p.is_file() for p in (cr_path / "01_requirements").glob("*.md")),
                 "next_command": _next_command(lines),
                 "notes": [n for n in notes if n.startswith(_warning_prefix("1"))]},
-        "resume": {"supported": args.step in RESUMABLE_STEPS, "available": available, **resume},
+        "resume": {"supported": args.step in RESUMABLE_STEPS, "available": available or bool(recoverable), **resume,
+                   "recoverable": recoverable},
     }, ensure_ascii=False))
 
 

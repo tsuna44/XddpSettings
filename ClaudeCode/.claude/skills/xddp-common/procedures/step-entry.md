@@ -79,10 +79,12 @@ XDDP_HISTORY_EOF
 
    > この工程は途中まで進んでいます（{self.state}・{self.detail}）。
    > 終わっている作業: {`DONE_UNITS` を「ANA の作成、AI レビュー1回目」のような言葉にしたもの。記録が無いゲート待ちでは「人のレビューの前まで」}
+   > {resume.recoverable が空でない場合} ℹ️ 記録が漏れていた作業を、レビューファイルから補います: {resume.recoverable を言葉にしたもの}
    > {resume.broken が true の場合} ⚠️ 再開の記録が読めないため、終わっている作業を確かめられません。
    > {resume.inputs_changed が空でない場合} ⚠️ 止まっている間に、元の資料が変わっています: {resume.inputs_changed}
    > 　続きから始めると、終わっている作業にはこの変更が入りません。
    > {OUTPUTS_CHANGED が空でない場合} ℹ️ 成果物が直されています（そのまま残します）: {OUTPUTS_CHANGED}
+   > 　（resume.recoverable が空でない場合は、この行の始めを「記録の後に変わった成果物があります（AI の修正を含むことがあります。そのまま残します）」とする）
    >
    > 1. 続きから始める（終わっている作業は飛ばす）
    > 2. {REDO_TEXT。無ければ「作り直す（今の成果物は `work/backup/` に退避する。人の修正は引き継がれない）」}
@@ -98,6 +100,8 @@ XDDP_HISTORY_EOF
    出さないときも、番号は `2`・`3` のままにし、「続きから始めると〜」の行は書かない。
 
    - `1`: `gate_waiting` が null でなければ `ENTRY_ACTION` = `resume_gate`、`GATE_LABEL` = `gate_waiting`。それ以外は `ENTRY_ACTION` = `resume`。
+     - `ENTRY_ACTION` = `resume` で `resume.recoverable` が空でなければ、Run via Bash: `{RS} recover --cr-path {CR_PATH} --step {STEP_NUM}`
+       → `DONE_UNITS`・`BEGUN_UNITS`・`SAVED_NOTES`・`OUTPUTS_CHANGED` を出力の値で置き換える。失敗したら stderr を ⚠️ で示し、置き換えずに続ける。
      - `resume.inputs_changed` が空でなければ「📝 工程{STEP_NUM}: 元の資料の変更を反映せずに続きから再開（{今日の日付}。対象: {resume.inputs_changed}）」を履歴に残す。
      - 記録が無い・壊れている（`resume.exists` が false か `resume.broken` が true）なら、下の `init` を行う。
    - `2`: `COPY_FILES` があれば Run via Bash: `{RS} backup --copy --cr-path {CR_PATH} --step {STEP_NUM} --files {COPY_FILES を空白区切り}`

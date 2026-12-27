@@ -36,6 +36,9 @@
 - 書き換えの反映: `{RS} refresh --cr-path {CR_PATH} --step {STEP_NUM} --files {ファイル…}`
 - 退避: `{RS} backup [--copy] --cr-path {CR_PATH} --step {STEP_NUM} --files {ファイル…}`（`--copy` は、移さずに写す）
 - 今の状態: `{RS} status --cr-path {CR_PATH} --step {STEP_NUM}`（`changed_since_begin` は、`begin` だけの単位の、始めてから変わった出力）
+- 漏れた記録: `{RS} recover --cr-path {CR_PATH} --step {STEP_NUM}`（工程5・6a。「## Step Entry」だけが使う）
+  AI レビューが済んだ成果物の作成と、そのレビューの後の修正（`#f{n}`。未対応の指摘があれば `begin` だけ）を、レビューファイルから補う。
+  続きは必ず次の回のレビューか、その前の修正から始まる。cross のレビューは補わない（1回目から行う）。
 
 **決まり**
 
