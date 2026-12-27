@@ -6574,6 +6574,36 @@ class AssembleSummaryTest(_DocBase):
         self._run(self._assemble_argv())
         self.assertIn("| src/net/conn.c | 密結合 | 静的参照が多い |", self._section("### 5.5", "### 5.6"))
 
+    def test_section_5_5_files_judged_unrelated(self):
+        """追加下調べが読んで関係なしと判断したファイルを「読んでいない」と書かない。"""
+        self._prepare()
+        r = self._run(self._assemble_argv())
+        self.assertEqual(r["gap_reviewed_files"], [])
+        self._run(["commit-assemble-inputs", "--output-dir", str(self.out), "--fingerprint", r["inputs_fingerprint"]])
+        (self.out / "SPO-CR-2026-970-funcmap.md").write_text("x", encoding="utf-8")
+        self.assertFalse(self._run(self._assemble_argv())["doc_agent_needed"])
+        # login.c は台帳にもある（判断の後に資料ができた）ので、台帳のファイルとして扱う
+        self._write_reviewed([("src/net/sub/x.c", "別物"), ("src/auth/session.c", "別物"), ("src/auth/login.c", "別物")])
+        self._make_summary()
+        r = self._run(self._assemble_argv())
+        self.assertEqual(r["gap_reviewed_files"], ["src/auth/session.c", "src/net/sub/x.c"])
+        self.assertTrue(r["doc_agent_needed"])
+        sec55 = self._section("### 5.5", "### 5.6")
+        for f, note in (("src/auth/session.c", mod.TESTABILITY_NOTE_REVIEWED), ("src/net/sub/x.c", mod.TESTABILITY_NOTE_REVIEWED),
+                        ("src/auth/login.c", mod.TESTABILITY_NOTE_NO_MEMO)):
+            self.assertIn(f"| {f} | 未確認 | {note} |", sec55)
+        # 人が直した値と観察メモの値を優先する
+        spo = self.out / "SPO-CR-2026-970.md"
+        spo.write_text(self._spo().replace(f"| src/auth/session.c | 未確認 | {mod.TESTABILITY_NOTE_REVIEWED} |",
+                                           "| src/auth/session.c | DI可能 | 人の観察 |"), encoding="utf-8")
+        (self.work / "observation-memo.md").write_text(
+            "## テスト可能性\n| ファイルパス | テスト可能性 | 備考 |\n|---|---|---|\n| src/net/sub/x.c | 密結合 | 静的参照 |\n",
+            encoding="utf-8")
+        self._run(self._assemble_argv())
+        sec55 = self._section("### 5.5", "### 5.6")
+        self.assertIn("| src/auth/session.c | DI可能 | 人の観察 |", sec55)
+        self.assertIn("| src/net/sub/x.c | 密結合 | 静的参照 |", sec55)
+
     def test_section_5_5_rebuilds_unconfirmed_rows_and_keeps_other_comments(self):
         self._prepare()
         self._run(self._assemble_argv())
@@ -6845,6 +6875,7 @@ class AssembleSummaryTest(_DocBase):
         self._run(self._merged_ripple_argv())
         r = self._run(self._assemble_argv(extra=["--metrics", str(metrics)]))
         self.assertEqual((r["ripple"], r["layout"]), (False, "integrated"))
+        self.assertEqual(r["gap_reviewed_files"], [])
         spo = self._spo()
         self.assertIn("| 調査範囲 | 下調べ: 2 モジュール・2 ファイル（うち追加下調べ 0）／波紋調査: 未実施（人の判断） |", spo)
         self.assertIn("| 波紋調査を行っていない（人の判断） | — | — | — | — | — | — |", self._section("### 1.x", "## 2."))

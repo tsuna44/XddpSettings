@@ -4497,6 +4497,7 @@ WRITER_SCRIPT_KEEP_COMMENT = ("<!-- 書き手: スクリプト（specout_bfs.py 
                               "観察メモの値に置き換わる。それ以外の行の人の修正は再実行で残る（値が `未確認` の行は備考も作り直す） -->")
 TESTABILITY_UNCONFIRMED = "未確認"
 TESTABILITY_NOTE_UNREAD = "下調べ・追加下調べ・依頼調査で読んでいないファイル（波紋調査で到達）"
+TESTABILITY_NOTE_REVIEWED = "追加下調べで読み、関係なしと判断（理由は work/prelim-gap-reviewed.md）。資料は作っていない"
 TESTABILITY_NOTE_NO_MEMO = "累積観察メモにテスト可能性の行が無い"
 BRIEF_NOTE = "> 記載量を減らす設定（spo_detail: brief）のため代表例のみ記載。詳細は discovery-log.md を参照"
 # 以前の注記の書き出し。既にある SPO を仕上げ直したときに残さないよう、置き換えの対象に含める
@@ -8069,8 +8070,9 @@ def _assemble_summary(spo_text: str, summary, data: dict, args, ctx: dict) -> tu
     files55 = (ledger_files | {fe["file"] for m in mods if m["name"] in documented for fe in m["files"]}) - override_files
     rows = []
     for f in sorted(files55):
-        value, note = testab.get(f) or keep_t.get(f) or (
-            TESTABILITY_UNCONFIRMED, TESTABILITY_NOTE_NO_MEMO if f in ledger_files else TESTABILITY_NOTE_UNREAD)
+        unconfirmed = (TESTABILITY_NOTE_NO_MEMO if f in ledger_files
+                       else TESTABILITY_NOTE_REVIEWED if f in ctx["gap_reviewed"] else TESTABILITY_NOTE_UNREAD)
+        value, note = testab.get(f) or keep_t.get(f) or (TESTABILITY_UNCONFIRMED, unconfirmed)
         rows.append([f, value, note])
     _ensure_script_comment(lines, r"^###\s+5\.5\b", WRITER_SCRIPT_KEEP_COMMENT)
     _put("5.5", _replace_table(lines, r"^###\s+5\.5\b", _table_lines(["ファイルパス", "テスト可能性", "備考"], rows)))
@@ -8433,6 +8435,8 @@ def cmd_assemble_spo(args) -> None:
     ctx = {"layout": layout, "letters": letters, "pairs": pairs, "ledger": ledger,
            "documented_modules": {e["module"] for e in ledger}, "exclude_patterns": exclude_patterns,
            "testability": _memo_testability(memo_path), "notes": notes,
+           # 追加下調べが関係なしと判断し、その後も資料になっていないファイル
+           "gap_reviewed": {r["file"] for r in (summary or {}).get("gap_reviewed_files") or []} - ledger_files,
            "runs": merged["runs"], "ripple_none": ripple_none,
            "fact_funcs": _load_fact_functions(args.hypotheses_file)}
     # 入力の指紋と document agent の起動の要否は §9 を組み立てる前に求める（§9 の document agent の行を消すかを決めるため）
@@ -8488,7 +8492,8 @@ def cmd_assemble_spo(args) -> None:
                       "module_docs_written": module_docs, "spo_file": str(spo),
                       "doc_entry_points": entry_points, "inputs_fingerprint": fingerprint,
                       "inputs_changed": inputs_changed, "doc_agent_needed": doc_agent_needed,
-                      "pattern_override_files": sorted(e["file"] for e in _pattern_override_rows(ledger, exclude_patterns))},
+                      "pattern_override_files": sorted(e["file"] for e in _pattern_override_rows(ledger, exclude_patterns)),
+                      "gap_reviewed_files": sorted(ctx["gap_reviewed"])},
                      ensure_ascii=False))
 
 

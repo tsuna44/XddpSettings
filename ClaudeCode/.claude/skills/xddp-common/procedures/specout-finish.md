@@ -142,7 +142,7 @@ Let `OUT` = `{CR_PATH}/04_specout/{repo}`、`WORK` = `{OUT}/work`、
    名指しで調べた除外パターンのファイル（台帳の工程 `依頼調査` の行のうち除外パターンに一致するもの）は、§5.5・影響の一覧
    （§1 の検出モジュール数・採用した調査が0件の §5.0・§5.1）から外し、§8 に注記する。
    stdout の `sections_written`・`sections_missing`・`inputs_changed`・`inputs_fingerprint`・`doc_agent_needed`・`doc_entry_points`・`missing_drafts`・
-   `pattern_override_files`・`module_docs_written` を保持する。
+   `pattern_override_files`・`gap_reviewed_files`・`module_docs_written` を保持する。
    `doc_agent_needed` が true なら、`assemble-spo` は §9 の document agent の行（内容が「❓ 影響仮説 」「⚠️ 影響仮説の機械検査で残った不足」
    「⚠️ 非機能特性の懸念」で始まる行）を消している（手順6 の document agent が作り直す）。
    exit 1 で「§2.A… が下書きの抜き出しの後に変わっています」と報告された場合は、stderr を示し、人が `work/module-drafts/{モジュール名}.md` と
@@ -179,6 +179,7 @@ PATTERN_OVERRIDE_FILES: {pattern_override_files（組み立ての stdout）を�
 FUNCMAP_COUNTS_FILE: {FUNCMAP_COUNTS_FILE}
 DISCOVERY_LOGS: {DISCOVERY_LOGS（採用した調査が0件なら空）}
 HYPOTHESES_FILE: {{OUT}/SPO-{CR}-hypotheses.md があればそのパス、無ければ空}
+GAP_REVIEWED_FILES: {gap_reviewed_files（組み立ての stdout）をカンマ区切り。空可}
 SUMMARY_TEMPLATE: ~/.claude/skills/xddp-04-specout/templates/04_specout-summary-template.md
 FUNCMAP_TEMPLATE: ~/.claude/skills/xddp-04-specout/templates/04_specout-funcmap-template.md
 SUMMARY_FILE: {OUT}/SPO-{CR}.md
