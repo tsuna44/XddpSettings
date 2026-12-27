@@ -1,5 +1,6 @@
 import io
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -1392,11 +1393,43 @@ class SpoLintTestCase(unittest.TestCase):
         spo = self._setup(repo="cross", funcmap=None)
         r = self._run(spo)["spo"]
         self.assertEqual(r["issues"], [])
-        self.assertEqual([c["check"] for c in r["checks_skipped"]], ["F1", "F2", "F3", "F4", "S6", "S7"])
+        self.assertEqual([c["check"] for c in r["checks_skipped"]], ["F1", "F2", "F3", "F4", "S1", "S2", "S3", "S4", "S5", "S6", "S7"])
         self.assertTrue(all(c["applicable"] is False for c in r["checks_skipped"]))
         # cross は §5.8 が無くても S6 を出さない
         spo = self._setup(repo="cross", funcmap=None, summary=SPO_SUMMARY_OK.replace("### 5.8", "### 5.98"))
         self.assertEqual(self._run(spo)["spo"]["issues"], [])
+
+    def test_cross_template_has_no_s_issues(self):
+        # cross のテンプレートは §4.1・§4.2・§5.5〜§5.7 を持たない
+        tpl = (Path(mod.__file__).resolve().parents[2] / "xddp-04-specout" / "templates"
+               / "04_specout-cross-repo-template.md").read_text(encoding="utf-8")
+        self.assertNotIn(mod.SPO_DFD_PLACEHOLDER, tpl)
+        self.assertEqual(self._run(self._setup(repo="cross", funcmap=None, summary=tpl))["spo"]["issues"], [])
+        # 同じ内容でも、リポジトリごとの SPO なら S1〜S5 を出す
+        checks = {c for c, _ in self._checks(self._setup(summary=tpl))}
+        self.assertLessEqual({"S1", "S2", "S3", "S4", "S5"}, checks)
+
+    def test_cross_folder_above_cr_is_not_cross(self):
+        # CR より上のフォルダの名前が cross でも、リポジトリごとの SPO は検査する
+        self.cr = Path(self.tmpdir.name) / "cross" / "CR-2026-970"
+        spo = self._setup(summary=SPO_SUMMARY_OK.replace("### 4.1", "### 4.91"),
+                          funcmap=SPO_FUNCMAP_OK.replace("SP-001-001.001", "SP-009-009.009"))
+        r = self._run(spo)["spo"]
+        self.assertEqual(r["checks_skipped"], [])
+        self.assertLessEqual({"F1", "S1"}, {i["check"] for i in r["issues"]})
+
+    def test_relative_path_gives_same_result(self):
+        spo = self._setup(funcmap=SPO_FUNCMAP_OK.replace("SP-001-001.001", "SP-009-009.009"))
+        want = self._run(spo)
+        self.assertIn("F1", {i["check"] for i in want["spo"]["issues"]})
+        cwd = os.getcwd()
+        try:
+            for base in (self.cr.parent, spo.parent.parent, spo.parent):
+                os.chdir(base)
+                got = self._run(spo.relative_to(base))
+                self.assertEqual((got["spo"], got["ids"]), (want["spo"], want["ids"]), base)
+        finally:
+            os.chdir(cwd)
 
     # -- F2・F4 の名前の照合（修飾名・種別の注記） ------------------------------------------------
 

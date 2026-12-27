@@ -5474,16 +5474,18 @@ def _fmt_wave_range(waves: list) -> str:
     return "—" if not waves else (str(waves[0]) if waves[0] == waves[-1] else f"{waves[0]}〜{waves[-1]}")
 
 
-def _seed_direct_cell(count: int, gap: int) -> str:
+def _seed_direct_cell(count: int, gap: int, reviewed: int = 0) -> str:
+    """シードの直接参照の数。資料の無いファイルの数（⚠️）と、追加下調べで関係なしと判断した数を添える（0 なら書かない）。"""
     if not count:
         return "—"
-    return f"{count}（⚠️{gap}）" if gap else str(count)
+    notes = [text for n, text in ((gap, f"⚠️{gap}"), (reviewed, f"関係なしと判断 {reviewed}")) if n]
+    return f"{count}（{'・'.join(notes)}）" if notes else str(count)
 
 
 def _summary_row(m: dict) -> list:
     """SPO §5.0・ripple-summary.md の機能（モジュール）の1行。"""
     return [m["name"], m["confirmed_count"], m["name_only_count"], m["min_wave"],
-            _seed_direct_cell(m["seed_direct_count"], m["prelim_gap_count"]),
+            _seed_direct_cell(m["seed_direct_count"], m["prelim_gap_count"], m.get("gap_reviewed_count", 0)),
             "あり" if m["documented"] else "なし", m["path"]]
 
 
@@ -5528,6 +5530,8 @@ def cmd_ripple_summary(args) -> None:
     taken, over = _seed_direct_gap(data, ledger, reviewed, args.max_files)
     gap_reason = {**{f: GAP_NOT_WRITTEN for f in taken}, **{f: GAP_OVER_LIMIT for f in over}}
     seed_direct = {_norm_path(f, repo_path) for f in (data.get("seed_direct_files") or [])}
+    # 判断の後に依頼調査で資料ができたファイルは数えない
+    gap_reviewed = {r["file"] for r in reviewed} - ledger_files
     hm = _confirmed_files(data)
     module_of = {}
     for f in hm:
@@ -5570,6 +5574,7 @@ def cmd_ripple_summary(args) -> None:
         m["hit_count"] = sum(fn["hit_count"] for fn in m["functions"])
         m["seed_direct_count"] = sum(1 for fe in m["files"] if fe["seed_direct"])
         m["prelim_gap_count"] = sum(1 for fe in m["files"] if fe["file"] in gap_reason)
+        m["gap_reviewed_count"] = sum(1 for fe in m["files"] if fe["seed_direct"] and fe["file"] in gap_reviewed)
         reps = sorted(m["functions"], key=lambda x: (x["min_wave"], -x["hit_count"], x["file"]))
         m["path"] = reps[0]["path"] if reps else "—"
     order = _summary_order(list(mods.values()))
@@ -5679,7 +5684,8 @@ def cmd_ripple_digest(args) -> None:
     out += ["", "## 影響する機能（モジュール）一覧", ""]
     rows = _summary50_rows(mods, documented)
     out += _table_lines(SUMMARY_COLUMNS, rows) if rows else ["なし"]
-    out += ["", "> 「資料」は SPO のモジュール資料の有無。⚠️ はシードが直接参照するのに資料の無いファイルの数。",
+    out += ["", "> 「資料」は SPO のモジュール資料の有無。⚠️ はシードが直接参照するのに資料の無いファイルの数。"
+            "「関係なしと判断」は、追加下調べで関係なしと判断し、資料を作らなかった直接参照のファイルの数（⚠️ に含まない）。",
             MIN_WAVE_NOTE.replace("採用した調査ごとの波", "この調査の波")]
     _write_text(Path(args.out), "\n".join(out) + "\n")
     print(json.dumps({"ok": True, "out": str(args.out), "adopted": adopted, "module_count": len(mods),

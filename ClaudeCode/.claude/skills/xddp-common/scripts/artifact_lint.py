@@ -44,7 +44,7 @@ xddp-reviewer（AIレビュアー）へ渡す前段の機械検査。検出の�
   （プレースホルダーの行が残っていない。表のデータ行・spo-section の要約の行〔SPO_SUMMARY_PREFIX〕・「影響仮説は作っていない」の
   いずれかがある。warning）。S7＝同じディレクトリの `SPO-{CR}-hypotheses.md`・`work/prelim-index.md` に、下の I1〜I3 を
   当てる（`>` の行は見ない。error。SPO 本文は `ids` が見る。CRS が無いときの warning は `ids` だけが出す）。
-  cross/ では F1〜F4・S6・S7 を、採用した波紋調査が無い repo
+  cross/（直接の親フォルダの名前が `cross`）では F1〜F4・S1〜S7 を、採用した波紋調査が無い repo
   （SPO と同じディレクトリの `ripple/runs.json` に `"adopted": true` の調査が無い。ファイルが無い・読めない場合を含む。
   §5.1 は下調べの台帳から作るため識別子を持たない）では F4 を
   対象外（`checks_skipped`）とし、
@@ -713,7 +713,9 @@ def _spo_impact_kind(text: str) -> str:
 
 
 def _spo_find_crs(path: Path):
-    """`{CR_PATH}/04_specout/{repo}/SPO-{CR}.md` から CRS のパスを求める。求められなければ None。"""
+    """`{CR_PATH}/04_specout/{repo}/SPO-{CR}.md` から CRS のパスを求める。求められなければ None。
+    相対パスでも親をたどれるように、絶対パスにしてから求める。"""
+    path = path.resolve()
     m = re.match(r"^SPO-(.+)\.md$", path.name)
     if not m or len(path.parents) < 3:
         return None
@@ -733,6 +735,52 @@ def _spo_has_adopted_run(spo_dir: Path) -> bool:
     return any(isinstance(r, dict) and r.get("adopted") is True for r in runs)
 
 
+def _spo_summary_issues(lines: list, add) -> None:
+    """S1〜S5（リポジトリごとの SPO サマリーの §4.1・§4.2・§5.5・§5.6・§5.7 の存在と記入）を `add` で返す。"""
+    s41 = _spo_section(lines, "4.1")
+    if s41 is None:
+        add("S1", "error", "§4.1（外部副作用一覧）がありません")
+    else:
+        _, rows = _spo_table(s41)
+        if not any(_spo_row_filled(r) for r in rows) and "副作用なし" not in _spo_prose(s41):
+            add("S1", "error", "§4.1 が空欄です（副作用なしの場合は「副作用なし」と明記してください）")
+
+    s42 = _spo_section(lines, "4.2")
+    if s42 is None:
+        add("S2", "error", "§4.2（データフロー図）がありません")
+    else:
+        if not re.search(r"^```mermaid\s*\n\s*graph\s+LR\b", "\n".join(s42), re.M):
+            add("S2", "error", "§4.2 に Mermaid の `graph LR` がありません")
+    if SPO_DFD_PLACEHOLDER in "\n".join(lines):
+        add("S2", "error", f"`{SPO_DFD_PLACEHOLDER}` が残っています")
+
+    s55 = _spo_section(lines, "5.5")
+    if s55 is None:
+        add("S3", "warning", "§5.5（テスト可能性）がありません")
+    else:
+        h, rows = _spo_table(s55)
+        col = _spo_col(h, "テスト可能性") if h else None
+        if col is None:
+            add("S3", "warning", "§5.5 に「テスト可能性」列がありません")
+        else:
+            for r in rows:
+                if not any(r):
+                    continue
+                v = r[col].strip() if col < len(r) else ""
+                if not v or SPO_PLACEHOLDER_RE.search(v):
+                    add("S3", "warning", "§5.5 の「テスト可能性」が未記入の行があります", r[0].strip() if r else "")
+
+    for check, num, label, marker in (("S4", "5.6", "非機能特性・実装制約の観察", "観察なし"),
+                                      ("S5", "5.7", "既知制約との照合", "対象外")):
+        sec = _spo_section(lines, num)
+        if sec is None:
+            add(check, "warning", f"§{num}（{label}）がありません")
+            continue
+        _, rows = _spo_table(sec)
+        if not any(_spo_row_filled(r) for r in rows) and marker not in _spo_prose(sec):
+            add(check, "warning", f"§{num} が空欄です（該当なしの場合は「{marker}」と明記してください）")
+
+
 def _lint_spo(lines: list, doc_type: str, path: Path) -> dict:
     """SPO 機械検査（F1〜F4・S1〜S7）。`--doc-type SPO` 以外では applicable=False。
 
@@ -741,7 +789,7 @@ def _lint_spo(lines: list, doc_type: str, path: Path) -> dict:
     F2・F4 は funcmap の名前列を、完全一致 → 種別の注記を除いた名前 → `Class.method` の末尾の順に照合する。
     S7 は同ディレクトリの `SPO-{CR}-hypotheses.md`・`work/prelim-index.md` に `ids` と同じ I1〜I3 を当てる
     （`>` の行は見ない。ファイルが無ければ見ない。SPO 本文は `ids` が見る）。
-    cross/（パスに `/cross/` を含む）では F1〜F4・S6・S7 を `checks_skipped` に返し S1〜S5 のみ行う。
+    cross/（直接の親フォルダの名前が `cross`）では F1〜F4・S1〜S7 をすべて `checks_skipped` に返す。
     採用した波紋調査が無い repo（同ディレクトリの `ripple/runs.json` に採用した調査が無い。ファイルが無い場合を含む）
     では F4 だけを `checks_skipped` に返す。
     """
@@ -755,8 +803,7 @@ def _lint_spo(lines: list, doc_type: str, path: Path) -> dict:
     def add(check, level, message, ident=""):
         issues.append({"check": check, "level": level, "id": ident, "message": message})
 
-    posix = path.resolve().as_posix()
-    is_cross = "/cross/" in posix
+    is_cross = path.resolve().parent.name == "cross"
 
     # ── F1〜F4 ──
     if is_cross:
@@ -877,53 +924,14 @@ def _lint_spo(lines: list, doc_type: str, path: Path) -> dict:
                             add("F4", "error", f"影響種別「{kind}」が §5.1 の「{'／'.join(sorted(kinds))}」と一致しません（{name}）", cell(r, c_id))
 
     # ── S1〜S6 ──
-    text_all = "\n".join(lines)
-
     def section_text(num):
         return _spo_section(lines, num)
 
-    s41 = section_text("4.1")
-    if s41 is None:
-        add("S1", "error", "§4.1（外部副作用一覧）がありません")
+    if is_cross:
+        for c in ("S1", "S2", "S3", "S4", "S5"):
+            skipped.append({"check": c, "applicable": False, "reason": "cross/ のテンプレートにこの節は無い"})
     else:
-        _, rows = _spo_table(s41)
-        if not any(_spo_row_filled(r) for r in rows) and "副作用なし" not in _spo_prose(s41):
-            add("S1", "error", "§4.1 が空欄です（副作用なしの場合は「副作用なし」と明記してください）")
-
-    s42 = section_text("4.2")
-    if s42 is None:
-        add("S2", "error", "§4.2（データフロー図）がありません")
-    else:
-        if not re.search(r"^```mermaid\s*\n\s*graph\s+LR\b", "\n".join(s42), re.M):
-            add("S2", "error", "§4.2 に Mermaid の `graph LR` がありません")
-    if SPO_DFD_PLACEHOLDER in text_all:
-        add("S2", "error", f"`{SPO_DFD_PLACEHOLDER}` が残っています")
-
-    s55 = section_text("5.5")
-    if s55 is None:
-        add("S3", "warning", "§5.5（テスト可能性）がありません")
-    else:
-        h, rows = _spo_table(s55)
-        col = _spo_col(h, "テスト可能性") if h else None
-        if col is None:
-            add("S3", "warning", "§5.5 に「テスト可能性」列がありません")
-        else:
-            for r in rows:
-                if not any(r):
-                    continue
-                v = r[col].strip() if col < len(r) else ""
-                if not v or SPO_PLACEHOLDER_RE.search(v):
-                    add("S3", "warning", "§5.5 の「テスト可能性」が未記入の行があります", r[0].strip() if r else "")
-
-    for check, num, label, marker in (("S4", "5.6", "非機能特性・実装制約の観察", "観察なし"),
-                                      ("S5", "5.7", "既知制約との照合", "対象外")):
-        sec = section_text(num)
-        if sec is None:
-            add(check, "warning", f"§{num}（{label}）がありません")
-            continue
-        _, rows = _spo_table(sec)
-        if not any(_spo_row_filled(r) for r in rows) and marker not in _spo_prose(sec):
-            add(check, "warning", f"§{num} が空欄です（該当なしの場合は「{marker}」と明記してください）")
+        _spo_summary_issues(lines, add)
 
     num58 = impact_hypotheses.SPO_SECTION_NUMBER
     if is_cross:

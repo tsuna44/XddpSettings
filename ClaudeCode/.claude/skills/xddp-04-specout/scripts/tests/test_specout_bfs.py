@@ -5348,6 +5348,26 @@ class RippleSummaryTest(_DocBase):
         md = self.summary_md.read_text(encoding="utf-8")
         self.assertLess(md.index("| root | 1 | 0 | 1 |"), md.index("| net | 3 | 3 | 1 |"))
 
+    def test_seed_direct_cell(self):
+        for args, want in (((8, 0, 0), "8"), ((8, 0, 2), "8（関係なしと判断 2）"), ((8, 1, 2), "8（⚠️1・関係なしと判断 2）"),
+                           ((8, 1, 0), "8（⚠️1）"), ((0, 0, 0), "—")):
+            self.assertEqual(mod._seed_direct_cell(*args), want)
+        # 前の版が作った JSON（gap_reviewed_count が無い）は 0 とみなす
+        row = mod._summary_row({"name": "m", "confirmed_count": 3, "name_only_count": 0, "min_wave": 0,
+                                "seed_direct_count": 2, "prelim_gap_count": 0, "documented": True, "path": "p"})
+        self.assertEqual(row[4], "2")
+
+    def test_gap_reviewed_count(self):
+        # conn.c: 直接参照・資料なし → 数える／login.c: 判断の後に資料ができた → 数えない／x.c: 直接参照でない → 数えない
+        self._set_state(seed_direct_files=["src/auth/login.c", "src/net/conn.c"])
+        self.gap.write_text("| ファイルパス | 判断 | 理由 |\n|---|---|---|\n"
+                            + "".join(f"| {f} | 関係なし | 別物 |\n"
+                                      for f in ("src/auth/login.c", "src/net/conn.c", "src/net/sub/x.c")), encoding="utf-8")
+        self._make_summary()
+        mods = {m["name"]: m for m in self._json()["modules"]}
+        self.assertEqual((mods["auth"]["gap_reviewed_count"], mods["net"]["gap_reviewed_count"]), (0, 1))
+        self.assertIn("| net | 3 | 3 | 1 | 1（関係なしと判断 1） | なし |", self.summary_md.read_text(encoding="utf-8"))
+
     def test_seed_direct_counts_and_gap_reasons(self):
         self._set_state(seed_direct_files=["src/auth/login.c", "src/auth/session.c", "src/net/conn.c"])
         result = self._make_summary()
@@ -5374,7 +5394,7 @@ class RippleSummaryTest(_DocBase):
         self.assertEqual([g["file"] for g in result["prelim_gap_files"]], ["src/auth/session.c"])
         self.assertEqual(self._json()["gap_reviewed_files"], [{"file": "src/net/conn.c", "reason": "名前が同じだけの別物"}])
         self.assertIn("| src/net/conn.c | 名前が同じだけの別物 |", self.summary_md.read_text(encoding="utf-8"))
-        self.assertIn("| net | 3 | 3 | 1 | 1 | なし |", self.summary_md.read_text(encoding="utf-8"))
+        self.assertIn("| net | 3 | 3 | 1 | 1（関係なしと判断 1） | なし |", self.summary_md.read_text(encoding="utf-8"))
 
     def test_test_patterns_option_is_removed(self):
         self._auto_assign()

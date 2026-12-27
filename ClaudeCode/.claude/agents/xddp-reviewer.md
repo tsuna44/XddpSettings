@@ -129,7 +129,7 @@ You will receive:
   `## 0.` heading, or its 出典ファイル table lists a `latest-specs/`-sourced entry without the required
   degraded-mode note. When `DOCUMENT_TYPE: SPO`, it additionally contains a `spo` category holding
   machine checks F1〜F4 (funcmap vs. CRS SP list / counts file / §5.1; each item carries `applicable` and
-  a severity) and S1〜S6 (SPO §4.1 / §4.2 / §5.5 / §5.6 / §5.7 / §5.8 presence and fill rules) and S7 (I1〜I3 applied to the hypotheses and prelim-index files, skipping `>` lines).
+  a severity) and S1〜S6 (SPO §4.1 / §4.2 / §5.5 / §5.6 / §5.7 / §5.8 presence and fill rules; per-repo SPO only — the cross SPO template has none of these sections) and S7 (I1〜I3 applied to the hypotheses and prelim-index files, skipping `>` lines).
   When `DOCUMENT_TYPE` is CRS, SPO, DSN, CHD, TSP or SPEC, it additionally contains an `ids` category holding
   I1 (UR/SR/SP IDs without the CR prefix, including CR-omitted forms like `-SR-001-001`), I2 (abbreviated IDs
   such as `…010・.020`) and I3 (IDs with this CR's prefix that the CRS does not define). I3 does not look at
