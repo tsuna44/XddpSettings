@@ -87,7 +87,7 @@ def _is_control_file(path: Path, root: Path) -> bool:
     name = path.name
     if name == ".gate-snapshot.json":
         return True
-    if name == ".review-brief.md":
+    if name in (".review-brief.md", "review-request.md"):
         return True
     if name.startswith(".phase-baseline-") and name.endswith(".json"):
         return True

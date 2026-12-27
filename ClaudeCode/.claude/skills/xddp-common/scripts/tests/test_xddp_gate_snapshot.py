@@ -79,6 +79,7 @@ class GateSnapshotTestCase(unittest.TestCase):
     def test_control_files_excluded_from_snapshot_and_diff(self):
         (self.root / ".review-brief.md").write_text("brief", encoding="utf-8")
         (self.root / ".phase-baseline-4a.json").write_text("{}", encoding="utf-8")
+        (self.root / "review-request.md").write_text("案内", encoding="utf-8")
         result = self._run(["snapshot", "--root", str(self.root), "--out", str(self.snap_path)])
         data = json.loads(self.snap_path.read_text(encoding="utf-8"))
         self.assertNotIn(".review-brief.md", data["files"])
@@ -88,6 +89,7 @@ class GateSnapshotTestCase(unittest.TestCase):
         # 制御ファイルの内容が変化しても CHANGED にならないこと
         (self.root / ".review-brief.md").write_text("brief updated", encoding="utf-8")
         (self.root / ".phase-baseline-4a.json").write_text('{"changed": true}', encoding="utf-8")
+        (self.root / "review-request.md").unlink()
         diff_result = self._run(["diff", "--snapshot", str(self.snap_path)])
         self.assertFalse(diff_result["changed"])
 

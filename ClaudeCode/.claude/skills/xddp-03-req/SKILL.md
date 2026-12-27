@@ -138,17 +138,12 @@ Read `~/.claude/skills/xddp-common/procedures/check-crs-excel-edits.md`, apply "
 Read `~/.claude/skills/xddp-common/procedures/regenerate-crs-excel.md`, apply "## Regenerate CRS Excel" with:
   CR_PATH: {CR_PATH}
   CR: {CR}
-→ let `CRS_VIEWS_TEXT`.
+→ let `CRS_VIEWS`.
 
 **取り込みの記録**（Excel を取り込んだ直後に行う。途中で止まっても、取り込んだ CRS の最終レビューを忘れないため）:
 `xddp_resume.py` で、`drop --cr-path {CR_PATH} --step 3 --unit-prefix final:`、続けて `done --cr-path {CR_PATH} --step 3 --unit excel-import --outputs {CR_PATH}/03_change-requirements/CRS-{CR}.md` を実行する（`--inputs` は付けない）。
 
 ## Step B2: Human Review Gate
-
-Read `~/.claude/skills/xddp-common/procedures/check-open-items.md`, apply "## Check Open Items" with:
-  CRS_FILE: {CR_PATH}/03_change-requirements/CRS-{CR}.md
-  ON_ERROR: continue
-→ let `OPEN_COUNT`, `OPEN_ITEMS_NOTE`, `OPEN_IDS`.
 
 **ゲートで未決事項の相談を受けたとき:**
 - 何を実現したいか（意図）で答えられる問いに言い換え、選択肢を示す。決めるのは人。
@@ -161,11 +156,11 @@ Read `~/.claude/skills/xddp-common/procedures/human-review-gate.md`, apply "## H
   CR_PATH: {CR_PATH}
   STEP_NUM: 3
   STEP_LABEL: `Step B2`
-  （OPEN_ITEMS_NOTE が空でない場合のみ追加）INTRO_NOTE: {OPEN_ITEMS_NOTE}
+  SHOW_OPEN_ITEMS: true
+  CRS_VIEWS: {CRS_VIEWS}
   ARTIFACTS_TEXT: |
     - 成果物: `{CR_PATH}/03_change-requirements/CRS-{CR}.md`
     - AIレビュー結果: `{CR_PATH}/03_change-requirements/review/03_change-requirements-review.md`
-    {CRS_VIEWS_TEXT}
   REVISE_COMMAND: `/xddp-revise {CR} req`
   RESUMABLE: true
   RESUME: （`ENTRY_ACTION` = `resume_gate` の場合）true ／（それ以外）false

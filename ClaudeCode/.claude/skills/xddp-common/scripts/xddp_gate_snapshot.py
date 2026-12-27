@@ -14,7 +14,7 @@ snapshot の --step・--label は、どの工程のどのゲートのものか�
 diff に --step・--label を渡すと、スナップショットが無い・読めない・別のゲートのものであるときに、エラーにせず
 {"changed": true, "reason": "no-matching-snapshot"} を返す（止まっていたゲートの再開用。安全側に倒す）。
 --only は、CR フォルダからの相対パスか絶対パスのフォルダの中だけを比べる。
-OS・Office が作るファイル（`.DS_Store`・`~$` で始まるもの）と、制御ファイル（レビューブリーフ・ベースライン・
+OS・Office が作るファイル（`.DS_Store`・`~$` で始まるもの）と、制御ファイル（レビューブリーフ・人レビューの案内・ベースライン・
 再開の記録）は比べない。
 
 Output: 成功時は stdout に JSON 1オブジェクト（{"ok": true, ...}）。
@@ -45,7 +45,7 @@ def _is_control_file(path: Path, root: Path) -> bool:
     if path.parent != root:
         return False
     name = path.name
-    if name == ".review-brief.md":
+    if name in (".review-brief.md", "review-request.md"):
         return True
     if name.startswith(".phase-baseline-") and name.endswith(".json"):
         return True

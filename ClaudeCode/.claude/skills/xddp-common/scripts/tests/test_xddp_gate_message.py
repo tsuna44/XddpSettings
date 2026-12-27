@@ -1,0 +1,217 @@
+import io
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import xddp_gate_message as mod  # noqa: E402
+from test_crs_open_items import HEADER, ur_block  # noqa: E402
+
+PROGRESS = """# 進捗管理
+
+| # | 工程 | 担当 | 状態 | 詳細ステップ | 成果物 | 完了日 |
+|---|---|---|---|---|---|---|
+| 1 | 要求書作成 | 人 | ✅ 完了 | - | - | - |
+| 2 | 要求分析・整理 | AI | ✅ 完了 | - | - | - |
+| 3 | 変更要求仕様書作成 | AI | 👀 レビュー待ち | Step B2: 人レビュー待ち | - | - |
+
+## 備考・メモ
+
+⚠️ 工程2: 残り
+"""
+S5 = "\n## 5. 未決事項\n\n| # | 項目 | 内容 | 対応期限 |\n|---|---|---|---|\n| Q1 | 期限 | いつまでか | - |\n"
+END = ("レビューと修正が完了したら「**レビュー完了**」と入力してください。\n"
+       "変更がなければそのまま「**レビュー完了**」と入力してください。")
+
+
+class GateMessageTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.cr = Path(tmp.name) / "CR-T"
+        (self.cr / "03_change-requirements").mkdir(parents=True)
+        self.crs = self.cr / "03_change-requirements" / "CRS-CR-T.md"
+        self.crs.write_text(HEADER + ur_block() + S5, encoding="utf-8")
+        self.progress = self.cr / "progress.md"
+        self.progress.write_text(PROGRESS, encoding="utf-8")
+        self.file = self.cr / "review-request.md"
+
+    def run_main(self, argv, stdin=""):
+        out, err = io.StringIO(), io.StringIO()
+        fake = mock.Mock(buffer=io.BytesIO(stdin.encode("utf-8")))
+        with redirect_stdout(out), redirect_stderr(err), mock.patch.object(sys, "stdin", fake):
+            try:
+                code = mod.main(argv)
+            except SystemExit as e:
+                code = e.code
+        return code, out.getvalue(), err.getvalue()
+
+    def write(self, stdin="[[artifacts]]\n- 成果物: `a.md`\n", *extra):
+        return self.run_main(["write", "--cr-path", str(self.cr), "--step", "3", "--label", "Step B2", *extra], stdin)
+
+    def test_full_message_has_the_fixed_form_and_order(self):
+        parts = "[[intro]]\n警告1\n\n警告2 `$HOME` $(x)\n[[artifacts]]\n- 成果物: `a.md`\n  - AIレビュー: `b.md`\n[[option]]\n**図が必要な場合：**\n`/x --detail`\n"
+        with mock.patch.object(mod, "make_brief", return_value={
+                "brief_path": "p/.review-brief.md", "est_total_min": 7,
+                "top": [{"file": "a.md", "marker_type": "確信度", "location": "3行目"}]}):
+            code, out, err = self.write(parts, "--revise-command", "`/xddp-revise CR-T req`", "--open-items")
+        self.assertEqual((code, err), (0, ""))
+        body = (
+            "✅ AIレビューが完了しました。続いて人によるレビューをお願いします。\n"
+            "警告1\n\n警告2 `$HOME` $(x)\n"
+            "⚠️ 変更要求仕様書に未決の項目が 1 件あります（決めるのは人です）:\n"
+            "- 未決事項 Q1：期限 — いつまでか\n"
+            "- 成果物: `a.md`\n  - AIレビュー: `b.md`\n"
+            "📋 レビューブリーフを生成しました: p/.review-brief.md\n"
+            "⚠️ 重点確認箇所トップ1:\n- a.md: 確信度（3行目）\n"
+            "推奨レビュー時間の目安: 約 7 分\n\n"
+            "**修正方法：**\n- 直接ファイルを編集する\n"
+            "- AIに修正を依頼する場合: `/xddp-revise CR-T req`\n"
+            "**図が必要な場合：**\n`/x --detail`\n\n" + END)
+        self.assertEqual(self.file.read_text(encoding="utf-8"),
+                         f"# 人レビューの案内（工程3 Step B2）\n\n> スクリプトが作った案内。直接編集しない。\n\n{body}\n")
+        first, blank, *lines = out.splitlines()
+        self.assertEqual((first, blank), (f"📄 人レビューの案内の全文: {self.file}", ""))
+        self.assertTrue(all(line.startswith(">") for line in lines))
+        self.assertEqual([line[2:] for line in lines], body.split("\n"))
+
+    def test_only_artifacts(self):
+        code, out, _ = self.write()
+        self.assertEqual(code, 0)
+        text = self.file.read_text(encoding="utf-8")
+        self.assertIn("レビューブリーフを生成しました", text)
+        self.assertTrue((self.cr / ".review-brief.md").exists())
+        self.assertNotIn("AIに修正を依頼", text)
+        self.assertNotIn("未決", text)
+        self.assertIn("- 直接ファイルを編集する\n\nレビューと修正", text)
+
+    def test_blank_optional_part_is_ignored(self):
+        self.assertEqual(self.write("[[intro]]\n\n[[artifacts]]\n- a\n[[option]]\n\n")[0], 0)
+        self.assertIn("お願いします。\n- a\n", self.file.read_text(encoding="utf-8"))
+
+    def test_bad_input_writes_nothing(self):
+        for text in ("", "[[intro]]\nx\n", "[[artifacts]]\n\n", "前の文\n[[artifacts]]\n- a\n",
+                     "[[artifacts]]\n- a\n[[artifacts]]\n- b\n"):
+            with self.subTest(text=text):
+                code, out, err = self.write(text)
+                self.assertEqual((code, out), (2, ""))
+                self.assertIn("error:", err)
+                self.assertFalse(self.file.exists())
+        self.assertEqual(self.progress.read_text(encoding="utf-8"), PROGRESS)
+
+    def test_missing_cr_folder_and_unwritable_file(self):
+        for cmd in ("write", "clear"):
+            argv = [cmd, "--cr-path", str(self.cr / "none")] + (["--step", "3", "--label", "L"] if cmd == "write" else [])
+            self.assertEqual(self.run_main(argv, "[[artifacts]]\n- a\n")[0], 2)
+        self.file.mkdir()
+        self.assertEqual(self.write()[0], 2)
+        self.assertEqual(self.progress.read_text(encoding="utf-8"), PROGRESS)
+
+    def test_open_items_zero(self):
+        self.crs.write_text(HEADER + ur_block(), encoding="utf-8")
+        code, out, err = self.write("[[artifacts]]\n- a\n", "--open-items")
+        self.assertEqual((code, err), (0, ""))
+        self.assertNotIn("未決", out)
+
+    def test_open_items_unreadable(self):
+        self.crs.unlink()
+        code, out, err = self.write("[[artifacts]]\n- a\n", "--open-items")
+        self.assertEqual(code, 0)
+        self.assertIn(f"> {mod.OPEN_ITEMS_FAILED}", out)
+        self.assertIn("⚠️ 未決の項目を確認できませんでした", err)
+
+    def test_open_items_uncaught_exception_is_not_read_as_open(self):
+        crashed = subprocess.CompletedProcess([], 1, "", "Traceback ...")
+        with mock.patch.object(mod, "_run_script", return_value=crashed):
+            code, out, _ = self.write("[[artifacts]]\n- a\n", "--open-items")
+        self.assertEqual(code, 0)
+        self.assertIn(mod.OPEN_ITEMS_FAILED, self.file.read_text(encoding="utf-8"))
+
+    def test_crs_views(self):
+        folder = self.cr / "03_change-requirements"
+        html, excel = folder / "CRS-CR-T-view.html", folder / "CRS-CR-T.xlsx"
+        head = "- 見やすい形式（CRS の「2. 要求と仕様」・未決事項・気づき・付記・変更履歴を写したもの。それ以外の章は CRS で確認する）:\n"
+        t_html = (f"  - （HTML）`{html}`（ブラウザで開く。絞り込み・検索・指摘の入力ができる）\n"
+                  "    - 指摘を書いたら、`/xddp-crs-view CR-T` に続けて「指摘を.md出力」か「指摘をコピー」の内容を貼り付ける。"
+                  "取り込んだ後、`/xddp-revise CR-T req` で CRS に反映する\n")
+        t_excel = (f"  - （Excel）`{excel}`\n"
+                   "    - 直したら、保存してから「レビュー完了」と入力する。CRS に取り込むかを確認する\n")
+        html.touch()
+        excel.touch()
+        for names, expected, warning in (
+                ("html,excel", head + t_html + t_excel, ""), (" excel , html ", head + t_html + t_excel, ""),
+                ("html", head + t_html, ""), ("excel", head + t_excel, ""), ("", "", ""),
+                ("html,xlsx", head + t_html, "知らない名前を読み飛ばしました: xlsx")):
+            with self.subTest(names=names):
+                code, _, err = self.write("[[artifacts]]\n- a\n", "--crs-views", names)
+                self.assertEqual(code, 0)
+                self.assertIn(f"\n- a\n{expected}📋 レビューブリーフ", self.file.read_text(encoding="utf-8"))
+                self.assertIn(warning, err) if warning else self.assertEqual(err, "")
+        excel.unlink()
+        _, _, err = self.write("[[artifacts]]\n- a\n", "--crs-views", "html,excel")
+        self.assertIn(f"- a\n{head}{t_html}📋", self.file.read_text(encoding="utf-8"))
+        self.assertIn(str(excel), err)
+        html.unlink()
+        self.assertEqual(self.write("[[artifacts]]\n- a\n", "--crs-views", "html,excel")[0], 0)
+        self.assertNotIn("見やすい形式", self.file.read_text(encoding="utf-8"))
+
+    def test_brief_failure_does_not_stop_the_gate(self):
+        (self.cr / ".phase-baseline-3.json").write_text("{", encoding="utf-8")
+        code, out, err = self.write()
+        self.assertEqual(code, 0)
+        self.assertIn("⚠️ レビューブリーフを作れませんでした", err)
+        self.assertNotIn("レビューブリーフ", self.file.read_text(encoding="utf-8"))
+        self.assertIn(END, self.file.read_text(encoding="utf-8"))
+
+    def test_progress_missing_or_unreadable(self):
+        for broken in (b"\xff\xfe\x00", None):
+            with self.subTest(broken=broken):
+                self.progress.unlink()
+                if broken:
+                    self.progress.write_bytes(broken)
+                code, _, err = self.write()
+                self.assertEqual(code, 0)
+                self.assertIn("progress.md", err)
+                self.assertTrue(self.file.exists())
+                if broken is None:
+                    self.assertFalse(self.progress.exists())
+
+    def test_one_progress_line_and_clear_restores(self):
+        self.write()
+        self.write()
+        text = self.progress.read_text(encoding="utf-8")
+        line = "📋 人レビューの案内: [review-request.md](review-request.md)（工程3 Step B2）"
+        self.assertEqual(text.count(mod.PROGRESS_LINE_PREFIX), 1)
+        self.assertIn(line, text.splitlines())
+        self.assertIn("⚠️ 工程2: 残り", text)
+        for _ in range(2):  # 無いときに実行してもよい
+            self.assertEqual(self.run_main(["clear", "--cr-path", str(self.cr)]), (0, "", ""))
+            self.assertFalse(self.file.exists())
+            self.assertEqual(self.progress.read_text(encoding="utf-8"), PROGRESS)
+        self.progress.unlink()
+        self.assertEqual(self.run_main(["clear", "--cr-path", str(self.cr)]), (0, "", ""))
+
+    def test_line_is_not_counted_as_a_leftover_of_the_previous_step(self):
+        import xddp_progress
+
+        def entry():
+            out = io.StringIO()
+            with redirect_stdout(out), mock.patch.object(sys, "argv", [
+                    "xddp_progress.py", "entry", "--cr-path", str(self.cr), "--step", "3",
+                    "--profile", "full", "--mode", "change", "--flow", "normal"]):
+                xddp_progress.main()
+            return json.loads(out.getvalue())
+        before = entry()
+        self.write()
+        self.assertEqual(entry(), before)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -55,6 +55,7 @@ DETERMINISTIC_SCRIPTS = {
     "merge_classification.py",
     "chd_sp_coverage.py",
     "artifact_lint.py",
+    "xddp_gate_message.py",
     "xddp_gate_snapshot.py",
     "xddp_progress.py",
     "xddp_review_brief.py",

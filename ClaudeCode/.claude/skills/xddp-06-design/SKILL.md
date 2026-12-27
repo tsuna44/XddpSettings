@@ -652,13 +652,8 @@ in this skill's scope。詳細は各UR別ファイルへのリンクをインデ
   - AIレビュー: `{CR_PATH}/06_design/cross/review/06_design-cross-review.md`
 ```
 
-Read `~/.claude/skills/xddp-common/procedures/check-open-items.md`, apply "## Check Open Items" with:
-  CRS_FILE: {CR_PATH}/03_change-requirements/CRS-{CR}.md
-  ON_ERROR: continue
-→ let `OPEN_COUNT`, `OPEN_ITEMS_NOTE`, `OPEN_IDS`.
-
 Build `INTRO_NOTE` by concatenating（空でないもののみ）: `SCALE_WARNING`（Step A-scale）、
-`MISSING_SP_NOTE`（Step A2）、`COCHANGE_NOTE`（Step A2.5。全 repo の `COCHANGE_NOTES` をつないだもの）、`REGRESSION_NOTE`（Step A3。全 repo の `REGRESSION_NOTES` をつないだもの）、`OPEN_ITEMS_NOTE`（上の Check Open Items）。
+`MISSING_SP_NOTE`（Step A2）、`COCHANGE_NOTE`（Step A2.5。全 repo の `COCHANGE_NOTES` をつないだもの）、`REGRESSION_NOTE`（Step A3。全 repo の `REGRESSION_NOTES` をつないだもの）。
 `COCHANGE_NOTE`・`REGRESSION_NOTE` は、ここで `status` の `notes` の `cochange:`・`regression:` から作る。記録の無いゲート待ちでは、2つの代わりに
 「ℹ️ 一緒に直す候補・回帰の注記は残っていません。`06_design/{repo}/cochange-candidates.md`・`regression-candidates.md` を確かめてください」と書く。
 
@@ -674,6 +669,7 @@ Read `~/.claude/skills/xddp-common/procedures/human-review-gate.md`, apply "## H
   STEP_LABEL: `Step B2`
   ARTIFACTS_TEXT: {built above}
   INTRO_NOTE: {built above}
+  SHOW_OPEN_ITEMS: true
   OPTION_NOTE: {built above}
   REVISE_COMMAND: `/xddp-revise {CR} design`（対象リポジトリを指定）
   RESUMABLE: true

@@ -2,8 +2,8 @@
 crs_open_items.py — CRS の未決・要検討の項目と「5. 未決事項」の行を列挙し、一覧のファイルを書く CLI
 
 CRS（変更要求仕様書）の UR・SR・SP のステータスと「5. 未決事項」の表を `crs_model.parse_crs_md` で
-読み、意味の判断なしに分類・列挙する決定的処理。`list` は、工程3・5・6 の人レビューゲート、工程4 の完了の報告、
-工程7 の開始時、`/xddp-status` が共通プロシージャ「Check Open Items」経由で呼ぶ。`write` は、CRS を書き換えた後の
+読み、意味の判断なしに分類・列挙する決定的処理。`list` は、工程3・5・6 の人レビューゲートで `xddp_gate_message.py` が、
+工程4 の完了の報告、工程7 の開始時、`/xddp-status` では共通プロシージャ「Check Open Items」が呼ぶ。`write` は、CRS を書き換えた後の
 共通プロシージャ「Regenerate CRS Excel」が呼ぶ。
 
 Usage:

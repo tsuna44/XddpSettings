@@ -382,6 +382,11 @@ class ReviewBriefTestCase(unittest.TestCase):
         self.assertTrue(mod._is_control_file(self.root / ".step-resume-2.json", self.root))
         self.assertFalse(mod._is_control_file(self.root / "02_analysis" / ".step-resume-2.json", self.root))
 
+    def test_gate_message_is_not_a_review_target(self):
+        self._write("a.md", "本文")
+        self._write("review-request.md", "⚠️ 確信度: LOW")
+        self.assertEqual(list(mod._scan(self.root, set())), ["a.md"])
+
     def test_crs_work_dir_excluded_from_ranking(self):
         self._write("03_change-requirements/work/crs-deletions/2026-12-20-1/03_change-requirements/TM-X.md",
                     "要確認\n")

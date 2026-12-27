@@ -1,6 +1,6 @@
 # Check Open Items
 
-> xddp-common の共通プロシージャ。CRS の未決を人に示すスキル（xddp-03-req・xddp-04-specout・xddp-05-arch・xddp-06-design・xddp-07-code・xddp-status）から apply される。
+> xddp-common の共通プロシージャ。xddp-04-specout・xddp-07-code・xddp-status から apply される（人レビューのゲートの未決は「## Human Review Gate」の `SHOW_OPEN_ITEMS` で示す）。
 
 ## Check Open Items
 

@@ -23,6 +23,9 @@ apply して使用する。「レビュー完了」入力後の最終AIレビュ
   （例: 05.arch の SP-ID 照合警告。`ARTIFACTS_TEXT` と同様に展開済みの最終テキストとして渡す）
 - `OPTION_NOTE`（任意）: 修正方法ブロックの後、締めの入力案内の前に挿入する追加テキスト
   （例: 05.arch の `--detail` オプション案内）
+- `SHOW_OPEN_ITEMS`（任意, default: `false`）: `true` なら、CRS の未決の一覧を案内に入れる
+- `CRS_VIEWS`（任意）: 案内に場所と使い方を入れる、CRS の見やすい形式の名前（`html,excel`・`html`・`excel`）。
+  文はスクリプトが書くので、`ARTIFACTS_TEXT` には書かない
 - `RESUMABLE`（任意, default: `false`）: `true` の場合、ゲートを抜けたことを再開の記録に残す。
   `~/.claude/skills/xddp-common/procedures/resume-units.md` を Read 済みの工程だけが渡す
 - `RESUME`（任意, default: `false`）: `true` の場合、止まっていたゲートの続きから行う（前に取ったスナップショットと比べる）
@@ -36,39 +39,31 @@ apply して使用する。「レビュー完了」入力後の最終AIレビュ
 1. Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
    CR_PATH: {CR_PATH}, STEP_NUM: {STEP_NUM}, STATE: 👀 レビュー待ち,
    DETAIL_STEP: `{STEP_LABEL}: 人レビュー待ち`
-1.5. レビューブリーフを生成する（案内表示より前に実行すること）:
-   Run via Bash:
-   `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_review_brief.py generate --root {CR_PATH} --step {STEP_NUM} --baseline {CR_PATH}/.phase-baseline-{STEP_NUM}.json --out {CR_PATH}/.review-brief.md`
-   → stdout の JSON を `BRIEF_SUMMARY`（`top`/`counts`/`brief_path`/`est_total_min`）として取得する。
-   If the script is not found: tell the user to run `setup.sh` and continue without a brief（ゲートは止めない）。
-   If it errors: display stderr and continue without a brief.
-2. Tell the user。以下のテキストを組み立て、**展開後の全行**（`ARTIFACTS_TEXT`・`INTRO_NOTE`・`OPTION_NOTE`
-   が複数行の場合はその内部の各行も含む）の先頭に `>` を付与して出力する（変更前の6スキルすべてが
-   blockquote 形式で出力していたため、表示形式を維持する）:
+2. 案内を作る。Run via Bash:
    ```
-   ✅ AIレビューが完了しました。続いて人によるレビューをお願いします。
-   {INTRO_NOTE が指定されている場合は挿入}
+   PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_gate_message.py write --cr-path {CR_PATH} --step {STEP_NUM} --label "{STEP_LABEL}" {REVISE_COMMAND があれば --revise-command '{REVISE_COMMAND}'} {SHOW_OPEN_ITEMS が true なら --open-items} {CRS_VIEWS が空でなければ --crs-views {CRS_VIEWS}} <<'XDDP_GATE_EOF'
+   [[intro]]
+   {INTRO_NOTE}
+   [[artifacts]]
    {ARTIFACTS_TEXT}
-   {BRIEF_SUMMARY が取得できている場合のみ挿入}
-   📋 レビューブリーフを生成しました: {BRIEF_SUMMARY.brief_path}
-   ⚠️ 重点確認箇所トップN:
-   {BRIEF_SUMMARY.top の各件について} - {file}: {marker_type}（{location}）
-   推奨レビュー時間の目安: 約 {BRIEF_SUMMARY.est_total_min} 分
-
-   **修正方法：**
-   - 直接ファイルを編集する
-   {REVISE_COMMAND が指定されている場合}- AIに修正を依頼する場合: {REVISE_COMMAND}
-   {OPTION_NOTE が指定されている場合は挿入}
-
-   レビューと修正が完了したら「**レビュー完了**」と入力してください。
-   変更がなければそのまま「**レビュー完了**」と入力してください。
+   [[option]]
+   {OPTION_NOTE}
+   XDDP_GATE_EOF
    ```
+   - 渡す値は、言い換えない・縮めない・一部を省かない。値の無い部品は、目印の行ごと書かない（`[[artifacts]]` は必須）。目印の行と `XDDP_GATE_EOF` は、字下げせず行頭から書く。
+   - stderr に ⚠️ があれば、そのまま人に示す（手順2.7）。
+   - スクリプトが無い・終了コードが 0 以外なら、stderr を示し、`INTRO_NOTE`・`ARTIFACTS_TEXT`・`REVISE_COMMAND`・`OPTION_NOTE` をすべてそのまま示し、`SHOW_OPEN_ITEMS` が true なら「⚠️ 未決の項目は確かめられていません。`03_change-requirements/open-items-{CR}.md` を見てください」と添え、`CRS_VIEWS` にある形式のファイル（`03_change-requirements/` の `CRS-{CR}-view.html`・`CRS-{CR}.xlsx`）の場所も示して、「レビュー完了」の入力を案内する（ゲートは止めない）。
 2.5. （`RESUME` = `true` なら行わない）CR フォルダ全体のスナップショットを取得する（ユーザーの確認待ちに入る前に実行すること）:
    Run via Bash:
    `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_gate_snapshot.py snapshot --root {CR_PATH} --step {STEP_NUM} --label "{STEP_LABEL}" --out {CR_PATH}/.gate-snapshot.json`
    If the script is not found: tell the user to run `setup.sh` and stop. If it errors: display stderr and stop.
-   （手順1.5で生成済みの `.review-brief.md` はこの時点で既に確定しており、このスナップショットの
-   ベースラインに含まれる。`.phase-baseline-*.json` と併せて誤 `CHANGED` の原因にはならない。）
+   （手順2 が書く `.review-brief.md`・`review-request.md` は比べる対象に入らない。`progress.md` は手順2 で書き終えているので、
+   スナップショットより後に手順2 を行わない。）
+2.7. 人に示す。返答は次の順に書く:
+   a. 返答の1行目: 手順2 の stdout の1行目（`📄 人レビューの案内の全文: …`）。そのまま写す。この行より前に何も書かない
+   b. stdout の残りの全行。言い換えない・縮めない・並べ替えない
+   c. この工程で行ったこと・気づいたことがあれば、「**補足**」として後に書く。b と同じ内容は繰り返さない
+   手順2 の stderr の ⚠️ は b の後に書く。手順2 のスクリプトが失敗したときは、a・b の代わりに、手順2 の失敗したときの案内を示す。
 3. Wait for the user to confirm.
 4. `CHANGED` の判定: Run via Bash:
    `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_gate_snapshot.py diff --snapshot {CR_PATH}/.gate-snapshot.json`
@@ -78,16 +73,11 @@ apply して使用する。「レビュー完了」入力後の最終AIレビュ
    出力 JSON の `changed`（true/false）を `CHANGED`、`changed_files` を `CHANGED_FILES` とする（`reason` が `no-matching-snapshot` なら `CHANGED_FILES` は null）。
    ユーザーの発言が具体的な修正内容に言及しているのに `changed=false` の場合のみ
    （CR フォルダ外のファイル編集の検出漏れ対策）、「ファイルを変更しましたか？」と確認してから判定を上書きする（上書きしたら `CHANGED_FILES` は null）。
+4.5. 案内を消す。Run via Bash:
+   `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_gate_message.py clear --cr-path {CR_PATH}`
+   （失敗したら stderr を示して続ける）
 5. `RESUMABLE` が `true` なら、この順に行う:
    a. 単位 `gate:{STEP_LABEL}` を `done` にする（出力は `GATE_OUTPUTS` のうち、あるファイルだけ。`--notes-stdin` で `{"changed": {CHANGED}, "changed_files": {CHANGED_FILES}}` を残す。`changed` の値は `true`／`false`）。
    b. Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
       CR_PATH: {CR_PATH}, STEP_NUM: {STEP_NUM}, STATE: 🔄 進行中, DETAIL_STEP: `{STEP_LABEL}: 最終確認中`
 6. Return `CHANGED`, `CHANGED_FILES`.
-
-**理由（設計判断の記録）:**
-`DETAIL_STEP` を `STEP_LABEL` 経由の動的組み立てにしたのは、`xddp-status/SKILL.md` の表示例
-「`| 5 | 実装方式検討 | 👀 レビュー待ち | Step B2: 人レビュー待ち | ... |`」が、工程ごとに異なる
-ステップ識別子（`Step A3`／`Step B2` 等）を前提とした既存の公開済み挙動であるため。
-`ARTIFACTS_TEXT`/`INTRO_NOTE` を「呼び出し元が展開済みの最終テキストを渡す」契約にしたのは、既存の
-`apply` 呼び出し規約（呼び出し元が条件分岐・存在判定を済ませた確定値を渡す運用）からの逸脱を
-避けるためである（詳細は上記 Input 節の該当項目を参照）。
