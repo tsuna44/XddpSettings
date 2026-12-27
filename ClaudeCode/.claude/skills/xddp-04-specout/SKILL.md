@@ -118,7 +118,7 @@ Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Resolve Affected Repos" 
 `HAS_CROSS` = `IS_MULTI`.
 （本工程はこの時点で cross 成果物がまだ存在しないため、他工程のような「cross 成果物ファイルの
 存在チェック」ではなく IS_MULTI による仮決定を用いる。Discovery 完了後、リポジトリ間の依存が
-見つからなければ `## Step A-cross` の「リポジトリ間の依存が見つからなかった場合」の手順で
+見つからなければ `## Step A-cross`（`cross-spo.md` の「リポジトリ間の依存が見つからなかった場合」の手順）で
 `HAS_CROSS = false` に降格する（人が前回の cross SPO をこのまま使うと答えた場合を除く）。xddp-common「## Resolve HAS_CROSS」の対象外 —
 詳細は同プロシージャの「適用外」注記を参照）
 
@@ -221,8 +221,8 @@ XDDP_HISTORY_EOF
 - 初回の調査が `complete` で `truncated_wave_limit_count` > 0、かつ `EFFECTIVE_MAX_WAVE_DEPTH` が `max_wave_depth` より大きい
 - 「### 同じ呼び出し口の関数の調査」の対象の repo で、`callslot-seeds.json` の `pending` が true、または調査 `callslot` が `in-progress`・`not-started`、または `complete` で採用も取り消しもされていない（`adopted` が false で `unadopted_by` が空）
 - `HAS_CROSS` と `SPECOUT_CROSS_PROPAGATE` が true で、この repo を消費 repo とする次のどちらかがある:
-  - 伝播の記録の `running` の組
-  - `cross-propagation-targets.json` の組のうち、「## Step A-cross-propagate」の冪等性ガードと連鎖ガードを通り（記録の無い組と `deferred` の組）、この repo の初回の調査が `complete` のもの（ここでは伝播の記録に書かない）
+  - 伝播の記録（`{CR_PATH}/04_specout/cross/work/cross-propagation-log.json`。無ければ空）の `running` の組
+  - 同じフォルダの `cross-propagation-targets.json` の組のうち、冪等性ガードと連鎖ガードを通り（記録の無い組と `deferred` の組）、この repo の初回の調査が `complete` のもの。組があるときだけ、必ず Read `~/.claude/skills/xddp-04-specout/cross-propagation.md` で、「## Propagation Log」の `status` の定義と「## Cross-repo Propagation」の2つのガードの条件を確かめて判定する（ここでは手順を実行せず、伝播の記録に書かない）
 
 今の判定エンジンで進められない repo（`RIPPLE_UNAVAILABLE` = true、または当たった調査の `slice_engine` が `slice` で `PROBE_ENGINE` が `unavailable`）は A から除く。
 
@@ -741,7 +741,7 @@ discovery-setup・document フェーズは `init` を実行しないため、こ
 前回の実行で作ったクロスリポジトリ伝播の調査（伝播の記録で `status` = `running` の組）を、ここで完了・採用させる。
 `RIPPLE_UNAVAILABLE` = true なら本節を行わず、`running` の組があれば「⚠️ 判定エンジンを確認できないため、クロスリポジトリ伝播の調査の再開を見送りました
 （伝播の記録は `running` のまま残り、環境を直して再実行すると再開します）」と伝える。
-1. 「## Step A-cross-propagate」の「**照合**」を行う。
+1. 必ず Read `~/.claude/skills/xddp-04-specout/cross-propagation.md`, apply "## Propagation Log"（記録の定義と「**照合**」だけ。「## Cross-repo Propagation」はここでは行わない）。
 2. 伝播の記録の `running` の組の `run`（調査の名前）を、消費 repo（組の `repo`）ごとに重複を除いて集める（`run-list` の `state` が
    `in-progress`・`not-started`・`complete` の調査。採用の有無によらない。採用済みで記録だけが `running` のまま止まった組も含める）。
    1件も無ければ本節を終える。
@@ -892,79 +892,17 @@ Read `~/.claude/skills/xddp-common/procedures/specout-finish.md`, apply "## Spec
 
 ## Step A-cross: Cross-repo SPO Synthesis (only when HAS_CROSS = true)
 
+If `HAS_CROSS` != `true`: この Step をすべて飛ばす。
+
 単位 `cross-spo`。`done` なら、この Step をすべて飛ばす。始めるときは「取り消す範囲」の表の行を行い、今の cross SPO があれば `backup --copy` で写す（移さない）。
-この Step をどの経路で終えるときも、最後に `cross-spo` を `done` にする（cross SPO を作らない・外したときは `--outputs` を付けない。`has_cross` は、この Step を終えたときの `HAS_CROSS`）。
 
 Update progress table: `| cross | — | 🔄 進行中 | - |`
 
-After all per-repo Document phases are complete, synthesise `{CR_PATH}/04_specout/cross/SPO-{CR}-cross.md`:
+必ず Read `~/.claude/skills/xddp-04-specout/cross-spo.md`, apply "## Cross SPO Synthesis"。変数はこのスキルの値をそのまま使う。
+→ `HAS_CROSS`（依存が見つからなければ false に変わる）。
 
-Read all `{CR_PATH}/04_specout/{repo}/SPO-{CR}.md` files. Identify:
-- Symbols, types, or functions from repo-A that are imported or called by repo-B
-- Interface calls from one repo to another (function calls, RPC/HTTP, bus/IPC messages, etc.)
-- Shared data structures, event schemas, or message payloads
-- Shared persistent stores (DB tables, files, flash/EEPROM regions, etc.) read or written by multiple repos
-- Shared constants, enum values, or macro definitions referenced across repos
-
-Write `{CR_PATH}/04_specout/cross/SPO-{CR}-cross.md` using `~/.claude/skills/xddp-04-specout/templates/04_specout-cross-repo-template.md`:
-- Section 1: 概要 (対象リポジトリと各リポジトリの SPO への参照の表)
-- Section 2: 構造図 (Mermaid C4/component diagram)
-- Section 3: シーケンス図 (if `EFFECTIVE_SEQUENCE_LEVELS` includes `repository`)
-- Section 4: 共有インタフェース一覧 (インタフェース名 / 提供リポジトリ / 消費リポジトリ / 型・プロトコル / バージョン / breaking変更有無 — 検出なしの場合は「なし」)
-- Section 5: リポジトリ間共有定数・列挙値 (識別子 / 値 / 定義リポジトリ / 参照リポジトリ / 用途 — 検出なしの場合は「なし」)
-- Section 6: リポジトリ間共有データ型関連図 (OOP言語: Mermaid classDiagram / 手続き型: テキスト表形式 — 共有データ型が検出された場合のみ。検出なしの場合は省略)
-- Section 7: データアクセスマトリクス（CRUD/Read-Write/Set-Clear 等） (`EFFECTIVE_DIAGRAM_LEVEL` = `full` の場合のみ、または同一リソースへの並列書き込み・共有バッファアクセスが検出された場合)
-- Section 8: データモデル（ER図・データ構造定義）(`EFFECTIVE_DIAGRAM_LEVEL` = `full` の場合のみ、またはデータ構造変更がある場合。Mermaid `erDiagram` または `classDiagram`)
-- Section 9: データフロー図（DFD）(リポジトリ間データフローが識別された場合のみ。識別されなかった場合は「対象外（理由：リポジトリ間データフローなし）」と記載)
-- Section 10: 追加提案図 (タイミング図：リアルタイム・組み込み系プロジェクトでは★必須。その他は任意)
-- Section 11: 変更要求仕様書への反映事項（リポジトリ間の調査結果から CRS に反映すべき事項。無ければ「なし」）
-
-Section 2〜10 には、母体のコードに今あるものだけを書く（表・図・説明の文とも）。CRS が追加する項目・値・型・インタフェースは、
-「追加予定」等の注記を付けても書かず、Section 11 に書く。CRS が変更・削除するものは、今の内容を書く。
-例外は Section 4 の「breaking変更有無」列だけで、今あるインタフェースについて、この CR の変更が互換性を壊すかを書く。
-
-Write の前に既存の `SPO-{CR}-cross.md` を確認し、「## 追加探索の実施記録（自動追記・Step A-cross-propagate）」
-節があれば、その節（見出しから末尾まで）を改変せずに新しいファイルの末尾（Section 12 より後）へ引き継ぐ
-（Step A-cross-propagate の監査記録であり、再実行で消してはならない）。
-
-今あるコードに依存が無くても、CRS（各 repo の SPO §7 を含む）が、あるリポジトリの提供するものを別のリポジトリが使うインタフェース・
-共有データ・共有定数を追加する場合は、「依存が見つからなかった場合」に当てはめず、cross/ SPO を作る。
-Section 4 等の該当する欄は「なし」とし、追加するものを Section 11 に書く。
-
-リポジトリ間の依存が見つからなかった場合は、cross/ SPO を作らず、次を行ってこの節を終える
-（下の cross-propagation-targets.json の書き出しと、末尾の `✅ 完了` への更新は行わない）:
-1. `{CR_PATH}/04_specout/cross/work/cross-propagation-targets.json` が残っていれば削除する（古い識別結果を後続ステップに読ませない）。
-2. 前回の実行で作った `{CR_PATH}/04_specout/cross/SPO-{CR}-cross.md` が残っている場合は、「今回の判定ではリポジトリ間の依存を検出しませんでした。
-   前回の cross SPO を外しますか（`cross/work/` に退避します）、このまま使いますか」と人に尋ね、**回答を待つ**（答えは `cross-spo` の `begin --notes-stdin` で残し、`SAVED_NOTES` に答えがあれば尋ね直さない）。
-   工程5 以降の cross 成果物（`05_architecture/cross/`・`06_design/cross/`・`08_code-review/VERIFY-{CR}-cross.md`・`09_test-spec/cross/`・`10_test-results/cross/`）が
-   あれば一覧を添え、「外す場合も、これらは自動では外しません。残すと工程6〜10 と `/xddp-close` は cross ありとして進み、工程11 は cross の仕様書を更新しません」と伝える:
-   - 外す: `{CR_PATH}/04_specout/cross/work/removed-{YYYYMMDDHHMMSS}/` へ、cross SPO と `cross/review/04_specout-cross-review.md`（あれば）を
-     移動して、手順 3 へ進む（削除しない。cross SPO の末尾の伝播の監査記録も退避先に残る）。
-   - このまま使う: 人が cross を必要と判断したものとして扱う。`HAS_CROSS` = true のまま、
-     Update progress table: `| cross | — | ✅ 完了 | {TODAY} |` を行い、この節を終える（手順 3 は行わない）。
-3. set `HAS_CROSS = false`。Update progress table: `| cross | — | ⏭️ 作成なし（リポジトリ間の依存を検出せず） | {TODAY} |`
-Otherwise（cross/ SPO を実際に作成した場合）、`SPECOUT_CROSS_PROPAGATE = true` かつ上記
-Section 4「共有インタフェース一覧」で1件以上識別した場合に限り、その識別項目を
-`{CR_PATH}/04_specout/cross/work/cross-propagation-targets.json` へ以下のスキーマの JSON 配列として
-書き出す（Section 4 の Markdown 表と同一の意味判定結果を機械可読な形でも保持するだけであり、
-新たな判定は行わない）:
-```json
-[
-  {"symbol": "{シンボル名}", "providing_repo": "{提供リポジトリ}", "consuming_repo": "{消費リポジトリ}"}
-]
-```
-1つのインタフェースが複数の消費リポジトリを持つ場合（Section 4 の「消費リポジトリ」列がカンマ区切り等で
-複数記載される場合）は、`(symbol, providing_repo, consuming_repo)` の組ごとに配列要素を分ける
-（1消費リポジトリ＝1要素）。以下のいずれの場合も、このファイルは書き出さない（存在させない）:
-- `SPECOUT_CROSS_PROPAGATE = false` の場合
-- cross/ SPO 自体がスキップされた場合（`HAS_CROSS = false`）
-- Section 4 が「なし」（共有インタフェースが1件も識別されなかった）場合
-
-上記いずれかに該当し、前回までの実行で書き出された `{CR_PATH}/04_specout/cross/work/cross-propagation-targets.json` が残っている場合は
-削除する（古い識別結果が後続ステップに読まれないようにするため）。
-後続の「## Step A-cross-propagate」は本ファイルの不在をスキップ条件として扱う。
-
-Update progress table: `| cross | — | ✅ 完了 | {TODAY} |`
+この Step をどの経路で終えるときも、最後に `cross-spo` を `done` にする（cross SPO を作らない・外したときは `--outputs` を付けない。`has_cross` は、この Step を終えたときの `HAS_CROSS`）。
+ただし、`HAS_CROSS` = true なのに `{CR_PATH}/04_specout/cross/SPO-{CR}-cross.md` が無ければ `done` にせず、上の手順を Read して行う。
 
 ## Step A-cross-propagate: Cross-repo Symbol Propagation（HAS_CROSS = true かつ SPECOUT_CROSS_PROPAGATE = true の場合のみ）
 
@@ -972,7 +910,7 @@ If `HAS_CROSS` != `true` or `SPECOUT_CROSS_PROPAGATE` != `true`: このセクシ
 Step A2 へ進む。
 
 `RIPPLE_UNAVAILABLE` = true なら、このセクション全体を行わずに「⚠️ 判定エンジンを確認できないため、クロスリポジトリ伝播を見送りました」と伝え、
-Step A2 へ進む。伝播の記録（`LOG_FILE`）は書かない（次の実行で、環境が直っていれば今までどおり投入される。`work/no-ripple.json` の repo の
+Step A2 へ進む。伝播の記録（`{CR_PATH}/04_specout/cross/work/cross-propagation-log.json`）は書かない（次の実行で、環境が直っていれば今までどおり投入される。`work/no-ripple.json` の repo の
 `status` を `no-ripple` にして再試行しない扱いとは分ける）。
 
 Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
@@ -985,109 +923,7 @@ Let `TARGETS_FILE` = `{CR_PATH}/04_specout/cross/work/cross-propagation-targets.
 `TARGETS_FILE` が存在しない、または中身が空配列 `[]` の場合: 本ステップ全体をスキップし、progress.md の
 DETAIL_STEP に「Step A-cross-propagate: 対象なし（スキップ）」を記録して Step A2 へ進む。
 
-Read `TARGETS_FILE`（JSON配列。各要素 `{"symbol", "providing_repo", "consuming_repo"}`）。
-以下のいずれかに該当する要素は無視し、人へ警告する（「⚠️ cross-propagation-targets.json に不正な
-エントリがあります: {entry}」）:
-- `consuming_repo` が `AFFECTED_REPOS` に含まれない
-- `consuming_repo` と `providing_repo` が同一
-
-**伝播の記録:**
-Let `LOG_FILE` = `{CR_PATH}/04_specout/cross/work/cross-propagation-log.json`（存在しない場合は空配列 `[]` として扱う。`LOG_FILE` は
-本ステップと Step A の「### クロスリポジトリ伝播の調査の再開」と `specout_bfs.py run-remove` だけが書き込む永続履歴であり、
-要素の追加と `status`・`run` の更新のみを行い、要素を削除しない。「書き戻す」ときは、読み取った JSON 配列全体に追加・更新を反映した
-配列でファイル全体を上書きする）。
-各要素は `{"repo", "symbol", "providing_repo", "status", "run"}`。`repo` は消費リポジトリ、`run` は `running`・`propagated` の組の調査の名前。
-`status` は次のいずれか: `deferred`＝未投入（消費 repo の初回の調査が `complete` でなかったため見送った、または投入前に停止した）／
-`running`＝消費 repo に調査を作った（完了・採用の前）／`propagated`＝調査が完了し採用された／`chain-excluded`＝連鎖ガードで除外し
-人へ通知済み／`no-ripple`＝消費 repo が初回の調査を作らないと決めた repo のため見送った〔再試行しない〕。
-
-**照合**（冪等性ガードの前と、Step A の「### クロスリポジトリ伝播の調査の再開」の前に行う）: `status` = `running` の組のうち、
-`run` が消費 repo の `specout_bfs.py run-list --repo-dir {CR_PATH}/04_specout/{repo}` の `runs` に無い、または `state` が `missing` のものを
-`deferred` に戻して `run` を消し、書き戻す（人が調査を取り除いた・ディレクトリが失われた場合に、その伝播が二度と実行されなくなるのを防ぐ）。
-
-**冪等性ガード:**
-有効な要素のうち、`(consuming_repo, symbol, providing_repo)` の組が `LOG_FILE` に `status` = `propagated`・`chain-excluded`・`no-ripple`・
-`running` のいずれかで記録済みのものを除外する（`deferred` の組は除外せず、再試行の対象とする。`running` は Step A の再開が完了させる）。
-
-**連鎖ガード（CR 単位の1ラウンド制限）:**
-Let `PROPAGATED_CONSUMERS` = `LOG_FILE` のうち `status` = `propagated`・`running` の要素の `repo` の集合（過去の実行で追加探索の対象に
-なった消費リポジトリ）。冪等性ガード通過後の要素のうち、`providing_repo` が `PROPAGATED_CONSUMERS` に含まれ、かつ同じ組が `LOG_FILE` に
-`status` = `deferred` で記録されていないものは、追加探索の結果として新たに識別された連鎖（B→C）の候補とみなして除外する（`deferred` の
-組は、提供元が伝播対象になる前の実行で既に識別されていた正当な1段目であるため除外しない）。
-除外した要素は `{"repo": consuming_repo, "symbol", "providing_repo", "status": "chain-excluded"}` として `LOG_FILE` へ追加して書き戻し
-（次回以降は冪等性ガードで除外され、同じ通知を繰り返さない）、除外した要素が1件以上ある場合、人へ通知する:
-> ℹ️ 以下の共有インタフェースは、過去に追加探索を実施したリポジトリが提供元のため、連鎖的な追跡を
-> 行わない設計により自動の追加探索対象から除外しました:
-> {除外要素ごとに "- {symbol}（{providing_repo} → {consuming_repo}）"}
-> 追跡が必要な場合は `/xddp-investigate {CR} ripple --adopt --repo {consuming_repo} {symbol}` を人が実行してください。
-
-残った要素を `consuming_repo` と `providing_repo` でグルーピングし、組ごとに `symbol` を重複排除する。
-Let `PROPAGATION_MAP` = `{repo: {providing_repo: [symbol, ...]}, ...}`（symbol リストが空の組は除去する）。
-`PROPAGATION_MAP` が空の場合: 本ステップ全体をスキップし、progress.md の DETAIL_STEP に
-「Step A-cross-propagate: 新規対象なし」を記録して Step A2 へ進む。
-
-**事前登録:** 下記ループへ入る**前に**、`PROPAGATION_MAP` に残った各組を
-`{"repo": consuming_repo, "symbol", "providing_repo", "status": "deferred"}` として `LOG_FILE` へ追加して
-書き戻す（同じ組が既に `deferred` で記録済みなら追加しない）。これにより、ループのどの時点で停止しても
-未投入の組は `deferred` として残り、次回実行時に冪等性ガード・連鎖ガードのいずれでも除外されず再試行される。
-
-**調査の作成:** `REPO_RUNS` = 空。For each `{repo}` in `PROPAGATION_MAP` のキー（repo 名の昇順で処理する）:
-- `{CR_PATH}/04_specout/{repo}/work/no-ripple.json` がある場合: 投入せず、人へ警告する（「⚠️ {repo} は初回の波紋調査を作らないと
-  決めた repo のため、クロスリポジトリ伝播（{シンボル}）を見送りました。{repo} 側の影響は下調べで読んだ範囲に限られます。
-  影響を調べる場合は `/xddp-investigate {CR} ripple --adopt --repo {repo} {シンボル}` を実行してください」）。当該 repo の事前登録済みの
-  `deferred` 要素の `status` を `no-ripple` に置き換えて `LOG_FILE` を書き戻し（再試行しない）、次の repo へ進む。
-- Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-04-specout/scripts/specout_bfs.py run-list --repo-dir {CR_PATH}/04_specout/{repo}`
-  If it errors: display stderr and stop（当該 repo 以降の組は事前登録済みの `deferred` のまま残り、次回実行時に再試行される）。
-  初回の調査（`initial`）の `state` が `complete` でない場合: 当該 repo をスキップし、人へ警告する（「⚠️ {repo} の初回の波紋調査が
-  complete 状態ではないため、クロスリポジトリ伝播探索をスキップしました。」）。当該 repo の各対象は `deferred` のまま残し、次回実行時に
-  再試行される。
-- 初回の調査が `complete` の場合、`PROPAGATION_MAP[repo]` の提供 repo ごと（昇順）に:
-  1. 調査の名前 `{name}` = `cross-{providing_repo}-{n}`（`n` は、`run-list` の `runs` に無い最小の正の整数。同じ提供元から再び伝播しても
-     新しい調査になる）。
-  2. Write ツールで `{CR_PATH}/04_specout/{repo}/ripple/{name}/meta.json` に
-     `{"approach": null, "reason": "クロスリポジトリ伝播（{providing_repo} → {repo}）", "seeds": [{シンボル…}], "entry_identity": "name-only"}`
-     を書く。Run via Bash:
-     `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-04-specout/scripts/specout_bfs.py run-add --repo-dir {CR_PATH}/04_specout/{repo} --run {name} --origin cross-propagation --today {TODAY} --meta-file {CR_PATH}/04_specout/{repo}/ripple/{name}/meta.json`
-     If it errors: display stderr and stop（組は `deferred` のまま残る）。
-  3. 当該組（`repo`・`providing_repo` と各 `symbol`）の `deferred` 要素の `status` を `running`、`run` を `{name}` にして `LOG_FILE` を書き戻す
-     （途中で止まっても組は `running` で調査の名前を持つため、再実行の Step A「### クロスリポジトリ伝播の調査の再開」が同じ調査を再開し、
-     同じシンボルで2つ目の調査を作らない）。
-  4. `{CR_PATH}/04_specout/cross/SPO-{CR}-cross.md` の末尾（Section 12 より後）に監査用ノートを追記する（Section 2〜12 は変更しない）。
-     下記の見出しがまだ無い場合のみ見出しと注記を先に追記し、続けて1行を追記する:
-     ```
-     ## 追加探索の実施記録（自動追記・Step A-cross-propagate）
-     > 本節は Step A-cross-propagate が追記する監査記録であり、テンプレート外の節である。
-     > SPO レビュー・修正の対象外とし、削除・改変しないこと。
-     - {TODAY}: {repo} で追加探索を投入（調査 {name}）: {シンボル一覧（カンマ区切り）}
-     ```
-  5. `REPO_RUNS[repo]` に {run: {name}, origin: `cross-propagation`, symbols: {シンボル…}, meta_file: 上記のパス, entry_identity: `name-only`,
-     adopt: true, adopted_by: `cross-propagation`, RERUN_COMMAND: `/xddp-04-specout {CR}`} を加える（同じ消費 repo の調査は順に回る）。
-
-`REPO_RUNS` が空の場合は progress.md の DETAIL_STEP に「Step A-cross-propagate: 対象 repo が complete 状態ではなくすべてスキップ」を
-記録して Step A2 へ進む。
-
-**調査の実行:** Read `~/.claude/skills/xddp-common/procedures/ripple-run.md`, apply "## Ripple Run" with:
-  CR: {CR}, CR_PATH: {CR_PATH}, REPO_RUNS: {REPO_RUNS}, REPOS_MAP: {REPOS_MAP}, SLICE_PY: {SLICE_PY}, PROBE_ENGINE: {PROBE_ENGINE},
-  EFFECTIVE_SLICE_ENGINE: {EFFECTIVE_SLICE_ENGINE}, USE_PROBE_WARNING: {USE_PROBE_WARNING}, TODAY: {TODAY},
-  設定（EXCLUDE_PATTERNS, INCLUDE_EXTENSIONS, MAX_WAVE_DEPTH: {EFFECTIVE_MAX_WAVE_DEPTH}, SPECOUT_MAX_FILES_PER_MODULE, SPECOUT_BACKEND,
-  SPECOUT_BACKEND_OVERRIDES, SPECOUT_HIT_FILTER: {EFFECTIVE_HIT_FILTER}, SPECOUT_WAVE_HIT_BUDGET, SPECOUT_LLM_HIT_BUDGET,
-  SPECOUT_SLICE_IGNORE_CALLS, SPECOUT_SLICE_H_AS, SPECOUT_MAX_AFFECTED_FILES, SPECOUT_CLASSIFY_CHUNK_SIZE, SPECOUT_CLASSIFY_PARALLEL, DOCS）
-→ let `DONE`, `FAILED`.
-`DONE` に入った調査の組の `status` を `propagated` にして `LOG_FILE` を書き戻す。調査は新しい調査として第0波から上限の波数まで調べられ、
-上限に達した調査は打ち切り記録を残して `complete` になる。
-`FAILED` があれば、その一覧と理由を人へ提示し、原因の解消後に `/xddp-04-specout {CR}` を再実行するよう案内する（組は `running` のまま残り、
-再実行の Step A が同じ調査を再開・採用する）。
-
-Let `DOC_REPOS` = `DONE` に調査が1つ以上入った repo。`DOC_REPOS` の各 `{repo}` について、`## Step A-Document` の
-**`For each {repo} in AFFECTED_REPOS:` ループ本体**（"## Specout Finish" の適用と per-repo progress table 更新）を再適用する。
-節冒頭の Progress Update は再適用しない。伝播のシンボルは、採用した `cross-*` の調査のシードとして document agent の `ENTRY_POINTS` に入る。
-
-**重要（1ラウンド制限）:** 本ステップは Step A-cross を再実行せず、自身を再帰的に再実行しない。
-`/xddp-04-specout {CR}` の再実行で Step A-cross が改めて識別した連鎖候補は、上記「連鎖ガード」が除外する。
-連鎖的な波及（A→B→C→…）を追跡したい場合は、人が `/xddp-investigate {CR} ripple --adopt --repo {repo} {symbol}` を実行すること。
-
-Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
-  CR_PATH: {CR_PATH}, STEP_NUM: 4a, STATE: 🔄 進行中, DETAIL_STEP: `Step A-cross-propagate: 完了（対象 {len(DOC_REPOS)} リポジトリ）`
+必ず Read `~/.claude/skills/xddp-04-specout/cross-propagation.md`, apply "## Cross-repo Propagation"。変数はこのスキルの値をそのまま使う。
 
 ## Step A2: SPO Review Loop
 
