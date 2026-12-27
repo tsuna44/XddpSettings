@@ -242,7 +242,7 @@ Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
 
 For each `{repo}` in `IMPL_ORDER`:
 
-単位 `verify:{repo}`。検証の前に `CHECK_KEY`（検証した内容のしるし）を求める。次の3つの組:
+単位 `verify:{repo}`（記録は `--step 7`。進捗表の 8 とは別）。検証の前に `CHECK_KEY`（検証した内容のしるし）を求める。次の3つの組:
 - `digest`: 次のファイルを1行に1つ（絶対パス）、`xddp_resume.py digest --base {CR_PATH} --files-stdin` の標準入力に渡した値
   - その repo の CHD（インデックスとバッチ）・CRS・コーディングメモ
   - Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_vcs.py changed-files --repo {REPOS_MAP[repo]} --vcs-type {VCS_TYPE} --since {`07_coding/{repo}/work/base-commit.json` の head} --ignore-path {WORKSPACE_ROOT}/{XDDP_DIR} --ignore-path {WORKSPACE_ROOT}/{DOCS_DIR}` の `files`
@@ -291,7 +291,7 @@ Read the verification report.
 
 After all per-repo verification is complete, verify that the cross/CHD interface commitments were honoured.
 
-単位 `verify:cross`。Let `CROSS_DIGEST` = cross CHD と、`IMPL_ORDER` の全 repo のコーディングメモを `xddp_resume.py digest` に渡した値。
+単位 `verify:cross`（記録は `--step 7`）。Let `CROSS_DIGEST` = cross CHD と、`IMPL_ORDER` の全 repo のコーディングメモを `xddp_resume.py digest` に渡した値。
 `done` で、`SAVED_NOTES` の `digest` が `CROSS_DIGEST` と同じなら、この Step を飛ばす（合格として扱う）。それ以外は、`verify:cross` を `drop` してから検証する。
 
 Update per-repo progress table: `| cross/検証 | 🔄 進行中 | - |`
@@ -361,7 +361,7 @@ stderr）を直接引用する）:
 
 **If all ✅ pass (all repos + cross/ if applicable):**
 - 工程7 を最後に ✅ にする（工程7 の更新で再開の記録が消えるため、間で止まっても続きから完了できる）。
-  先に `xddp_resume.py status` の `notes` から `propagation` の値を読んでおく（Step D の報告に使う）。
+  先に `xddp_resume.py status`（`--step 7`）の `notes` から `propagation` の値を読んでおく（Step D の報告に使う）。
   Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
     CR_PATH: {CR_PATH}, STEP_NUM: 8, STATE: ✅ 完了, DETAIL_STEP: `-`,
     ARTIFACT_LINK: `[08_code-review/](08_code-review/)`

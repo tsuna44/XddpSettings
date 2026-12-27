@@ -8,6 +8,7 @@
 
 `{RS}` = `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_resume.py`
 `CR_PATH`・`STEP_NUM` と、`ENTRY_ACTION`・`DONE_UNITS`・`BEGUN_UNITS`・`SAVED_NOTES`・`OUTPUTS_CHANGED`・`STALE_REVIEWS` は、「## Step Entry」に渡した値・返った値。
+記録に使う `STEP_NUM` は、進捗表の 4b・6b・8 の更新や、共通プロシージャに `STEP_NUM: 4b`・`6b` を渡す手順の中でも変えない（工程4 は 4a、工程6 は 6a、工程7 は 7）。
 
 **単位の名前**
 

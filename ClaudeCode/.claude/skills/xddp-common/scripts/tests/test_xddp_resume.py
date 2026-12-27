@@ -833,5 +833,58 @@ class RecoverTestCase(ResumeTestBase):
                 self.assertEqual(self.recover()["recovered"], ["dsn:a", f"{DSN_LOOP}#f{n}"])
 
 
+class RecordStepTestCase(ResumeTestBase):
+    """進捗表の工程 4b・6b・8 を渡されても、4a・6a・7 の記録に残す。"""
+    PAIRS = (("4b", "4a"), ("6b", "6a"), ("8", "7"))
+    INIT = ("--profile", "full", "--mode", "change")
+
+    def files(self):
+        return {p.name: p.read_bytes() for p in self.cr.glob(".step-resume-*")}
+
+    def test_commands_use_record_step(self):
+        for given, step in self.PAIRS:
+            with self.subTest(given=given):
+                self.run_ok("init", *self.INIT, step=step)
+                for command, argv in (("backup", ["--copy", "--files", CRS]), ("begin", ["--unit", "u", "--outputs", CRS]),
+                                      ("done", ["--unit", "u", "--outputs", CRS]), ("refresh", ["--files", CRS]),
+                                      ("status", []), ("recover", []), ("drop", ["--unit", "x"])):
+                    code, out, err = self.raw(command, *argv, step=given)
+                    self.assertEqual(code, 0, err)
+                    self.assertIn(f"⚠️ 工程{given} の作業は工程{step} の記録に残します（--step {step} として実行しました）", err)
+                    json.loads(out)
+                    self.assertNotIn(f".step-resume-{given}.json", self.files())
+                self.assertEqual(self.run_ok("status", step=step)["done"], ["u"])
+
+    def test_init_and_clear_stop(self):
+        for given, step in self.PAIRS:
+            self.run_ok("init", *self.INIT, step=step)
+            before = self.files()
+            for command, argv in (("init", self.INIT), ("clear", ())):
+                with self.subTest(given=given, command=command):
+                    code, out, err = self.raw(command, *argv, step=given)
+                    self.assertEqual((code, out), (2, ""))
+                    self.assertIn(f"--step {step} で実行してください", err)
+                    self.assertEqual(self.files(), before)
+
+    def test_missing_or_broken_record_tells_right_step(self):
+        argv = ("--unit", "u", "--outputs", CRS)
+        for prepare in (lambda: None, lambda: self.write(".step-resume-6a.json", "{")):
+            prepare()
+            code, _, err = self.raw("begin", *argv, step="6b")
+            self.assertEqual(code, 1)
+            self.assertIn("（--step 6a）", err)
+            code, _, err = self.raw("begin", *argv, step="6a")
+            self.assertEqual(code, 1)
+            self.assertNotIn("（--step", err)
+
+    def test_other_steps_are_silent(self):
+        for step in ("2", "3", "4a", "5", "6a", "7", "9", "10"):
+            with self.subTest(step=step):
+                for command, argv in (("init", self.INIT), ("done", ("--unit", "u", "--outputs", CRS)), ("status", ())):
+                    code, _, err = self.raw(command, *argv, step=step)
+                    self.assertEqual((code, err), (0, ""))
+                self.assertIn(f".step-resume-{step}.json", self.files())
+
+
 if __name__ == "__main__":
     unittest.main()

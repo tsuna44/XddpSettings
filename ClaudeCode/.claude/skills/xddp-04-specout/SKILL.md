@@ -1126,7 +1126,7 @@ If `CHANGED` or `FINISHED_REPOS` が空でない（単位 `final:Step A3:{レビ
 
 ## Step B: Update CRS with Specout Findings
 
-単位 `crs-update`。`done` なら、次の2つの Progress Update と spec-writer の呼び出しを飛ばす（その後の派生は行う）。
+単位 `crs-update`（記録は `--step 4a`。進捗表の 4b とは別）。`done` なら、次の2つの Progress Update と spec-writer の呼び出しを飛ばす（その後の派生は行う）。
 始めるときに CRS を `backup --copy` で写し、`begin` する。`BEGUN_UNITS` にあれば CRS を戻さずにもう一度呼び、`AUTHOR_NOTE` に「前回の反映が途中で止まった。既に入っている内容は重ねない」と足す。
 
 Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
@@ -1210,7 +1210,7 @@ Read `~/.claude/skills/xddp-common/procedures/check-open-items.md`, apply "## Ch
 ## Step D: Update progress.md
 
 工程4a を最後に ✅ にする（工程4a の更新で再開の記録が消えるため、間で止まっても続きから完了できる）。
-1. `xddp_resume.py status` の `notes` から `crs-update`・`propagation` の値を読んでおく（Step E の報告に使う）。
+1. `xddp_resume.py status`（`--step 4a`）の `notes` から `crs-update`・`propagation` の値を読んでおく（Step E の報告に使う）。
 2. `ESCALATION_SUGGESTED` = false で、`STEP5_CROSS_ONLY` = `true` かつ `HAS_CROSS` = false なら:
    Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
      CR_PATH: {CR_PATH}, STEP_NUM: 5, STATE: ⏭️ スキップ（対象外）, DETAIL_STEP: `-`

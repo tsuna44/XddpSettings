@@ -19,6 +19,8 @@ Usage（digest 以外のサブコマンドに --cr-path CR_PATH --step STEP を�
   python3 xddp_resume.py digest --base DIR --files-stdin
 
 パスは CR フォルダからの相対パスか絶対パス。記録には相対パスで残す。
+進捗表の工程 4b・6b・8 の作業は、工程 4a・6a・7 の記録に残す。STEP に 4b・6b・8 を渡すと、4a・6a・7 に読み替えて実行し、
+stderr に ⚠️ を出す。init・clear は、正しい記録を消さないよう、読み替えずに終了コード 2 で止める。
 
 サブコマンド:
   init     空の記録を作る（前の記録は消す）。行った後の状態を status と同じ形で返す
@@ -72,6 +74,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import md_tables  # noqa: E402
 
 RECORD_VERSION = 1
+RECORD_STEPS = {"4b": "4a", "6b": "6a", "8": "7"}  # 進捗表の工程 → その作業を残す記録の工程
 RECORD_PREFIX = ".step-resume-"
 FLOWS = ("normal", "merged")
 PROFILE_LABEL = "CR プロファイル"
@@ -83,6 +86,10 @@ SINGLE_AREA_DIRS = ("01_requirements", "02_analysis", "03_change-requirements")
 
 class ResumeError(Exception):
     """実行時の誤り（終了コード 1）。"""
+
+
+class RecordError(ResumeError):
+    """再開の記録が無い・読めない。"""
 
 
 class UsageError(Exception):
@@ -158,9 +165,9 @@ def load(cr_path, step: str):
 def _load_for_write(cr_path, step: str) -> dict:
     data, broken = load(cr_path, step)
     if broken:
-        raise ResumeError(f"再開の記録が読めません。init で作り直してください: {record_path(cr_path, step)}")
+        raise RecordError(f"再開の記録が読めません。init で作り直してください: {record_path(cr_path, step)}")
     if data is None:
-        raise ResumeError(f"再開の記録がありません。先に init を実行してください: {record_path(cr_path, step)}")
+        raise RecordError(f"再開の記録がありません。先に init を実行してください: {record_path(cr_path, step)}")
     return data
 
 
@@ -831,15 +838,24 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
+    given = getattr(args, "step", None)
+    step = RECORD_STEPS.get(given, given)
     try:
         if args.func is not cmd_digest:
             _check_cr_path(args.cr_path)
+        if step != given:
+            if args.func in (cmd_init, cmd_clear):
+                raise UsageError(f"工程{given} の作業は工程{step} の記録に残します。"
+                                 f"工程{step} の記録を作り直す・消すときだけ、--step {step} で実行してください")
+            args.step = step
+            print(f"⚠️ 工程{given} の作業は工程{step} の記録に残します（--step {step} として実行しました）", file=sys.stderr)
         result = args.func(args)
     except UsageError as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
     except (ResumeError, OSError) as e:
-        print(f"error: {e}", file=sys.stderr)
+        hint = f"（--step {step}）" if step != given and isinstance(e, RecordError) else ""
+        print(f"error: {e}{hint}", file=sys.stderr)
         return 1
     print(json.dumps({"ok": True, **result}, ensure_ascii=False))
     return 0

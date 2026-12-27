@@ -712,7 +712,7 @@ If `CHANGED`（単位 `final:Step B2:{レビューファイル}` が `done` の�
 
 ## Step C: Feed Design Results Back to CRS
 
-単位 `crs-feedback`。`done` なら、この Step をすべて飛ばす。始めるときに CRS を `backup --copy` で写し、`begin` する。2回目の派生まで終えてから `done` にする。
+単位 `crs-feedback`（記録は `--step 6a`。進捗表の 6b とは別）。`done` なら、この Step をすべて飛ばす。始めるときに CRS を `backup --copy` で写し、`begin` する。2回目の派生まで終えてから `done` にする。
 途中で止まっていたら（`BEGUN_UNITS` にある）、CRS を戻さずに、この Step の先頭からもう一度行う（CRS へは未反映の項目だけを拾う）。
 `PROPAGATION_NOTE_BEFORE`・spec-writer の報告・`PROPAGATION_NOTE` は、得るたびに `begin --notes-stdin` で残す（前の値があれば、それに足す。同じ文は重ねない）。
 派生（1回目・2回目とも）が CHD（cross を含む）とそのレビューファイルを書き換えたら `refresh` する。
@@ -761,7 +761,7 @@ Read `~/.claude/skills/xddp-common/procedures/propagate-crs-changes.md`, apply "
 
 ## Step C': Generate Traceability Matrix (TM)
 
-単位 `tm`。`done` なら、この Step をすべて飛ばす。始めるときに `begin` し、終わったら `done` にする（途中で止まっていたら、先頭から作り直す）。
+単位 `tm`（記録は `--step 6a`）。`done` なら、この Step をすべて飛ばす。始めるときに `begin` し、終わったら `done` にする（途中で止まっていたら、先頭から作り直す）。
 
 （注: このステップでは step 6b の詳細ステップのみ更新する。step 6b の状態完了マークは Step E で行う。）
 
@@ -857,7 +857,7 @@ Read `~/.claude/skills/xddp-common/procedures/regenerate-crs-excel.md`, apply "#
 ## Step E: Update progress.md
 
 工程6a を最後に ✅ にする（工程6a の更新で再開の記録が消えるため、間で止まっても続きから完了できる）。
-先に `xddp_resume.py status` の `notes` から `cochange:`・`regression:`・`crs-feedback` の値を読んでおく（Step F の報告に使う）。
+先に `xddp_resume.py status`（`--step 6a`）の `notes` から `cochange:`・`regression:`・`crs-feedback` の値を読んでおく（Step F の報告に使う）。
 Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
   CR_PATH: {CR_PATH}, STEP_NUM: 6b, STATE: ✅ 完了, DETAIL_STEP: `-`
 Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
