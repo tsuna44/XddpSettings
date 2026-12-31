@@ -21,7 +21,8 @@ Usage:
 update:
   --next-command は「## 次に実行すべきコマンド」のコードブロックの中身を置き換える（節が無ければ警告して続ける）。
   --keep-notes を付けると、✅ 完了 にしても `⚠️ 工程{STEP}:` の行を消さない。
-  再開できる工程（RESUMABLE_STEPS）を ✅・⏭️ にすると、その工程の再開の記録（xddp_resume.py）と、ゲートの前のスナップショットを消す。
+  再開できる工程（RESUMABLE_STEPS）を ✅ にするとき、最終レビューの後に変わった成果物があれば、「## 備考・メモ」に 📝 の履歴を1行足す。
+  再開できる工程を ✅・⏭️ にすると、その工程の再開の記録（xddp_resume.py）と、ゲートの前のスナップショットを消す。
 
 entry:
   工程の始めの確かめに使う値を返す（progress.md は変えない）。self＝自分の状態、prev_incomplete＝表で上にある工程のうち
@@ -321,6 +322,15 @@ def cmd_update(args) -> None:
         removed = _remove_warning_lines(lines, args.step)
     if args.next_command and not _set_next_command(lines, args.next_command):
         link_warnings.append(f"「{NEXT_COMMAND_HEADING}」の節が無いため、次のコマンドを書けませんでした: {args.next_command}")
+    if args.step in RESUMABLE_STEPS and args.state == COMPLETE_STATE:
+        try:
+            changed = xddp_resume.final_review_changes(args.cr_path, args.step)
+        except (OSError, ValueError):
+            changed = []
+        if changed:
+            _, end = _ensure_notes_section(lines)
+            lines.insert(end, f"📝 工程{args.step}: 最終レビューの後に変わった成果物があります（AI レビューを通っていません）: "
+                              + "、".join(changed))
     _write(path, lines)
     if args.step in RESUMABLE_STEPS and args.state.startswith(FINISHED_EMOJI):
         try:

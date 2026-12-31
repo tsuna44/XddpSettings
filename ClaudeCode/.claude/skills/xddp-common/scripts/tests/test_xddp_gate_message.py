@@ -144,6 +144,22 @@ class GateMessageTest(unittest.TestCase):
                 self.assertIn(f"⚠️ AI のレビューと修正が終わっていないまま、人のレビューに進んでいます（{rel}）。", text)
                 self.assertNotIn("AIレビューが完了しました", text)
 
+    def test_review_without_any_record(self):
+        rel, crs = "03_change-requirements/review/03_change-requirements-review.md", "03_change-requirements/CRS-CR-1.md"
+        self.resume("init", "--profile", "full", "--mode", "change")
+        path = self.cr / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("**レビュアー：** AI  \n**レビュー回数：** 1回目  \n\n## 2. 指摘\n\n| # | 重要度 | 対応状況 |\n|---|---|---|\n"
+                        "| 1 | 🔴 重大 | ⬜ 未対応 |\n", encoding="utf-8")
+        (self.cr / crs).write_text("crs", encoding="utf-8")
+        self.resume("done", "--unit", "crs", "--outputs", crs)
+        code, _, err = self.write("[[artifacts]]\n- a\n")
+        self.assertEqual(code, 3)
+        self.assertIn(f"- {rel}: 1回目のレビューの指摘の修正をやり直し", err)
+        for option in ("--resume", "--accept-unfinished"):
+            self.assertEqual(self.write("[[artifacts]]\n- a\n", option)[0], 0)
+            self.assertIn(f"終わっていないまま、人のレビューに進んでいます（{rel}）", self.file.read_text(encoding="utf-8"))
+
     def test_second_gate_is_not_stopped_by_the_first(self):
         self.unfinished()
         self.resume("done", "--unit", "gate:Step B2")

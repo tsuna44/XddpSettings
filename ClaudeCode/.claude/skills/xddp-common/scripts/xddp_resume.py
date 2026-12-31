@@ -14,7 +14,7 @@ Usage（digest 以外のサブコマンドに --cr-path CR_PATH --step STEP を�
   python3 xddp_resume.py status [--profile NAME] [--mode MODE] [--flow FLOW]
   python3 xddp_resume.py drop [--unit UNIT...] [--unit-prefix PREFIX...]
   python3 xddp_resume.py backup [--copy] --files FILE...
-  python3 xddp_resume.py recover
+  python3 xddp_resume.py recover [--unfinished]
   python3 xddp_resume.py check-reviews
   python3 xddp_resume.py clear
   python3 xddp_resume.py digest --base DIR --files-stdin
@@ -36,7 +36,9 @@ stderr に ⚠️ を出す。init・clear は、正しい記録を消さない�
   drop     名前が UNIT と同じ単位と、PREFIX で始まる単位の記録を取り消し、取り消した単位（dropped）と行った後の状態を返す
   backup   ファイルを退避先へ移す（--copy なら写す。無いファイルは飛ばす。記録は要らない）。退避先は、工程4 以降の
            {工程}/{repo}/… のファイルは {工程}/{repo}/work/backup/{日時}/、それ以外は {工程}/work/backup/{日時}/
-  recover  工程5・6a の、漏れた記録をレビューファイルから補い、補った単位（recovered）と行った後の状態を返す
+  recover  工程5・6a の、漏れた記録をレビューファイルから補い、補った単位（recovered）と行った後の状態を返す。
+           --unfinished を付けると、unfinished_reviews のうち記録が1つも無いレビューだけを、修正 `#f{n}` の途中（begin）として
+           記録する（工程2〜6a・9。工程5・6a では、漏れた成果物の単位も補う）。ほかの単位は変えない
   clear    記録を消す（無くても成功）
   check-reviews  終わっていない AI レビュー（下の unfinished_reviews）が無いかを確かめる。人レビューのゲートを通らずに工程を
            終える経路が使う。あれば終了コード 3 で、stderr に一覧を出す。記録は変えない
@@ -55,10 +57,13 @@ status の出力:
   inputs_changed  単位が使った資料のうち、記録の後に変わった・増えた・減ったもの（「CR プロファイル」「開発モード」を含む）
   outputs_changed 単位の出力のうち、記録の後に変わったもの（無くなったファイルは入れない）
   flow_changed    手順の経路（--flow）が記録と違う
-  unfinished_reviews  始めたのに終わっていない AI レビュー・修正（[{"review", "round", "next"}]）。ループ全体の単位
-                  `review:{レビューファイル}` が done でなく、次のどちらかに当たるもの。`gate:` の単位が done なら空
+  unfinished_reviews  終わっていない AI レビュー・修正（記録が1つも無いものを含む。[{"review", "round", "next"}]）。ループ全体の単位
+                  `review:{レビューファイル}` が done でなく、次のどれかに当たるもの。`gate:` の単位が done なら空
                   - 未対応の 🔴・🟡 があり、ループが上限の回で書く印の行が無い（修正が done の cross は除く）
                   - 最後の記録が修正 `#f{n}` で、レビュー回数が n 以下（cross は除く）
+                  - 成果物ができていて、レビューの記録が1つも無く、レビューファイルに未対応の 🔴・🟡 が残り、印の行が無い
+                    （工程4a・5・6a の cross と、控えの欄 old_reviews が無い前の版の記録は除く。控えと同じ古いレビューも除く。
+                    工程5・6a では、成果物の単位の記録が漏れていても、ファイルがそろっていればできているとみなす）
                   cross は工程4a・5・6a のもの（修正の後にレビューをしない）。確かめられない条件は当たらないとし、stderr に ⚠️ を出す
   broken          記録が読めない（単位が1つも無いものとして扱う。init するまで上書きしない）
   同じファイルを複数の単位が書く・使うときは最後の記録と比べる。begin だけの単位が書き換えた出力は比べない。
@@ -283,7 +288,7 @@ def _next_work(kind: str, state: str, n: int, one_pass: bool) -> str:
 
 
 def _unfinished_reviews(root: Path, step: str, alive: list) -> list:
-    """始めたのに終わっていない AI レビュー・修正。条件は docstring の unfinished_reviews。alive は記録の順。"""
+    """始めた記録があるのに終わっていない AI レビュー・修正。条件は docstring の unfinished_reviews。alive は記録の順。"""
     if any(u["state"] == "done" and u["unit"].startswith(GATE_PREFIX) for u in alive):
         return []
     loops, finished = {}, set()
@@ -317,6 +322,63 @@ def _unfinished_reviews(root: Path, step: str, alive: list) -> list:
     return out
 
 
+def _unrecorded_reviews(root: Path, step: str, data: dict, alive: list) -> list:
+    """成果物はできているのに、記録が1つも無いまま未対応の指摘が残る AI レビュー。条件は docstring の unfinished_reviews。
+    [{"review", "round", "unit": 成果物の単位, "files": 成果物, "leaked": その単位の記録も漏れているか}]"""
+    old = data.get("old_reviews")
+    if step not in REVIEW_GLOBS or not isinstance(old, dict) or any(
+            u["state"] == "done" and u["unit"].startswith(GATE_PREFIX) for u in alive):
+        return []
+    names = {u["unit"] for u in data["units"]}
+    recorded = {m.group(1) for m in map(REVIEW_UNIT_RE.fullmatch, names) if m}
+    made = {u["unit"]: list(u["outputs"]) for u in alive if u["state"] == "done"}
+    out = []
+    for rel in _review_files(root, step):
+        if rel in recorded or rel in old and old[rel] is None or (
+                step in ONE_PASS_CROSS_STEPS and rel.split("/")[1] == "cross"):
+            continue
+        unit = _artifact_unit(rel)
+        files, leaked = made.get(unit), False
+        if files is None and step in RECOVER_DIRS and unit not in names and (step != "6a" or "batch-plan" in made):
+            files, leaked = _artifact_files(root, step, rel), True
+        if not files:
+            continue
+        try:
+            text = (root / rel).read_text(encoding="utf-8")
+            findings, mark = open_findings(root / rel), _review_mark(root / rel)
+        except (OSError, ValueError) as e:
+            print(f"⚠️ レビューファイルを読めないため、AI レビューが終わったかを確かめられません: {rel}: {e}", file=sys.stderr)
+            continue
+        if any(findings or ()) and mark["round"] and old.get(rel) != mark and REVIEW_BY_AI_RE.search(text) \
+                and not UNRESOLVED_MARK_RE.search(text):
+            out.append({"review": rel, "round": mark["round"], "unit": unit, "files": files, "leaked": leaked})
+    return out
+
+
+def final_review_changes(cr_path, step: str) -> list:
+    """最終レビュー（単位 `final:{ラベル}:{レビューファイル}#r{n}`）の後に変わった成果物。レビューファイルごとに、n が最も大きいものと
+    比べる。工程自身が書き換えて記録した内容（refresh、後から done にした単位の出力）と同じなら変わったとしない。人の答えの後に
+    記録する `gate:`・`final:` は、直した後の内容を持つので、見ない。記録が無い・読めないときは空。"""
+    root = Path(cr_path)
+    data, _ = load(cr_path, step)
+    last = {}  # レビューファイル → (回数, 記録の順番)
+    units = data["units"] if data is not None else []
+    for i, u in enumerate(units):
+        m = FINAL_ROUND_RE.fullmatch(u["unit"])
+        if m and u["state"] == "done" and int(m.group(2)) >= last.get(m.group(1), (0, 0))[0]:
+            last[m.group(1)] = (int(m.group(2)), i)
+    changed = set()
+    for review, (_, i) in last.items():
+        for rel, sha in units[i]["outputs"].items():
+            now = _sha256(root / rel)
+            if rel == review or now == sha or any(
+                    u["state"] == "done" and u["outputs"].get(rel) == now and now is not None
+                    and not u["unit"].startswith((GATE_PREFIX, "final:")) for u in units[i + 1:]):
+                continue
+            changed.add(rel)
+    return sorted(changed)
+
+
 def unfinished_lines(items: list) -> list:
     """終わっていないレビューを人と AI に示す行。"""
     return [f"- {i['review']}: {i['next']}" for i in items]
@@ -342,7 +404,9 @@ def compute_status(cr_path, step: str, profile=None, mode=None, flow=None) -> tu
             if now is not None and data.get(key) != now]
     out["inputs_changed"] = head + ins
     out["outputs_changed"] = outs
-    out["unfinished_reviews"] = _unfinished_reviews(root, step, alive)
+    out["unfinished_reviews"] = _unfinished_reviews(root, step, alive) + [
+        {"review": r["review"], "round": r["round"], "next": _next_work("f", "begun", r["round"], False)}
+        for r in _unrecorded_reviews(root, step, data, alive)]
     out["flow_changed"] = flow is not None and data.get("flow") != flow
     # 出力を持つ単位がすべて消えていれば、出力の無い単位だけが残っていても続きは無い
     with_outputs = any(u["outputs"] for u in units)
@@ -369,7 +433,7 @@ def _begun(data: dict, name: str):
 def cmd_init(args) -> dict:
     data = {"version": RECORD_VERSION, "step": args.step, "profile": args.profile, "mode": args.mode,
             "flow": args.flow, "units": []}
-    if args.step in RECOVER_DIRS:
+    if args.step in REVIEW_GLOBS:
         root = Path(args.cr_path)
         data["old_reviews"] = {}
         _note_old_reviews(root, data, _review_files(root, args.step))
@@ -390,8 +454,8 @@ def cmd_begin(args) -> dict:
     if before is not None:
         outputs = {**outputs, **before["outputs"]}
         notes = before.get("notes") if notes is None else notes
-    elif args.step in RECOVER_DIRS and _review_of(args.unit):
-        _note_old_reviews(root, data, [_review_of(args.unit)])
+    elif args.step in REVIEW_GLOBS:
+        _note_old_reviews(root, data, [r for r in _review_files(root, args.step) if _artifact_unit(r) == args.unit])
     _put(data, {"unit": args.unit, "state": "begun", "outputs": outputs, "inputs": {}, "input_dirs": {},
                 "notes": notes})
     _save(root, args.step, data)
@@ -466,7 +530,7 @@ def cmd_drop(args) -> dict:
         raise UsageError("--unit か --unit-prefix に、取り消す単位を指定してください")
     dropped = [u["unit"] for u in data["units"] if u["unit"] in names or u["unit"].startswith(prefixes)]
     data["units"] = [u for u in data["units"] if u["unit"] not in dropped]
-    if args.step in RECOVER_DIRS:
+    if args.step in REVIEW_GLOBS:
         root = Path(args.cr_path)
         _note_old_reviews(root, data, _dropped_reviews(root, args.step, names, prefixes))
     _save(args.cr_path, args.step, data)
@@ -612,6 +676,7 @@ def finish_spo(cr_path, repo: str, scope: str, changed: list, llm_rewrite: bool)
         prefixes = tuple(p.format(repo_review=specout_review(repo), cross_review=CROSS_REVIEW) for p in prefixes)
         dropped = [u["unit"] for u in data["units"] if u["unit"] in names or u["unit"].startswith(prefixes)]
         data["units"] = [u for u in data["units"] if u["unit"] not in dropped]
+        _note_old_reviews(root, data, _dropped_reviews(root, SPECOUT_STEP, set(names), prefixes))
     _put(data, {"unit": unit, "state": "done", "outputs": outputs, "inputs": {}, "input_dirs": {}, "notes": notes})
     _save(root, SPECOUT_STEP, data)
     if llm_rewrite and _drops_gate(names, prefixes):
@@ -704,7 +769,16 @@ REVIEW_UNIT_RE = re.compile(r"review:(.+?)(?:#([rf])(\d+))?")
 # ループが上限の回まで行い、指摘が残ったときに書く行（procedures/review-loop.md・工程4a）。補足の付いた似た文は数えない
 UNRESOLVED_MARK_RE = re.compile(r"^⚠️ 未解決の重大指摘あり。人間の判断が必要です。[ \t]*$", re.MULTILINE)
 ONE_PASS_CROSS_STEPS = ("4a", "5", "6a")  # cross のレビューが「## Cross Artifact Review」（修正の後にレビューをしない）の工程
+FINAL_ROUND_RE = re.compile(r"final:.+:([^:]+)#r(\d+)")
 RECOVER_DIRS = {"5": "05_architecture", "6a": "06_design"}
+# 工程のレビューファイル（工程2 は、CRS をまとめて作る経路のものを含む）
+REVIEW_GLOBS = {
+    "2": ("02_analysis/review/02_analysis-review.md", "03_change-requirements/review/03_change-requirements-review.md"),
+    "3": ("03_change-requirements/review/03_change-requirements-review.md",),
+    "4a": (f"{SPECOUT_DIR}/*/review/*review*.md",),
+    **{step: (f"{folder}/*/review/*review*.md",) for step, folder in RECOVER_DIRS.items()},
+    "9": ("09_test-spec/*/review/*review*.md",),
+}
 REVIEW_DATE_RE = re.compile(r"レビュー実施日[：:]\**[ \t]*([^\n]*?)[ \t]*$", re.MULTILINE)
 REVIEW_BY_AI_RE = re.compile(r"レビュアー[：:]\**[ \t]*AI")
 
@@ -742,7 +816,7 @@ def open_findings(path: Path):
 
 def _review_files(root: Path, step: str) -> list:
     """工程のフォルダにあるレビューファイルの相対パス（cross を含む）。"""
-    return [p.relative_to(root).as_posix() for p in sorted((root / RECOVER_DIRS[step]).glob("*/review/*review*.md"))]
+    return [p.relative_to(root).as_posix() for pattern in REVIEW_GLOBS[step] for p in sorted(root.glob(pattern))]
 
 
 def _review_mark(path: Path) -> dict:
@@ -766,13 +840,19 @@ def _note_old_reviews(root: Path, data: dict, rels) -> None:
             print(f"⚠️ レビューファイルを読めません（再開の証拠には使いません）: {rel}: {e}", file=sys.stderr)
 
 
-def _review_of(unit: str):
-    """`dsn:`・`chd:` の単位の成果物を見るレビューファイル（ほかの単位は None）。"""
-    kind, _, rest = unit.partition(":")
-    if kind == "dsn":
-        return f"{RECOVER_DIRS['5']}/{rest}/review/05_architecture-review.md"
-    m = re.fullmatch(r"([^/]+)/CHD-(.+\.md)", rest) if kind == "chd" else None
-    return f"{RECOVER_DIRS['6a']}/{m.group(1)}/review/06_design-review-{m.group(2)}" if m else None
+def _artifact_unit(review: str):
+    """レビューファイルが見る成果物を作る単位（決まった名前でないファイルは None）。工程4a・5・6a の cross は扱わない。"""
+    area, *middle, _, name = review.split("/")
+    repo = middle[0] if middle else None
+    if repo is None:
+        return {"02_analysis": "ana", "03_change-requirements": "crs"}.get(area)
+    if area == "06_design" and name.startswith("06_design-review-"):
+        return f"chd:{repo}/CHD-{name.removeprefix('06_design-review-')}"
+    if (area, repo, name) == ("09_test-spec", "cross", "09_test-spec-cross-review.md"):
+        return "tsp:cross"
+    kind = {(SPECOUT_DIR, "04_specout-review.md"): "spo", ("05_architecture", "05_architecture-review.md"): "dsn",
+            ("09_test-spec", "09_test-spec-review.md"): "tsp"}.get((area, name))
+    return f"{kind}:{repo}" if kind else None
 
 
 def _dropped_reviews(root: Path, step: str, names: set, prefixes: tuple) -> list:
@@ -795,25 +875,29 @@ def _dsn_files(folder: Path) -> list:
     return []
 
 
+def _artifact_files(root: Path, step: str, review: str) -> list:
+    """工程5・6a のレビューが見る成果物の相対パス（そろっていなければ空）。"""
+    folder, unit = (root / review).parent.parent, _artifact_unit(review)
+    if unit is None:
+        return []
+    files = _dsn_files(folder) if step == "5" else [folder / unit.rpartition("/")[2]]
+    return [p.relative_to(root).as_posix() for p in files if p.is_file()]
+
+
 def _evidence(root: Path, step: str, old: dict) -> list:
     """証拠にするレビューの (成果物の単位, 出力の相対パス, レビューファイル, 回数)。"""
     out = []
     for rel in _review_files(root, step):
-        folder, name = (root / rel).parent.parent, Path(rel).name
-        if folder.name == "cross" or rel in old and old[rel] is None:  # 控えたときに読めなかったもの
+        if rel.split("/")[1] == "cross" or rel in old and old[rel] is None:  # 控えたときに読めなかったもの
             continue
-        if step == "5":
-            unit, files = f"dsn:{folder.name}", _dsn_files(folder)
-        else:
-            chd = folder / f"CHD-{name.removeprefix('06_design-review-')}"
-            unit, files = f"chd:{folder.name}/{chd.name}", [chd] if chd.is_file() else []
-        if not files or _review_of(unit) != rel:
+        files = _artifact_files(root, step, rel)
+        if not files:
             continue
         mark = _review_mark(root / rel)
         if not mark["round"] or old.get(rel) == mark:
             continue
         if REVIEW_BY_AI_RE.search((root / rel).read_text(encoding="utf-8")):
-            out.append((unit, [p.relative_to(root).as_posix() for p in files], rel, mark["round"]))
+            out.append((_artifact_unit(rel), files, rel, mark["round"]))
     return out
 
 
@@ -872,9 +956,27 @@ def recoverable_units(cr_path, step: str) -> list:
     return _recover(Path(cr_path), step, data) if data is not None else []
 
 
+def _record_unfinished(root: Path, step: str, data: dict) -> list:
+    """記録の無い、終わっていないレビューの修正 `#f{n}` を begin の状態で足す。漏れた成果物の単位も足す（足さないと、続きを終えた後に
+    引数の無い recover が、そのレビューの記録を除いてしまう）。ほかの単位は変えない。足した単位の名前を返す。"""
+    added = []
+    for r in _unrecorded_reviews(root, step, data, [u for u in data["units"] if _alive(root, u)]):
+        units = [(r["unit"], "done", r["files"])] if r["leaked"] else []
+        for name, state, files in [*units, (f"review:{r['review']}#f{r['round']}", "begun", [*r["files"], r["review"]])]:
+            _put(data, {"unit": name, "state": state, "outputs": {rel: _sha256(root / rel) for rel in files},
+                        "inputs": {}, "input_dirs": {}, "notes": None})
+            added.append(name)
+    return added
+
+
 def cmd_recover(args) -> dict:
     root = Path(args.cr_path)
     data = _load_for_write(root, args.step)
+    if args.unfinished:
+        added = _record_unfinished(root, args.step, data)
+        if added:
+            _save(root, args.step, data)
+        return {"recovered": added, **compute_status(root, args.step)[0]}
     try:
         recovered = _recover(root, args.step, data)
     except ValueError as e:
@@ -934,7 +1036,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--copy", action="store_true")
     p.add_argument("--files", nargs="+", required=True)
 
-    add("recover", cmd_recover)
+    p = add("recover", cmd_recover)
+    p.add_argument("--unfinished", action="store_true",
+                   help="記録の無い、終わっていない AI レビューだけを、修正の途中として記録する（工程2〜6a・9）")
     add("check-reviews", cmd_check_reviews)
 
     add("clear", cmd_clear)

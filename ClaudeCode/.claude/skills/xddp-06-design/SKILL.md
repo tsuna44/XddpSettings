@@ -693,6 +693,8 @@ If `CHANGED`（単位 `final:Step B2:{レビューファイル}` が `done` の�
     REVIEW_ROUND: (last_round + 1)
     OUTPUT_FILE: {CR_PATH}/06_design/{repo}/review/06_design-review-{UR_ID}[-{N}].md
     RESUMABLE: true, STEP_LABEL: `Step B2`
+    FIXER_AGENT: xddp-designer-agent
+    FIXER_PARAMS: Step B のこのファイルの「## Review Loop」と同じ項目。値は、修正役を呼ぶときに、Step B の始めの手順（「## Load Steering Context」等）で求め直す（前の repo の値を持ち越さない）
 - If HAS_CROSS and the user changed cross/ CHD（「## Resume Units」の「ゲートで cross の成果物が直されたか」）: Read `~/.claude/skills/xddp-common/procedures/final-review-pass.md`,
   apply "## Final Review Pass" with:
     DOCUMENT_TYPE: CHD

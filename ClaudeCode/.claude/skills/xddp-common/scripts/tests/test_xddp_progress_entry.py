@@ -145,6 +145,24 @@ class EntryTestCase(unittest.TestCase):
         self.progress({"3": "🔄 進行中"}, details={"3": "Step B2: 人レビュー待ち"})
         self.assertIsNone(self.entry("3")["gate_waiting"])
 
+    def test_completion_leaves_changes_after_the_final_review(self):
+        crs, review = "03_change-requirements/CRS-CR-1.md", "03_change-requirements/review/03_change-requirements-review.md"
+        base = ["--cr-path", str(self.cr), "--step", "3"]
+        for state, change, expected in ((DONE, True, 1), (DONE, False, 0), (SKIP, True, 0)):
+            with self.subTest(state=state, change=change):
+                self.write(crs)
+                self.write(review)
+                self.progress({"3": "🔄 進行中"})
+                with redirect_stdout(io.StringIO()):
+                    xddp_resume.main(["init", *base, "--profile", "full", "--mode", "change"])
+                    xddp_resume.main(["done", *base, "--unit", f"final:Step B2:{review}#r2", "--outputs", crs, review])
+                if change:
+                    self.write(crs, "見直さずに直した")
+                self.run_cmd("update", "--step", "3", "--state", state)
+                line = f"📝 工程3: 最終レビューの後に変わった成果物があります（AI レビューを通っていません）: {crs}"
+                self.assertEqual(self.text().count(line), expected)
+                self.assertFalse((self.cr / ".step-resume-3.json").exists())
+
     def test_resume_contents(self):
         self.write("03_change-requirements/CRS-CR-1.md")
         self.progress()

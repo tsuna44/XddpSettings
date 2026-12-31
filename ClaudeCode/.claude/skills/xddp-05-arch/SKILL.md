@@ -546,6 +546,8 @@ If `CHANGED`（単位 `final:Step B2:{レビューファイル}` が `done` の�
     REVIEW_ROUND: (last_round + 1)
     OUTPUT_FILE: {CR_PATH}/05_architecture/{repo}/review/05_architecture-review.md
     RESUMABLE: true, STEP_LABEL: `Step B2`, RESUME_FILES: {`DSN(repo)`}
+    FIXER_AGENT: xddp-architect-agent
+    FIXER_PARAMS: Step B のこの repo の「## Review Loop」と同じ項目。値は、修正役を呼ぶときに、Step B の始めの手順（「## Load Steering Context」等）で求め直す（前の repo の値を持ち越さない）
 - If HAS_CROSS and the user changed cross/ DSN（「## Resume Units」の「ゲートで cross の成果物が直されたか」）: Read `~/.claude/skills/xddp-common/procedures/final-review-pass.md`,
   apply "## Final Review Pass" with:
     DOCUMENT_TYPE: DSN

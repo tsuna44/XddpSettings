@@ -372,8 +372,10 @@ If `CHANGED`（単位 `final:Step B2:{レビューファイル}` が `done` の�
       TEST_COVERAGE_TARGET: {TEST_COVERAGE_TARGET}
       （`STEP_LIGHT_REVIEW` = `true` の場合のみ追加）LIGHT_REVIEW: `true`
     RESUMABLE: true, STEP_LABEL: `Step B2`
+    FIXER_AGENT: xddp-test-writer-agent
+    FIXER_PARAMS: Step B のこの repo の「## Review Loop」と同じ項目。値は、修正役を呼ぶときに、Step B の始めの手順（「## Load Steering Context」等）で求め直す（前の repo の値を持ち越さない）
 - If `HAS_CROSS`: apply "## Final Review Pass" in the same way for the cross TSP
-  （TARGET_FILE: {CR_PATH}/09_test-spec/cross/TSP-{CR}-cross.md、REFERENCE_FILES・OUTPUT_FILE は Step B の cross のレビューと同じ）。
+  （TARGET_FILE: {CR_PATH}/09_test-spec/cross/TSP-{CR}-cross.md、REFERENCE_FILES・OUTPUT_FILE・FIXER_AGENT・FIXER_PARAMS は Step B の cross のレビューと同じ）。
 - After the Final Review Pass: run `tsp_req_coverage.py check` again（Step A2 と同じコマンド）。`MISSING`・`UNKNOWN_REFS` があれば ⚠️ で人に示す（止めない。人の修正で §3.5 が変わり得るため）。
 
 ## Step C: Mark Test Spec Complete

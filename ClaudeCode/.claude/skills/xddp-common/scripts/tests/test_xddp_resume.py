@@ -416,11 +416,7 @@ MARK = "⚠️ 未解決の重大指摘あり。人間の判断が必要です�
 CRITICAL, MINOR, HINT = "🔴 重大", "🟡 軽微", "🔵 提案"
 
 
-class UnfinishedReviewTestCase(ResumeTestBase):
-    def setUp(self):
-        super().setUp()
-        self.start("3")
-
+class ReviewTestBase(ResumeTestBase):
     def start(self, step, *argv):
         self.run_ok("init", "--profile", "full", "--mode", "change", *argv, step=step)
 
@@ -429,6 +425,12 @@ class UnfinishedReviewTestCase(ResumeTestBase):
         table = "".join(f"| {i} | {s} | x | y | | {status} |\n" for i, s in enumerate(rows, 1))
         self.write(rel, f"{head}## 2. 指摘事項と対応内容\n\n| # | 重要度 | 場所 | 指摘内容 | 対応内容 | 対応状況 |\n"
                         f"|---|---|---|---|---|---|\n{table}\n{tail}\n")
+
+
+class UnfinishedReviewTestCase(ReviewTestBase):
+    def setUp(self):
+        super().setUp()
+        self.start("3")
 
     def mark(self, command, suffix, rel=REVIEW, step="3"):
         self.run_ok(command, "--unit", f"review:{rel}{suffix}", "--outputs", rel, step=step)
@@ -580,6 +582,244 @@ class UnfinishedReviewTestCase(ResumeTestBase):
         self.assertEqual(out["outputs_changed"], [chds[1]])
         self.assertEqual(out["done"], [*(f"review:{r}#r1" for r in reviews), "cochange:a", "regression:a"])
         self.assertEqual(len(out["unfinished_reviews"]), 2)
+
+
+UNRECORDED = {  # 工程 → (成果物の単位, 成果物, レビューファイル)
+    "2": ("ana", ["02_analysis/ANA-CR-1.md"], "02_analysis/review/02_analysis-review.md"),
+    "3": ("crs", [CRS], REVIEW),
+    "4a": ("spo:a", ["04_specout/a/SPO-CR-1.md"], "04_specout/a/review/04_specout-review.md"),
+    "5": ("dsn:a", [f"05_architecture/a/DSN-CR-1{x}.md" for x in ("", "-approach-A")],
+          "05_architecture/a/review/05_architecture-review.md"),
+    "6a": ("chd:a/CHD-CR-1-UR-001.md", ["06_design/a/CHD-CR-1-UR-001.md"],
+           "06_design/a/review/06_design-review-CR-1-UR-001.md"),
+    "9": ("tsp:a", ["09_test-spec/a/TSP-CR-1.md"], "09_test-spec/a/review/09_test-spec-review.md"),
+}
+
+
+class UnrecordedReviewTestCase(ReviewTestBase):
+    """記録が1つも無いまま飛ばされた AI レビュー。"""
+
+    def setUp(self):
+        super().setUp()
+        (self.cr / REVIEW).unlink()
+
+    def make(self, step, leaked=False, rows=(CRITICAL,), count=1, **kw):
+        unit, files, review = UNRECORDED[step]
+        self.start(step)
+        for f in files:
+            self.write(f, f)
+        if step == "6a":
+            self.run_ok("done", "--unit", "batch-plan", step=step)
+        if not leaked:
+            self.run_ok("done", "--unit", unit, "--outputs", *files, step=step)
+        self.review(count, rows, rel=review, **kw)
+        return unit, files, review
+
+    def reviews(self, step):
+        return [i["review"] for i in self.run_ok("status", step=step)["unfinished_reviews"]]
+
+    def record(self, step):
+        return (self.cr / f".step-resume-{step}.json").read_bytes()
+
+    def test_found_and_recorded(self):
+        for step in UNRECORDED:
+            with self.subTest(step):
+                unit, files, review = self.make(step, count=2)
+                before = self.record(step)
+                code, _, err = self.raw("check-reviews", step=step)
+                self.assertEqual((code, self.reviews(step)), (3, [review]))
+                self.assertIn("2回目のレビューの指摘の修正をやり直し、3回目のレビューを行う", err)
+                self.assertEqual(self.record(step), before)     # 判定は記録を変えない
+                out = self.run_ok("recover", "--unfinished", step=step)
+                self.assertEqual((out["recovered"], out["begun"]), ([f"review:{review}#f2"], [f"review:{review}#f2"]))
+                self.assertEqual([i["review"] for i in out["unfinished_reviews"]], [review])
+                self.assertEqual(self.run_ok("recover", "--unfinished", step=step)["recovered"], [])
+                self.assertEqual(out["outputs_changed"], [])
+                # 今回の対象でない・レビューを飛ばす設定: 取り消せば止まり続けない
+                self.run_ok("drop", "--unit-prefix", f"review:{review}#", step=step)
+                self.assertEqual(self.raw("check-reviews", step=step)[0], 0)
+                # 次の回のレビューがまた記録なしで止まれば見つかる
+                self.review(3, [CRITICAL], rel=review)
+                self.assertEqual(self.reviews(step), [review])
+
+    def test_merged_crs_and_cross_tsp(self):
+        self.start("2")
+        self.run_ok("done", "--unit", "crs", "--outputs", CRS, step="2")
+        self.review(1, [CRITICAL])
+        self.assertEqual(self.reviews("2"), [REVIEW])
+        self.start("9")
+        tsp, review = "09_test-spec/cross/TSP-CR-1-cross.md", "09_test-spec/cross/review/09_test-spec-cross-review.md"
+        self.write(tsp, tsp)
+        self.run_ok("done", "--unit", "tsp:cross", "--outputs", tsp, step="9")
+        self.review(1, [CRITICAL], rel=review)
+        self.assertEqual(self.reviews("9"), [review])
+
+    def test_one_pass_cross_is_out_of_scope(self):
+        for step, unit, rel in (("4a", "cross-spo", "04_specout/cross/review/04_specout-cross-review.md"),
+                                ("5", "cross-dsn", "05_architecture/cross/review/05_architecture-cross-review.md"),
+                                ("6a", "cross-chd", "06_design/cross/review/06_design-cross-review.md")):
+            self.start(step)
+            self.run_ok("done", "--unit", unit, "--outputs", CRS, step=step)
+            self.review(1, [CRITICAL], rel=rel)
+            self.assertEqual(self.reviews(step), [])
+
+    def test_finished_flows_do_not_stop(self):
+        for step in UNRECORDED:
+            with self.subTest(step):
+                self.make(step, tail=MARK)
+                self.assertEqual(self.reviews(step), [])        # 上限の回まで行った印がある
+                self.make(step, rows=())
+                self.assertEqual(self.reviews(step), [])        # 記録だけが漏れた
+                _, files, review = self.make(step, leaked=True)
+                self.run_ok("done", "--unit", f"review:{review}", "--outputs", *files, review, step=step)
+                self.assertEqual(self.reviews(step), [])        # ループ全体が done
+                self.make(step)
+                self.run_ok("done", "--unit", "gate:Step B2", step=step)
+                self.assertEqual(self.reviews(step), [])
+                self.make(step, status="✅ 対応済")
+                self.assertEqual(self.reviews(step), [])
+
+    def test_old_reviews(self):
+        for step in UNRECORDED:
+            with self.subTest(step):
+                unit, files, review = self.make(step)
+                self.start(step)                                # 作り直し。前のレビューファイルが残っている
+                if step == "6a":
+                    self.run_ok("done", "--unit", "batch-plan", step=step)
+                self.assertEqual(self.reviews(step), [])
+                self.run_ok("done", "--unit", unit, "--outputs", *files, step=step)
+                self.assertEqual(self.reviews(step), [])
+                path = self.cr / f".step-resume-{step}.json"    # 控えの欄が無い前の版の記録
+                data = json.loads(path.read_text(encoding="utf-8"))
+                del data["old_reviews"]
+                path.write_text(json.dumps(data), encoding="utf-8")
+                self.assertEqual(self.reviews(step), [])
+                self.assertEqual(self.run_ok("recover", "--unfinished", step=step)["recovered"], [])
+
+    def test_leaked_artifact_record(self):
+        for step in UNRECORDED:
+            with self.subTest(step):
+                unit, files, review = self.make(step, leaked=True)
+                if step not in ("5", "6a"):
+                    self.assertEqual(self.reviews(step), [])
+                    continue
+                self.assertEqual(self.reviews(step), [review])
+                out = self.run_ok("recover", "--unfinished", step=step)
+                self.assertEqual(out["recovered"], [unit, f"review:{review}#f1"])
+                self.assertIn(unit, out["done"])
+                # 続きのレビューを終えた後に止まっても、引数の無い recover がその記録を除かない
+                self.review(2, (), rel=review)
+                for suffix in ("#f1", "#r2", ""):
+                    self.run_ok("done", "--unit", f"review:{review}{suffix}", "--outputs", *files, review, step=step)
+                out = self.run_ok("recover", step=step)
+                self.assertEqual((out["recovered"], out["unfinished_reviews"]), ([], []))
+                self.assertIn(f"review:{review}", out["done"])
+
+    def test_leaked_artifact_needs_files_and_batch_plan(self):
+        _, files, _ = self.make("5", leaked=True)
+        (self.cr / files[1]).unlink()
+        self.assertEqual(self.reviews("5"), [])
+        self.make("6a", leaked=True)
+        self.run_ok("drop", "--unit", "batch-plan", step="6a")
+        self.assertEqual(self.reviews("6a"), [])
+
+    def test_leaked_cross_record(self):
+        """cross の単位も漏れているとき: --unfinished は触れず、次の続きからで引数の無い recover が補う。"""
+        self.make("5", leaked=True)
+        cross = "05_architecture/cross/DSN-CR-1-cross.md"
+        self.write(cross, cross)
+        self.assertNotIn("cross-dsn", self.run_ok("recover", "--unfinished", step="5")["done"])
+        out = self.run_ok("recover", step="5")
+        self.assertEqual(out["recovered"], ["cross-dsn"])
+        self.assertEqual(self.run_ok("recover", "--unfinished", step="5")["recovered"], [])
+        self.assertEqual(len(out["begun"]), 1)
+
+    def test_only_the_skipped_review_is_recorded(self):
+        self.start("5")
+        names = {r: f"05_architecture/{r}/review/05_architecture-review.md" for r in "abc"}
+        for r, rel in names.items():
+            files = [f"05_architecture/{r}/DSN-CR-1{x}.md" for x in ("", "-approach-A")]
+            for f in files:
+                self.write(f, f)
+            self.run_ok("done", "--unit", f"dsn:{r}", "--outputs", *files, step="5")
+            self.review(1, [] if r == "b" else [CRITICAL], rel=rel)     # b は記録だけが漏れた正しいレビュー
+        self.run_ok("done", "--unit", "review:05_architecture/cross/review/05_architecture-cross-review.md", step="5")
+        before = self.run_ok("status", step="5")["done"]
+        out = self.run_ok("recover", "--unfinished", step="5")
+        self.assertEqual(out["done"], before)
+        self.assertEqual(out["begun"], [f"review:{names[r]}#f1" for r in "ac"])
+        self.run_ok("drop", "--unit-prefix", f"review:{names['c']}", step="5")      # c は今回の対象外
+        self.review(2, (), rel=names["a"])
+        for suffix in ("#f1", "#r2", ""):
+            self.run_ok("done", "--unit", f"review:{names['a']}{suffix}", "--outputs", names["a"], step="5")
+        self.assertEqual(self.raw("check-reviews", step="5")[0], 0)
+
+    def test_unreadable_review_does_not_hide_others(self):
+        self.start("4a")
+        for r in "ab":
+            self.write(f"04_specout/{r}/SPO-CR-1.md", r)
+            self.run_ok("done", "--unit", f"spo:{r}", "--outputs", f"04_specout/{r}/SPO-CR-1.md", step="4a")
+            self.review(1, [CRITICAL], rel=f"04_specout/{r}/review/04_specout-review.md")
+        (self.cr / "04_specout/a/review/04_specout-review.md").write_bytes(b"\xff\xfe\xff")
+        code, _, err = self.raw("check-reviews", step="4a")
+        self.assertEqual(code, 3)
+        self.assertIn("⚠️", err)
+        self.assertIn("04_specout/b/review", err)
+        self.review(None, [CRITICAL], rel="04_specout/b/review/04_specout-review.md")
+        self.assertEqual(self.reviews("4a"), [])        # 回数を読めない
+
+    def test_specout_rewrite_notes_the_old_review(self):
+        _, files, review = self.make("4a")
+        self.write(files[0], "rewritten")
+        mod.finish_spo(self.cr, "a", "document", [], True)
+        self.assertEqual(self.reviews("4a"), [])
+
+    def test_specout_gap_filling_after_recording(self):
+        _, _, review = self.make("4a")
+        self.run_ok("recover", "--unfinished", step="4a")
+        mod.fill_specout_gaps(self.cr, "a", 2, "")
+        self.assertIn(f"review:{review}#f1", self.run_ok("status", step="4a")["done"])
+
+
+class FinalReviewChangesTestCase(ResumeTestBase):
+    """最終レビューの後に変わった成果物（final_review_changes）。"""
+
+    def setUp(self):
+        super().setUp()
+        self.run_ok("init", "--profile", "full", "--mode", "change")
+        self.final("#r3")
+
+    def final(self, suffix):
+        self.run_ok("done", "--unit", f"final:Step B2（A: b）:{REVIEW}{suffix}", "--outputs", CRS, REVIEW)
+
+    def changes(self):
+        return mod.final_review_changes(self.cr, "3")
+
+    def test_changed(self):
+        self.assertEqual(self.changes(), [])
+        self.write(REVIEW, "対応状況だけの更新")
+        self.assertEqual(self.changes(), [])
+        self.write(CRS, "見直さずに直した")
+        self.assertEqual(self.changes(), [CRS])
+        self.final("")                          # 人の答えの後の記録は、直した後の内容を持つ
+        self.run_ok("done", "--unit", "gate:Step B2（2）", "--outputs", CRS)
+        self.assertEqual(self.changes(), [CRS])
+        self.final("#r10")                      # 見直した（回数は数として比べる）
+        self.assertEqual(self.changes(), [])
+        self.write(CRS, "done の後に直した")
+        self.assertEqual(self.changes(), [CRS])
+
+    def test_written_by_the_step_itself(self):
+        self.write(CRS, "a")
+        self.run_ok("refresh", "--files", CRS)
+        self.assertEqual(self.changes(), [])
+        self.write(CRS, "b")
+        self.run_ok("done", "--unit", "crs", "--outputs", CRS)
+        self.assertEqual(self.changes(), [])
+
+    def test_no_record(self):
+        mod.remove(self.cr, "3")
+        self.assertEqual(self.changes(), [])
 
 
 class SpecoutRecordTestCase(ResumeTestBase):
@@ -1041,9 +1281,10 @@ class RecoverTestCase(ResumeTestBase):
         self.assertEqual(self.recover()["recovered"], [])
 
     def test_other_steps(self):
-        self.start("3")
-        self.assertNotIn("old_reviews", self.data())
-        self.assertEqual(self.recover()["recovered"], [])
+        for step in ("2", "3", "4a", "7", "9"):
+            self.start(step)
+            self.assertEqual("old_reviews" in self.data(), step != "7")   # 控えは AI レビューのある工程すべて
+            self.assertEqual(self.recover()["recovered"], [])
 
     def test_review_count_notations(self):
         for count, n in (("2回目（最後）", 2), ("3回目（REVIEW_ROUND: 3）。前回の指摘 2 件", 3), ("4", 4)):

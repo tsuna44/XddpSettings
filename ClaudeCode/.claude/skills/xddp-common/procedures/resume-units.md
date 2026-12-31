@@ -20,7 +20,8 @@
 | `review:{レビューファイル}#f{n}` | n 回目のレビューの後の修正 |
 | `review:{レビューファイル}` | レビューループ全体 |
 | `gate:{STEP_LABEL}` | 人レビューのゲート |
-| `final:{STEP_LABEL}:{レビューファイル}` | ゲートの後の最終レビュー |
+| `final:{STEP_LABEL}:{レビューファイル}` | ゲートの後の最終レビュー（人の答えまで） |
+| `final:{STEP_LABEL}:{レビューファイル}#r{n}` | 最終レビュー1回。飛ばす判定には使わない |
 | `rulebook` | project-rulebook への追記の確認 |
 | `excel-import` | 人が直した確認用 Excel の CRS への取り込み（工程3）。飛ばす判定には使わない |
 
@@ -36,11 +37,13 @@
   （`--unit` は名前が同じ単位だけ、`--unit-prefix` はその文字で始まる単位すべて）
 - 書き換えの反映: `{RS} refresh --cr-path {CR_PATH} --step {STEP_NUM} --files {ファイル…}`
 - 退避: `{RS} backup [--copy] --cr-path {CR_PATH} --step {STEP_NUM} --files {ファイル…}`（`--copy` は、移さずに写す）
-- 今の状態: `{RS} status --cr-path {CR_PATH} --step {STEP_NUM}`（`changed_since_begin` は、`begin` だけの単位の、始めてから変わった出力。`unfinished_reviews` は、始めたのに終わっていない AI レビュー・修正）
+- 今の状態: `{RS} status --cr-path {CR_PATH} --step {STEP_NUM}`（`changed_since_begin` は、`begin` だけの単位の、始めてから変わった出力。`unfinished_reviews` は、終わっていない AI レビュー・修正〔記録が1つも無いものを含む〕）
 - 終わっていない AI レビューの確認: `{RS} check-reviews --cr-path {CR_PATH} --step {STEP_NUM}`（あれば終了コード 3。人レビューのゲートを通らない経路で使う）
 - 漏れた記録: `{RS} recover --cr-path {CR_PATH} --step {STEP_NUM}`（工程5・6a。「## Step Entry」だけが使う）
   AI レビューが済んだ成果物の作成と、そのレビューの後の修正（`#f{n}`。未対応の指摘があれば `begin` だけ）を、レビューファイルから補う。
   続きは必ず次の回のレビューか、その前の修正から始まる。cross のレビューは補わない（1回目から行う）。
+- 記録の無い、終わっていない AI レビュー: `{RS} recover --unfinished --cr-path {CR_PATH} --step {STEP_NUM}`（工程2〜6a・9。「## Step Entry」と、下の「AI レビューが終わっていないとき」が使う）
+  `unfinished_reviews` のうち記録が1つも無いレビューだけを、修正（`#f{n}`）の途中として記録する。ほかのレビューの記録は変えない。
 
 **決まり**
 
@@ -81,7 +84,7 @@
 **AI レビューが終わっていないとき**（ゲートの案内のスクリプトか `check-reviews` が終了コード 3 で終わったとき）
 
 1. `~/.claude/skills/xddp-common/procedures/review-loop.md` を Read する。
-2. `ENTRY_ACTION` = `resume` とする（始めから行った実行の中で止まったときも）。`status` を実行し、`DONE_UNITS`・`BEGUN_UNITS`・`SAVED_NOTES`・`OUTPUTS_CHANGED` を出力の値で置き換え、`STALE_REVIEWS` を `step-entry.md` の手順6 の条件で求め直す。
+2. `ENTRY_ACTION` = `resume` とする（始めから行った実行の中で止まったときも）。`recover --unfinished` を実行し（失敗したら `status`）、`DONE_UNITS`・`BEGUN_UNITS`・`SAVED_NOTES`・`OUTPUTS_CHANGED` を出力の値で置き換え、`STALE_REVIEWS` を `step-entry.md` の手順6 の条件で求め直す。
 3. stderr に出たレビューファイルのうち、今回の実行でレビューしないもの（`AFFECTED_REPOS` に無い repo、`HAS_CROSS` = false のときの cross、工程5 で `STEP_CROSS_ONLY` = `true` のときの repo ごとのレビュー）は、`drop --unit-prefix "review:{レビューファイル}"` で取り消し、「今回はレビューの対象でないので、途中の AI レビューの記録を取り消しました（`{レビューファイル}`）」と人に伝える。
 4. 残ったものがあれば、工程のスキルで、そのレビューファイルのレビューを行う手順に戻り、同じ引数で、「再開の表」に従って続きから行う。戻る所:
    - 工程2: `reflect` が記録にあれば「## Step B1.6」のループ。統合生成は手順8
