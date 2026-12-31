@@ -984,6 +984,7 @@ For each `{repo}` in `AFFECTED_REPOS` (run review loops sequentially per repo):
   他のモジュールの資料は渡さない。波紋調査の要約は TARGET_FILE の §5.0 にある（全量の `ripple-summary.md` は渡さない）。
 
 `issues_remain = true`。`round` は、`~/.claude/skills/xddp-common/procedures/review-loop.md`（Read する）の「再開の表」とその下の決まりで決める（`start` なら 1）:
+- `max_rounds` = 0 なら、「再開の表」を使わず、この repo のループを飛ばす。単位 `review:{レビューファイル}` が `DONE_UNITS` に無く、`review:{レビューファイル}#` で始まる単位が `DONE_UNITS` か `BEGUN_UNITS` にあれば、`drop --unit-prefix "review:{レビューファイル}#"` で取り消す（無ければ実行しない）。
 - `REVIEW_OUTPUT_FILE` = `{CR_PATH}/04_specout/{repo}/review/04_specout-review.md`、`RESUME_FILES` = `SPO(repo)` と読み替える。「手順5a」「手順5b」は下の 1.・2.、「手順5c」は下の 2. の直す手順に当たる。
 - 単位の記録も同じにする: `round` = 1 のレビューの前にレビューファイルだけを `backup` する。レビューの後に `#r{round}` を `done`、直す前に `#f{round}` を `begin`、直した後に `done`、ループを抜けたら `review:{レビューファイル}` を `done` にする。
 - `#f{n}` の途中からは、レビューファイルの `⬜ 未対応` の指摘を直す。

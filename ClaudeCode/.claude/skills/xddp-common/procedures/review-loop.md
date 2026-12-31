@@ -60,6 +60,7 @@ AIレビュー → Fixer の反復ループ共通制御フロー。各スキル�
    指定されている場合、Bash で以下を実行する（ベストエフォート）:
    `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_metrics.py record --cr-path {PROGRESS_CR_PATH} --step {PROGRESS_STEP_NUM} --event review_loop --document-type {DOCUMENT_TYPE} --review-rounds 0 --review-max-rounds 0 --review-outcome skipped [--target "{METRICS_TARGET}"]`
    （`METRICS_TARGET` が指定されている場合のみ `--target` を付与する。以下2箇所の `record` 呼び出しも同様）
+   `RESUMABLE` で、単位 `review:{REVIEW_OUTPUT_FILE}` が `DONE_UNITS` に無く、`review:{REVIEW_OUTPUT_FILE}#` で始まる単位が `DONE_UNITS` か `BEGUN_UNITS` にあれば、`drop --unit-prefix "review:{REVIEW_OUTPUT_FILE}#"` で取り消す（無ければ実行しない）。残っている修正・レビューは行わない。
 4. Initialize: `issues_remain = true`。`round` は、`RESUMABLE` が `false` なら `START_ROUND`、`true` なら下の「再開の表」で決める。
 5. While `issues_remain` and `round ≤ end_round`:
    a. （`RESUMABLE` で `round` = 1 なら、先に `REVIEW_OUTPUT_FILE` だけを `backup` する）

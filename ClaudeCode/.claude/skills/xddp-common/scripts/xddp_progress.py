@@ -27,7 +27,7 @@ entry:
   工程の始めの確かめに使う値を返す（progress.md は変えない）。self＝自分の状態、prev_incomplete＝表で上にある工程のうち
   ✅・⏭️ でないもの、prev_open_findings＝実際の前の工程のレビューファイルに残る未対応の 🔴・🟡 の数（工程8 以降は数えない）、
   gate_waiting＝人レビュー待ちのゲートのラベル（--flow merged では常に null）、req＝要求書の有無・次のコマンド・
-  `⚠️ 工程1:` の行、resume＝xddp_resume.py status の内容と supported・available、
+  `⚠️ 工程1:` の行、resume＝xddp_resume.py status の内容（終わっていない AI レビューの unfinished_reviews を含む）と supported・available、
   recoverable（状態が 🔄 のとき、レビューファイルから記録の漏れを補える単位。書くのは xddp_resume.py recover）。
   Exit codes: 0=成功／1=progress.md か工程の行が無い
 

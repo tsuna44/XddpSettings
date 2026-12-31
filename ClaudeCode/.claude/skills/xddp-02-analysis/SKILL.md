@@ -208,6 +208,7 @@ If `STEP_MERGE_CRS` = `true`:
        EXTRA_REVIEWER_PARAMS:
          LIGHT_REVIEW: `true`
        RESUMABLE: true
+  8b. `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_resume.py check-reviews --cr-path {CR_PATH} --step 2` を実行する。終了コードが 3 なら、手順9 へ進まず、`~/.claude/skills/xddp-common/procedures/resume-units.md` の「AI レビューが終わっていないとき」を行い、戻ったらこの手順をもう一度行う。人が「進む」と答えたときだけ、もう一度行わずに手順9 へ進み、手順13 の報告に「⚠️ CRS の AI レビューと修正が終わっていません（`{レビューファイル}`）」を1行添える。0・3 以外なら、stderr を ⚠️ で伝えて進む。
   9. Read `~/.claude/skills/xddp-common/procedures/regenerate-crs-excel.md`, apply "## Regenerate CRS Excel" with:
        CR_PATH: {CR_PATH}
        CR: {CR}

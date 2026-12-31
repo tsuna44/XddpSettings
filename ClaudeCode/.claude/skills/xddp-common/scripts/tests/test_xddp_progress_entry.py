@@ -152,7 +152,7 @@ class EntryTestCase(unittest.TestCase):
         self.assertEqual(self.entry("3")["resume"], {
             "supported": True, "available": False, "exists": False, "broken": False, "flow_changed": False,
             "done": [], "begun": [], "changed_since_begin": {}, "notes": {}, "inputs_changed": [], "outputs_changed": [],
-            "recoverable": []})
+            "unfinished_reviews": [], "recoverable": []})
         with redirect_stdout(io.StringIO()):
             xddp_resume.main(["init", *base, "--profile", "full", "--mode", "change"])
         self.assertFalse(self.entry("3")["resume"]["available"])
@@ -166,6 +166,16 @@ class EntryTestCase(unittest.TestCase):
         self.assertFalse(self.entry("3")["resume"]["available"])
         self.assertTrue(self.entry("4a")["resume"]["supported"])
         self.assertFalse(self.entry("4b")["resume"]["supported"])
+
+    def test_unfinished_reviews(self):
+        base = ["--cr-path", str(self.cr), "--step", "3"]
+        review = "03_change-requirements/review/03_change-requirements-review.md"
+        self.review(review, ("🔴 重大", "⬜ 未対応"))
+        with redirect_stdout(io.StringIO()):
+            xddp_resume.main(["init", *base, "--profile", "full", "--mode", "change"])
+            xddp_resume.main(["done", *base, "--unit", f"review:{review}#r1", "--outputs", review])
+        self.progress({"3": "🔄 進行中"})
+        self.assertEqual([i["review"] for i in self.entry("3")["resume"]["unfinished_reviews"]], [review])
 
     def test_recoverable(self):
         base = ["--cr-path", str(self.cr), "--step", "5"]

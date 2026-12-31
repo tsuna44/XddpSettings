@@ -15,6 +15,7 @@ Usage（digest 以外のサブコマンドに --cr-path CR_PATH --step STEP を�
   python3 xddp_resume.py drop [--unit UNIT...] [--unit-prefix PREFIX...]
   python3 xddp_resume.py backup [--copy] --files FILE...
   python3 xddp_resume.py recover
+  python3 xddp_resume.py check-reviews
   python3 xddp_resume.py clear
   python3 xddp_resume.py digest --base DIR --files-stdin
 
@@ -37,6 +38,8 @@ stderr に ⚠️ を出す。init・clear は、正しい記録を消さない�
            {工程}/{repo}/… のファイルは {工程}/{repo}/work/backup/{日時}/、それ以外は {工程}/work/backup/{日時}/
   recover  工程5・6a の、漏れた記録をレビューファイルから補い、補った単位（recovered）と行った後の状態を返す
   clear    記録を消す（無くても成功）
+  check-reviews  終わっていない AI レビュー（下の unfinished_reviews）が無いかを確かめる。人レビューのゲートを通らずに工程を
+           終える経路が使う。あれば終了コード 3 で、stderr に一覧を出す。記録は変えない
   digest   標準入力のファイル（1行に1つ。DIR からの相対パスか絶対パス）の名前と内容から、1つの SHA-256 を返す。
            並び順・重複によらない。無いファイルは「無い」として数える。CR フォルダの外も指定できる
 
@@ -52,14 +55,21 @@ status の出力:
   inputs_changed  単位が使った資料のうち、記録の後に変わった・増えた・減ったもの（「CR プロファイル」「開発モード」を含む）
   outputs_changed 単位の出力のうち、記録の後に変わったもの（無くなったファイルは入れない）
   flow_changed    手順の経路（--flow）が記録と違う
+  unfinished_reviews  始めたのに終わっていない AI レビュー・修正（[{"review", "round", "next"}]）。ループ全体の単位
+                  `review:{レビューファイル}` が done でなく、次のどちらかに当たるもの。`gate:` の単位が done なら空
+                  - 未対応の 🔴・🟡 があり、ループが上限の回で書く印の行が無い（修正が done の cross は除く）
+                  - 最後の記録が修正 `#f{n}` で、レビュー回数が n 以下（cross は除く）
+                  cross は工程4a・5・6a のもの（修正の後にレビューをしない）。確かめられない条件は当たらないとし、stderr に ⚠️ を出す
   broken          記録が読めない（単位が1つも無いものとして扱う。init するまで上書きしない）
   同じファイルを複数の単位が書く・使うときは最後の記録と比べる。begin だけの単位が書き換えた出力は比べない。
 
-Output: 成功時は stdout に JSON 1オブジェクト（{"ok": true, ...}）。
+Output: 成功時は stdout に JSON 1オブジェクト（{"ok": true, ...}）。check-reviews の終了コード 3 では "ok": false。
 Exit codes: 0=成功（記録が無い・壊れているときの status も 0）／1=実行時の誤り（CR フォルダが無い・記録が無いか壊れている・
-  done の出力が無い・書き込めない等）／2=引数の誤り
+  done の出力が無い・書き込めない等）／2=引数の誤り／
+  3=終わっていない AI レビューがある（check-reviews だけ。記録が無い・壊れているときは 0）
 
-呼び出し元（import する）: `xddp_progress.py`（entry と、工程の完了時の記録の削除、未対応の指摘の数）、`specout_bfs.py finish-record`（工程4a の
+呼び出し元（import する）: `xddp_progress.py`（entry と、工程の完了時の記録の削除、未対応の指摘の数）、`xddp_gate_message.py write`
+  （unfinished_reviews）、`specout_bfs.py finish-record`（工程4a の
   `spo:{repo}` の取り消しと記録。finish_spo）、`artifact_lint.py --resume-round`（工程4a の漏れた記録を補う。fill_specout_gaps）
 """
 
@@ -261,12 +271,64 @@ def _compare(root: Path, units: list) -> tuple:
     return sorted(ins), sorted(outs)
 
 
+def _next_work(kind: str, state: str, n: int, one_pass: bool) -> str:
+    """終わっていないレビューの続きに行うこと（kind・state・n は最後の記録）。"""
+    if kind == "f" and state == "done":
+        return f"{n + 1}回目のレビューを行う"
+    if kind == "f":
+        return f"{n}回目のレビューの指摘の修正をやり直" + ("す" if one_pass else f"し、{n + 1}回目のレビューを行う")
+    text = f"{n}回目のレビューの未対応の指摘を確かめ、修正を行う"
+    return text if one_pass else (f"{text}（上限の回なら、残った指摘の印を書いて終える）。"
+                                  f"そのレビューの後に成果物が変わっていれば、{n + 1}回目のレビューから行う")
+
+
+def _unfinished_reviews(root: Path, step: str, alive: list) -> list:
+    """始めたのに終わっていない AI レビュー・修正。条件は docstring の unfinished_reviews。alive は記録の順。"""
+    if any(u["state"] == "done" and u["unit"].startswith(GATE_PREFIX) for u in alive):
+        return []
+    loops, finished = {}, set()
+    for u in alive:
+        m = REVIEW_UNIT_RE.fullmatch(u["unit"])
+        if m and m.group(2):
+            loops.setdefault(m.group(1), []).append((m.group(2), int(m.group(3)), u["state"]))
+        elif m and u["state"] == "done":
+            finished.add(m.group(1))
+    out = []
+    for review, units in loops.items():
+        if review in finished:
+            continue
+        kind, n, state = ([u for u in units if u[2] == "begun"] or units)[-1]
+        one_pass = step in ONE_PASS_CROSS_STEPS and review.split("/")[1:2] == ["cross"]
+        try:
+            text = (root / review).read_text(encoding="utf-8")
+            findings = open_findings(root / review)
+            count = _review_mark(root / review)["round"]
+        except (OSError, ValueError) as e:
+            print(f"⚠️ レビューファイルを読めないため、AI レビューが終わったかを確かめられません: {review}: {e}", file=sys.stderr)
+            continue
+        if findings is None or count is None:
+            print(f"⚠️ 指摘の表かレビュー回数が見つからないため、AI レビューが終わったかを十分に確かめられません: {review}",
+                  file=sys.stderr)
+        left = any(findings or ()) and not UNRESOLVED_MARK_RE.search(text) and not (
+            one_pass and (kind, state) == ("f", "done"))
+        unreviewed = not one_pass and kind == "f" and count is not None and count <= n
+        if left or unreviewed:
+            out.append({"review": review, "round": n, "next": _next_work(kind, state, n, one_pass)})
+    return out
+
+
+def unfinished_lines(items: list) -> list:
+    """終わっていないレビューを人と AI に示す行。"""
+    return [f"- {i['review']}: {i['next']}" for i in items]
+
+
 def compute_status(cr_path, step: str, profile=None, mode=None, flow=None) -> tuple:
     """(status の出力〔ok を除く〕, 続きから始められる単位があるか)。"""
     root = Path(cr_path)
     data, broken = load(cr_path, step)
     out = {"exists": data is not None or broken, "broken": broken, "flow_changed": False,
-           "done": [], "begun": [], "changed_since_begin": {}, "notes": {}, "inputs_changed": [], "outputs_changed": []}
+           "done": [], "begun": [], "changed_since_begin": {}, "notes": {}, "inputs_changed": [], "outputs_changed": [],
+           "unfinished_reviews": []}
     if data is None:
         return out, False
     units = data["units"]
@@ -280,6 +342,7 @@ def compute_status(cr_path, step: str, profile=None, mode=None, flow=None) -> tu
             if now is not None and data.get(key) != now]
     out["inputs_changed"] = head + ins
     out["outputs_changed"] = outs
+    out["unfinished_reviews"] = _unfinished_reviews(root, step, alive)
     out["flow_changed"] = flow is not None and data.get("flow") != flow
     # 出力を持つ単位がすべて消えていれば、出力の無い単位だけが残っていても続きは無い
     with_outputs = any(u["outputs"] for u in units)
@@ -637,6 +700,10 @@ def fill_specout_gaps(cr_path, repo: str, review_round: int, cross_row) -> dict:
 # 作り直す前の古いレビューを証拠にしないよう、init・drop・begin が、その時点のレビューを old_reviews に控える。
 
 OPEN_FINDING = "⬜ 未対応"
+REVIEW_UNIT_RE = re.compile(r"review:(.+?)(?:#([rf])(\d+))?")
+# ループが上限の回まで行い、指摘が残ったときに書く行（procedures/review-loop.md・工程4a）。補足の付いた似た文は数えない
+UNRESOLVED_MARK_RE = re.compile(r"^⚠️ 未解決の重大指摘あり。人間の判断が必要です。[ \t]*$", re.MULTILINE)
+ONE_PASS_CROSS_STEPS = ("4a", "5", "6a")  # cross のレビューが「## Cross Artifact Review」（修正の後にレビューをしない）の工程
 RECOVER_DIRS = {"5": "05_architecture", "6a": "06_design"}
 REVIEW_DATE_RE = re.compile(r"レビュー実施日[：:]\**[ \t]*([^\n]*?)[ \t]*$", re.MULTILINE)
 REVIEW_BY_AI_RE = re.compile(r"レビュアー[：:]\**[ \t]*AI")
@@ -817,6 +884,13 @@ def cmd_recover(args) -> dict:
     return {"recovered": recovered, **compute_status(root, args.step)[0]}
 
 
+def cmd_check_reviews(args) -> dict:
+    out = compute_status(args.cr_path, args.step)[0]
+    if out["broken"]:
+        print("⚠️ 再開の記録が読めないため、AI レビューが終わったかを確かめられません", file=sys.stderr)
+    return {"unfinished_reviews": out["unfinished_reviews"]}
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -861,6 +935,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--files", nargs="+", required=True)
 
     add("recover", cmd_recover)
+    add("check-reviews", cmd_check_reviews)
 
     add("clear", cmd_clear)
 
@@ -892,7 +967,11 @@ def main(argv=None) -> int:
         hint = f"（--step {step}）" if step != given and isinstance(e, RecordError) else ""
         print(f"error: {e}{hint}", file=sys.stderr)
         return 1
-    print(json.dumps({"ok": True, **result}, ensure_ascii=False))
+    unfinished = result["unfinished_reviews"] if args.func is cmd_check_reviews else []
+    print(json.dumps({"ok": not unfinished, **result}, ensure_ascii=False))
+    if unfinished:
+        print("\n".join(["AI のレビューと修正が終わっていません:", *unfinished_lines(unfinished)]), file=sys.stderr)
+        return 3
     return 0
 
 

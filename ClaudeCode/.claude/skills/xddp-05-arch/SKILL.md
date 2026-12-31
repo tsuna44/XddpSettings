@@ -127,6 +127,7 @@ If `STEP_CROSS_ONLY` = `true`:
      b. 本ファイルの「## Step B-cross: Cross DSN AI Review (only when HAS_CROSS = true)」の手順を
         そのまま実行する（`## Cross Artifact Review` は元来1パス構成であり、`MAX_ROUNDS_OVERRIDE` の
         対象外）。
+     b2. `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_resume.py check-reviews --cr-path {CR_PATH} --step 5` を実行する。終了コードが 3 なら、c へ進まず、`~/.claude/skills/xddp-common/procedures/resume-units.md` の「AI レビューが終わっていないとき」を行い、戻ったらこの手順をもう一度行う。人が「進む」と答えたときだけ、もう一度行わずに c へ進み、f の報告に「⚠️ cross DSN の AI レビューと修正が終わっていません（`{レビューファイル}`）」を1行添える。0・3 以外なら、stderr を ⚠️ で伝えて進む。
      c. 本ファイルの「## Step C: Feed Architecture Decision Back to CRS」の手順をそのまま実行し、
         cross DSN で確定したインタフェース仕様・新規制約等を CRS へ反映する（per-repo の Step A が
         未実行のため per-repo DSN ファイルは存在しない。Step C は、ある DSN だけを読む）。

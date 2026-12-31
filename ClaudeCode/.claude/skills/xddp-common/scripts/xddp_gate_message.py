@@ -7,7 +7,7 @@ xddp_gate_message.py — 人レビューのゲートの案内を組み立て、�
 Usage:
   python3 xddp_gate_message.py write --cr-path CR_PATH --step STEP --label LABEL
                                      [--revise-command TEXT] [--open-items]
-                                     [--crs-views html,excel] < 案内の部品
+                                     [--crs-views html,excel] [--resume] [--accept-unfinished] < 案内の部品
   python3 xddp_gate_message.py clear --cr-path CR_PATH
 
 標準入力（案内の部品）: 行全体が目印の行で区切る。無い部品は目印ごと書かない。`[[artifacts]]` だけは必須。
@@ -16,6 +16,10 @@ Usage:
   [[option]]     修正方法の後に置く文
 
 write の動き:
+  0. 標準入力を読む前に、STEP の再開の記録に、始めたのに終わっていない AI レビュー・修正（xddp_resume.py の
+     unfinished_reviews）が無いかを見る。あれば、案内を書かずに（前のものは消す）終了コード 3 で止める。
+     --resume（止まっていたゲートの続き）・--accept-unfinished（人が「行わずに進む」と答えた）では止めず、
+     案内の1行目を、終わっていないことを知らせる文にする。記録が無い・読めないときは止めない
   1. `xddp_review_brief.py generate` で `{CR_PATH}/.review-brief.md` を作り、重点確認箇所と目安時間を案内に入れる
   2. --open-items なら、`crs_open_items.py list` の `note`（未決の全件）を [[intro]] の後に入れる
   3. --crs-views なら、CRS の見やすい形式（HTML・Excel）の場所と使い方を [[artifacts]] の後に入れる
@@ -30,6 +34,7 @@ clear の動き: `review-request.md` と progress.md のその行を消す。無
 終了コード:
   0 : write は案内を書いた、clear は消し終えた（progress.md の失敗は stderr の ⚠️ だけ）
   2 : 使用法の誤り、[[artifacts]] が無い・空、CR フォルダが無い、案内のファイルを書けない・消せない
+  3 : write で、AI のレビューと修正が終わっていない（案内は書いていない。ゲートを開かない）
 """
 
 import argparse
@@ -44,6 +49,7 @@ sys.path.insert(0, str(SCRIPTS_DIR))
 
 import crs_open_items  # noqa: E402
 import xddp_progress  # noqa: E402
+import xddp_resume  # noqa: E402
 
 MESSAGE_FILE = "review-request.md"
 PROGRESS_LINE_PREFIX = "📋 人レビューの案内:"
@@ -135,8 +141,25 @@ def crs_views_text(cr_path: Path, names: str) -> str:
     return "\n".join([CRS_VIEWS_HEAD, *lines]) if lines else ""
 
 
-def build_message(parts: dict, open_note: str, views: str, brief, revise_command: str) -> str:
-    blocks = ["✅ AIレビューが完了しました。続いて人によるレビューをお願いします。",
+def unfinished_reviews(cr_path: Path, step: str) -> list:
+    """STEP の再開の記録にある、終わっていない AI レビュー・修正（記録が無い・読めないときは空）。"""
+    try:
+        return xddp_resume.compute_status(cr_path, xddp_resume.RECORD_STEPS.get(step, step))[0]["unfinished_reviews"]
+    except (OSError, ValueError) as e:
+        _warn(f"AI のレビューと修正が終わったかを確かめられませんでした: {e}")
+        return []
+
+
+def headline(unfinished: list) -> str:
+    if not unfinished:
+        return "✅ AIレビューが完了しました。続いて人によるレビューをお願いします。"
+    files = "、".join(i["review"] for i in unfinished)
+    return (f"⚠️ AI のレビューと修正が終わっていないまま、人のレビューに進んでいます（{files}）。"
+            "このレビューファイルの未対応の指摘も確かめてください。")
+
+
+def build_message(parts: dict, open_note: str, views: str, brief, revise_command: str, unfinished=()) -> str:
+    blocks = [headline(list(unfinished)),
               parts.get("intro", ""), open_note, parts["artifacts"], views]
     if brief is not None:
         blocks.append(f"📋 レビューブリーフを生成しました: {brief['brief_path']}")
@@ -174,6 +197,13 @@ def update_progress_line(cr_path: Path, new) -> None:
 
 def cmd_write(args) -> int:
     cr_path = Path(args.cr_path)
+    unfinished = unfinished_reviews(cr_path, args.step)
+    if unfinished and not (args.resume or args.accept_unfinished):
+        _remove_message(cr_path)
+        print("\n".join(["AI のレビューと修正が終わっていないため、案内を書きませんでした:",
+                         *xddp_resume.unfinished_lines(unfinished),
+                         "ゲートを開かず、これを行ってから、もう一度ゲートの手順を始めから行ってください。"]), file=sys.stderr)
+        return 3
     parts = parse_parts(sys.stdin.buffer.read().decode("utf-8"))
     if "artifacts" not in parts:
         raise ValueError("[[artifacts]] が無いか空です")
@@ -181,7 +211,7 @@ def cmd_write(args) -> int:
         raise ValueError(f"CR フォルダが見つかりません: {cr_path}")
     note = open_items_note(cr_path) if args.open_items else ""
     message = build_message(parts, note, crs_views_text(cr_path, args.crs_views),
-                            make_brief(cr_path, args.step), args.revise_command.strip())
+                            make_brief(cr_path, args.step), args.revise_command.strip(), unfinished)
     out = cr_path / MESSAGE_FILE
     crs_open_items._write_text(out, (
         f"# 人レビューの案内（工程{args.step} {args.label}）\n\n"
@@ -194,13 +224,17 @@ def cmd_write(args) -> int:
     return 0
 
 
+def _remove_message(cr_path: Path) -> None:
+    (cr_path / MESSAGE_FILE).unlink(missing_ok=True)
+    if (cr_path / "progress.md").exists():
+        update_progress_line(cr_path, None)
+
+
 def cmd_clear(args) -> int:
     cr_path = Path(args.cr_path)
     if not cr_path.is_dir():
         raise ValueError(f"CR フォルダが見つかりません: {cr_path}")
-    (cr_path / MESSAGE_FILE).unlink(missing_ok=True)
-    if (cr_path / "progress.md").exists():
-        update_progress_line(cr_path, None)
+    _remove_message(cr_path)
     return 0
 
 
@@ -215,6 +249,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_write.add_argument("--revise-command", default="", help="AI に修正を頼むコマンドの案内")
     p_write.add_argument("--open-items", action="store_true", help="CRS の未決の全件を案内に入れる")
     p_write.add_argument("--crs-views", default="", help="案内に入れる CRS の見やすい形式（html・excel のカンマ区切り）")
+    p_write.add_argument("--resume", action="store_true", help="止まっていたゲートの続き（終わっていないレビューがあっても止めない）")
+    p_write.add_argument("--accept-unfinished", action="store_true",
+                         help="AI のレビューと修正が終わっていないまま進むと、人が答えた（止めない）")
     p_write.set_defaults(func=cmd_write)
     p_clear = sub.add_parser("clear", help="案内のファイルと progress.md の行を消す")
     p_clear.add_argument("--cr-path", required=True, help="CR フォルダのパス")

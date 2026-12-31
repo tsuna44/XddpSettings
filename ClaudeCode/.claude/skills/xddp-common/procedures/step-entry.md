@@ -115,7 +115,9 @@ XDDP_HISTORY_EOF
 
 5. 手順4 のどれにも当たらなかったとき: `ENTRY_ACTION` = `start`。`resume.supported` が true なら、手順4 の `init` を行う。
 
-6. `STALE_REVIEWS` を決める。`ENTRY_ACTION` が `resume` 以外なら空。`resume` なら、`OUTPUTS_CHANGED` のうち次のどちらかに当たる成果物（レビューファイルは入れない）:
+6. `ENTRY_ACTION` が `resume` で、`unfinished_reviews`（`recover` を行ったらその出力、行わなければ `resume.unfinished_reviews`）が空でなければ、その `next` が、この後のゲートより前に必ず行う作業になる（レビューを飛ばす設定のときを除く）。飛ばすと、ゲートの案内のスクリプト（ゲートを通らない経路では `check-reviews`）が止める。
+
+   `STALE_REVIEWS` を決める。`ENTRY_ACTION` が `resume` 以外なら空。`resume` なら、`OUTPUTS_CHANGED` のうち次のどちらかに当たる成果物（レビューファイルは入れない）:
    - その成果物を見るレビュー（1つのレビューが複数の成果物を見る工程では、`RESUME_FILES` にその成果物があるもの）の単位 `review:{レビューファイル}` が `DONE_UNITS` にある
    - `gate:` で始まる単位が `DONE_UNITS` にある（ゲートより前の AI レビューは終わっている）
 

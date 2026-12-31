@@ -36,7 +36,8 @@
   （`--unit` は名前が同じ単位だけ、`--unit-prefix` はその文字で始まる単位すべて）
 - 書き換えの反映: `{RS} refresh --cr-path {CR_PATH} --step {STEP_NUM} --files {ファイル…}`
 - 退避: `{RS} backup [--copy] --cr-path {CR_PATH} --step {STEP_NUM} --files {ファイル…}`（`--copy` は、移さずに写す）
-- 今の状態: `{RS} status --cr-path {CR_PATH} --step {STEP_NUM}`（`changed_since_begin` は、`begin` だけの単位の、始めてから変わった出力）
+- 今の状態: `{RS} status --cr-path {CR_PATH} --step {STEP_NUM}`（`changed_since_begin` は、`begin` だけの単位の、始めてから変わった出力。`unfinished_reviews` は、始めたのに終わっていない AI レビュー・修正）
+- 終わっていない AI レビューの確認: `{RS} check-reviews --cr-path {CR_PATH} --step {STEP_NUM}`（あれば終了コード 3。人レビューのゲートを通らない経路で使う）
 - 漏れた記録: `{RS} recover --cr-path {CR_PATH} --step {STEP_NUM}`（工程5・6a。「## Step Entry」だけが使う）
   AI レビューが済んだ成果物の作成と、そのレビューの後の修正（`#f{n}`。未対応の指摘があれば `begin` だけ）を、レビューファイルから補う。
   続きは必ず次の回のレビューか、その前の修正から始まる。cross のレビューは補わない（1回目から行う）。
@@ -76,6 +77,21 @@
     書き換えなかったファイルの記録を今の値にすると、そこにある人の直しが見えなくなるため。
 17. 16 の単位のうち AI レビューより前に行うものが、レビューの終わった成果物を書き換えたら、`done` の後に、その成果物の `review:{レビューファイル}` で始まる単位を `drop` する（もう一度レビューする）。
 18. 毎回行う単位（工程4 の `spo:{repo}`）で、成果物が書き換わらず、その repo の出力のどれかが `OUTPUTS_CHANGED` にあるときは、記録し直さない（人の直しとして、AI レビューが終わるまで残す）。工程4 では、この判定も `finish-record` が行う。
+
+**AI レビューが終わっていないとき**（ゲートの案内のスクリプトか `check-reviews` が終了コード 3 で終わったとき）
+
+1. `~/.claude/skills/xddp-common/procedures/review-loop.md` を Read する。
+2. `ENTRY_ACTION` = `resume` とする（始めから行った実行の中で止まったときも）。`status` を実行し、`DONE_UNITS`・`BEGUN_UNITS`・`SAVED_NOTES`・`OUTPUTS_CHANGED` を出力の値で置き換え、`STALE_REVIEWS` を `step-entry.md` の手順6 の条件で求め直す。
+3. stderr に出たレビューファイルのうち、今回の実行でレビューしないもの（`AFFECTED_REPOS` に無い repo、`HAS_CROSS` = false のときの cross、工程5 で `STEP_CROSS_ONLY` = `true` のときの repo ごとのレビュー）は、`drop --unit-prefix "review:{レビューファイル}"` で取り消し、「今回はレビューの対象でないので、途中の AI レビューの記録を取り消しました（`{レビューファイル}`）」と人に伝える。
+4. 残ったものがあれば、工程のスキルで、そのレビューファイルのレビューを行う手順に戻り、同じ引数で、「再開の表」に従って続きから行う。戻る所:
+   - 工程2: `reflect` が記録にあれば「## Step B1.6」のループ。統合生成は手順8
+   - 工程4a: 「## Step A2」の手順3
+   - 工程6a: バッチファイルごとのループではなく「## Step B」の始めから
+   - 工程4a・5・6a の cross: その工程で「## Cross Artifact Review」を行う手順（「再開の表」もその手続きのもの）
+   - そのほか: そのレビューファイルを `REVIEW_OUTPUT_FILE` に渡すループ
+5. その後から、止まった所までの手順を、終わった単位を飛ばしながら通す。案内に渡す部品（`ARTIFACTS_TEXT` 等）は作り直す。
+
+行えないとき（修正役が続けて失敗した等）だけ、人に「行わずに進むか」を尋ねる。「進む」と答えたときだけ、「📝 工程{STEP_NUM}: AI のレビューと修正が終わっていないまま、承知で進む（{今日の日付}。対象: {レビューファイル}）」を `xddp_progress.py history-add` で履歴に残して進む。
 
 **工程4 以降の決まり**
 

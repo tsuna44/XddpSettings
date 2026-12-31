@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import xddp_gate_message as mod  # noqa: E402
+import xddp_resume  # noqa: E402
 from test_crs_open_items import HEADER, ur_block  # noqa: E402
 
 PROGRESS = """# 進捗管理
@@ -105,6 +106,55 @@ class GateMessageTest(unittest.TestCase):
                 self.assertIn("error:", err)
                 self.assertFalse(self.file.exists())
         self.assertEqual(self.progress.read_text(encoding="utf-8"), PROGRESS)
+
+    def resume(self, *argv, step="3"):
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(xddp_resume.main([argv[0], "--cr-path", str(self.cr), "--step", step, *argv[1:]]), 0)
+
+    def unfinished(self, rel="03_change-requirements/review/r.md", step="3"):
+        path = self.cr / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("**レビュー回数：** 1回目\n\n## 2. 指摘\n\n| # | 重要度 | 対応状況 |\n|---|---|---|\n"
+                        "| 1 | 🔴 重大 | ⬜ 未対応 |\n", encoding="utf-8")
+        self.resume("init", "--profile", "full", "--mode", "change", step=step)
+        self.resume("done", "--unit", f"review:{rel}#r1", "--outputs", rel, step=step)
+        return rel
+
+    def test_unfinished_review_stops_the_gate(self):
+        self.assertEqual(self.write()[0], 0)                     # 前の案内と progress.md の行がある
+        rel = self.unfinished()
+        for stdin in ("[[artifacts]]\n- a\n", "[[intro]]\n部品の誤り\n"):
+            with self.subTest(stdin=stdin):
+                code, out, err = self.write(stdin)
+                self.assertEqual((code, out), (3, ""))
+                self.assertIn(f"- {rel}: 1回目のレビューの", err)
+                self.assertIn("ゲートを開かず", err)
+                self.assertFalse(self.file.exists())
+                self.assertEqual(self.progress.read_text(encoding="utf-8").rstrip(), PROGRESS.rstrip())
+        self.resume("done", "--unit", f"review:{rel}", "--outputs", rel)
+        self.assertEqual(self.write()[0], 0)                     # 続きが済めば通る
+        self.assertIn("✅ AIレビューが完了しました", self.file.read_text(encoding="utf-8"))
+
+    def test_unfinished_review_is_told_when_going_on(self):
+        rel = self.unfinished()
+        for option in ("--resume", "--accept-unfinished"):
+            with self.subTest(option=option):
+                self.assertEqual(self.write("[[artifacts]]\n- a\n", option)[0], 0)
+                text = self.file.read_text(encoding="utf-8")
+                self.assertIn(f"⚠️ AI のレビューと修正が終わっていないまま、人のレビューに進んでいます（{rel}）。", text)
+                self.assertNotIn("AIレビューが完了しました", text)
+
+    def test_second_gate_is_not_stopped_by_the_first(self):
+        self.unfinished()
+        self.resume("done", "--unit", "gate:Step B2")
+        self.assertEqual(self.write()[0], 0)
+
+    def test_broken_or_dropped_record_does_not_stop(self):
+        rel = self.unfinished()
+        self.resume("drop", "--unit-prefix", f"review:{rel}#")
+        self.assertEqual(self.write()[0], 0)
+        (self.cr / ".step-resume-3.json").write_text("{", encoding="utf-8")
+        self.assertEqual(self.write()[0], 0)
 
     def test_missing_cr_folder_and_unwritable_file(self):
         for cmd in ("write", "clear"):

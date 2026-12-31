@@ -550,6 +550,10 @@ Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
 Let `OVERSIZED_FILES` = [].
 （すべてのレビューループを飛ばすときは、上の Progress Update を行わない。1つも行わない repo の進捗表の更新も行わない。UR の抜粋と、`OVERSIZED_FILES` の数えは、ループを飛ばしても行う）
 
+`ENTRY_ACTION` = `resume` で、`gate:` で始まる単位が `DONE_UNITS` に無く、単位 `refresh:Step B` が `done` なら、`status` を実行する。その `unfinished_reviews` に、`AFFECTED_REPOS` のバッチファイルのレビューファイル（cross を除く）があれば、レビューループを始める前に次を行う（続きの修正の後に、下の `refresh:Step B` をもう一度行うため）:
+1. `SAVED_NOTES` の `refresh:Step B` の `cochange_files`・`a3_files` のバッチファイルと、そのレビューファイルのうち、`OUTPUTS_CHANGED` に無いものを `refresh` する（1つも無ければ実行しない。`OUTPUTS_CHANGED` にあるものは人の直しなので `refresh` しない）。
+2. `drop --unit "refresh:Step B"` で取り消す。
+
 For each `{repo}` in `AFFECTED_REPOS`:
 
 Update per-repo progress table: `| {repo} | ✅ 完了 | 🔄 進行中 | - |`
