@@ -144,6 +144,22 @@ class GateMessageTest(unittest.TestCase):
                 self.assertIn(f"⚠️ AI のレビューと修正が終わっていないまま、人のレビューに進んでいます（{rel}）。", text)
                 self.assertNotIn("AIレビューが完了しました", text)
 
+    def test_resumed_gate_offers_redo(self):
+        parts = "[[artifacts]]\n- a\n[[redo]]\nSPO の仕上げからやり直す\n"
+        self.assertEqual(self.write(parts)[0], 0)
+        text = self.file.read_text(encoding="utf-8")
+        self.assertNotIn("前回の続き", text)
+        self.assertNotIn("SPO の仕上げ", text)
+        self.assertEqual(self.write(parts, "--resume")[0], 0)
+        text = self.file.read_text(encoding="utf-8")
+        self.assertLess(text.index("✅ AIレビューが完了しました"), text.index("ℹ️ 前回の続きです"))
+        self.assertLess(text.index("と入力してください: SPO の仕上げからやり直す\n"), text.index("- a\n"))
+        self.unfinished()
+        self.assertEqual(self.write("[[artifacts]]\n- a\n", "--resume")[0], 0)
+        text = self.file.read_text(encoding="utf-8")
+        self.assertLess(text.index("⚠️ AI のレビューと修正が終わっていない"), text.index("ℹ️ 前回の続きです"))
+        self.assertIn(f"「**作り直す**」と入力してください: {mod.REDO_DEFAULT}\n", text)
+
     def test_review_without_any_record(self):
         rel, crs = "03_change-requirements/review/03_change-requirements-review.md", "03_change-requirements/CRS-CR-1.md"
         self.resume("init", "--profile", "full", "--mode", "change")

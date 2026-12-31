@@ -39,12 +39,15 @@ XDDP_HISTORY_EOF
 
 **Process:**
 
+**尋ねるときは、問いを示してそこで返答を終える。** 人の答えが来るまで、スクリプトの実行もファイルの変更もしない。どれを選ぶかを AI が決めない
+（既存の作業を失わない選択肢でも、履歴に前の「承知で開始」があっても）。
+
 1. Run via Bash:
    `{XP} entry --cr-path {CR_PATH} --step {STEP_NUM} --profile {CR_PROFILE} --mode {DEVELOPMENT_MODE} --flow {FLOW}`
    If the script is not found: tell the user to run `setup.sh` and stop. If it errors: display stderr and stop.
-   - 出力の `self`・`prev_incomplete`・`prev_open_findings`・`gate_waiting`・`req`・`resume` を以降で使う。
+   - 出力の `self`・`prev_incomplete`・`prev_open_findings`・`prev_summary`・`prev_accepted`・`gate_waiting`・`gate_reopenable`・`req`・`resume` を以降で使う。
    - `DONE_UNITS` = `resume.done`、`BEGUN_UNITS` = `resume.begun`、`SAVED_NOTES` = `resume.notes`、`OUTPUTS_CHANGED` = `resume.outputs_changed`。
-   - `gate_waiting` があっても、`GATE_FILES` が1つでも無いか、`GATE_FILES` に空の一覧が渡されたときは、`gate_waiting` を null として扱う。
+   - `gate_waiting` があっても、`GATE_FILES` が1つでも無いか、`GATE_FILES` に空の一覧が渡されたときは、`gate_waiting` を null、`gate_reopenable` を false として扱う。
 
 2. **工程1 の確かめ**（`STEP_NUM` = 2 で、`prev_incomplete` が工程1 だけのとき）:
    - `req.exists` が false: 「要求書がまだできていません」と伝えて `stop`（工程1 の状態は変えない）。
@@ -60,7 +63,11 @@ XDDP_HISTORY_EOF
    - 工程1 を ✅ にするコマンド:
      `{XP} update --cr-path {CR_PATH} --step 1 --state "✅ 完了" --detail "-" --keep-notes --next-command "/xddp-02-analysis {CR}"`
 
-3. **前の工程の確かめ**（`STEP_NUM` = 2 では行わない）: `prev_incomplete` か `prev_open_findings` が空でなければ、一覧を示して尋ねる。
+3. **前の工程の確かめ**（`STEP_NUM` = 2 では行わない）: `prev_summary` が空なら手順4 へ進む。
+   `prev_accepted` が true なら尋ねず、履歴も足さず、次の1行を示して手順4 へ進む:
+   > ℹ️ 前の工程に残りがあります（前に「承知で進める」と確認済み）: {prev_summary}
+
+   それ以外は、一覧を示して尋ねる（履歴に「承知で開始」の行があっても、内容が変わっている）。
    空の側の行は書かない。`prev_open_findings` だけのときは、1行目を「⚠️ 前の工程に、未対応の指摘が残っています。」とする。
    > ⚠️ 前の工程が終わっていません。
    > - 工程{step} {name}: {state}（{detail}）
@@ -70,11 +77,13 @@ XDDP_HISTORY_EOF
    > 2. 承知で進める
 
    `1`: `stop`（progress.md を変えない）。
-   `2`: 「📝 工程{STEP_NUM}: 前の工程が残ったまま、承知で開始（{今日の日付}。対象: {示した一覧を1行にしたもの}）」を履歴に残して続ける。
+   `2`: Run via Bash: `{XP} accept-prev --cr-path {CR_PATH} --step {STEP_NUM}`（承知したことを履歴に残す。失敗したら stderr を ⚠️ で示す）。続ける。
 
 4. **自分の工程の確かめ:** `resume.supported` が true のとき、上から順に当たるものを行う。
    - `ASK_RESUME` が `false`: 尋ねない。記録がある（`resume.exists` が true で `resume.broken` が false）なら `ENTRY_ACTION` = `resume`。無い・壊れているなら、下の `init` を行い `ENTRY_ACTION` = `start`。
    - `ASK_WHEN_DONE` が `false` で `self.state` が `✅` で始まる: 尋ねない。下の `init` を行い `ENTRY_ACTION` = `start`。
+   - `gate_reopenable` が true: 尋ねない。次の1行を示し、`ENTRY_ACTION` = `resume_gate`、`GATE_LABEL` = `gate_waiting` とする。`resume.exists` が false なら下の `init` を行う。
+     > ℹ️ 人レビュー待ちの続きから始めます。作り直すかは、レビューの案内で選べます。{`OUTPUTS_CHANGED` が空でない場合}成果物が直されています（そのまま残します）: {OUTPUTS_CHANGED}
    - `self.state` が `⬜` で始まらず、`resume.available` が true・`gate_waiting` が null でない・`TARGET_FILES`・`COPY_FILES` のどれかがある、のどれかに当たる: 尋ねる。
 
    > この工程は途中まで進んでいます（{self.state}・{self.detail}）。
@@ -104,7 +113,9 @@ XDDP_HISTORY_EOF
        → `DONE_UNITS`・`BEGUN_UNITS`・`SAVED_NOTES`・`OUTPUTS_CHANGED` を出力の値で置き換える。失敗したら stderr を ⚠️ で示し、置き換えずに続ける。
      - `resume.inputs_changed` が空でなければ「📝 工程{STEP_NUM}: 元の資料の変更を反映せずに続きから再開（{今日の日付}。対象: {resume.inputs_changed}）」を履歴に残す。
      - 記録が無い・壊れている（`resume.exists` が false か `resume.broken` が true）なら、下の `init` を行う。
-   - `2`: `COPY_FILES` があれば Run via Bash: `{RS} backup --copy --cr-path {CR_PATH} --step {STEP_NUM} --files {COPY_FILES を空白区切り}`
+   - `2`: `self.state` が `👀` で始まれば、退避より前に Run via Bash: `{XP} update --cr-path {CR_PATH} --step {STEP_NUM} --state "🔄 進行中" --detail "作り直し中"`
+     （👀 のままだと、途中で止まったときに、次の再実行が元のゲートを開く）。失敗したら stderr を示して停止する。
+     `COPY_FILES` があれば Run via Bash: `{RS} backup --copy --cr-path {CR_PATH} --step {STEP_NUM} --files {COPY_FILES を空白区切り}`
      続けて、`TARGET_FILES` があれば Run via Bash: `{RS} backup --cr-path {CR_PATH} --step {STEP_NUM} --files {TARGET_FILES を空白区切り}`
      どちらかが失敗したら stderr を示して停止する（退避できないまま作り直さない）。退避先を人に伝え、下の `init` を行い、`ENTRY_ACTION` = `start`。
    - `3`: `stop`。

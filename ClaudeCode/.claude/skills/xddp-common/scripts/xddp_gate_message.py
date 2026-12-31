@@ -14,12 +14,14 @@ Usage:
   [[intro]]      標準の案内文の直後に置く文
   [[artifacts]]  成果物の一覧
   [[option]]     修正方法の後に置く文
+  [[redo]]       --resume のとき、「作り直す」で何をするかの文（無ければ既定の文。--resume が無ければ使わない）
 
 write の動き:
   0. 標準入力を読む前に、STEP の再開の記録に、終わっていない AI レビュー・修正（記録が1つも無いものを含む。xddp_resume.py の
      unfinished_reviews）が無いかを見る。あれば、案内を書かずに（前のものは消す）終了コード 3 で止める。
      --resume（止まっていたゲートの続き）・--accept-unfinished（人が「行わずに進む」と答えた）では止めず、
-     案内の1行目を、終わっていないことを知らせる文にする。記録が無い・読めないときは止めない
+     案内の1行目を、終わっていないことを知らせる文にする。記録が無い・読めないときは止めない。
+     --resume では、1行目の次に、前回の続きであることと「作り直す」の入力の案内も入れる
   1. `xddp_review_brief.py generate` で `{CR_PATH}/.review-brief.md` を作り、重点確認箇所と目安時間を案内に入れる
   2. --open-items なら、`crs_open_items.py list` の `note`（未決の全件）を [[intro]] の後に入れる
   3. --crs-views なら、CRS の見やすい形式（HTML・Excel）の場所と使い方を [[artifacts]] の後に入れる
@@ -53,7 +55,10 @@ import xddp_resume  # noqa: E402
 
 MESSAGE_FILE = "review-request.md"
 PROGRESS_LINE_PREFIX = "📋 人レビューの案内:"
-PART_NAMES = ("intro", "artifacts", "option")
+PART_NAMES = ("intro", "artifacts", "option", "redo")
+RESUMED_NOTE = ("ℹ️ 前回の続きです。別のセッションで同じ案内が開いていれば、どちらか一方だけで答えてください。\n"
+                "この工程を始めからやり直すときは「**作り直す**」と入力してください: {redo}")
+REDO_DEFAULT = "作り直す（今の成果物は `work/backup/` に退避する。人の修正は引き継がれない）"
 CRS_VIEWS_HEAD = "- 見やすい形式（CRS の「2. 要求と仕様」・未決事項・気づき・付記・変更履歴を写したもの。それ以外の章は CRS で確認する）:"
 # 形式の名前 → (CRS フォルダの中のファイル名, 案内の行)。案内にはこの順で出す
 CRS_VIEWS = {
@@ -158,8 +163,10 @@ def headline(unfinished: list) -> str:
             "このレビューファイルの未対応の指摘も確かめてください。")
 
 
-def build_message(parts: dict, open_note: str, views: str, brief, revise_command: str, unfinished=()) -> str:
+def build_message(parts: dict, open_note: str, views: str, brief, revise_command: str, unfinished=(),
+                  resumed: bool = False) -> str:
     blocks = [headline(list(unfinished)),
+              RESUMED_NOTE.format(redo=parts.get("redo") or REDO_DEFAULT) if resumed else "",
               parts.get("intro", ""), open_note, parts["artifacts"], views]
     if brief is not None:
         blocks.append(f"📋 レビューブリーフを生成しました: {brief['brief_path']}")
@@ -211,7 +218,7 @@ def cmd_write(args) -> int:
         raise ValueError(f"CR フォルダが見つかりません: {cr_path}")
     note = open_items_note(cr_path) if args.open_items else ""
     message = build_message(parts, note, crs_views_text(cr_path, args.crs_views),
-                            make_brief(cr_path, args.step), args.revise_command.strip(), unfinished)
+                            make_brief(cr_path, args.step), args.revise_command.strip(), unfinished, args.resume)
     out = cr_path / MESSAGE_FILE
     crs_open_items._write_text(out, (
         f"# 人レビューの案内（工程{args.step} {args.label}）\n\n"
