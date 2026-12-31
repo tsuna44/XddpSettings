@@ -150,6 +150,21 @@ Compile `FIX_LIST`: ordered list of `(対象ファイル/セクション, 修正
 
 ### 2D: Fix strategy — FIX_STRATEGY に基づく適用方針の決定
 
+**範囲から外すかの検討（分類の前に行う）:** `FIX_LIST` の項目が次のどれかに当たるとき、「対象の部分」が要るかを確かめる。
+- (a) 範囲から外す・後に回すことを求める指摘。対象の部分は、指摘された部分
+- (b) 直すと新しいファイル・スクリプト・手順・設定が増えるもの。対象の部分は、増えるものと、それを必要としている元の部分
+- (c) 同じ実行の前のラウンドの修正で足した部分への指摘。対象の部分は、その足した部分
+
+安全・データの保護・開発ルールの必須手順に関わる部分と、人が範囲に入れると決めたとプランに書いてある部分は、この検討の対象にせず、外さない。
+
+(a) は必ず人に尋ねる。(b)(c) は、対象の部分が次のどれかに当たれば人に尋ねる: 無くても Section 1 の目的を果たせる／
+既存の手順や手作業で足りる／必要になった実例が無い。どれにも当たらなければ、尋ねずに下の分類に進む。
+- 尋ね方: `FIX_STRATEGY` の値に関わらず、「外す（後に回す）」と「残す（必要なら足して直す）」を、それぞれの影響を添えて示し、答えを待つ。
+  1ラウンド分をまとめて1回で尋ねる。`balanced` では、下の複数案の確認と同じメッセージにまとめ、残す場合の直し方の選択肢も載せる。
+  人が答える前に外さない。
+- 外すと決まったもの: 該当の記述を Section 1〜5 から除き（Section 1 は、目的・範囲の記述を合わせて直す）、内容と検討を始める目安をプランの末尾の「今後の検討」に書く。
+- 残すと決まったもの: Section 1 の末尾の「範囲の決定」に、対象の部分と人の決定を書く。同じことを再び尋ねない。直す必要があれば下の分類に進む。
+
 Categorize `FIX_LIST`:
 - **単一解:** one clear solution exists.
 - **複数案:** multiple viable approaches exist. Prepare 2+ options, flagging which is the ideal-state option.
@@ -169,7 +184,7 @@ Categorize `FIX_LIST`:
 
 Apply behavior by `FIX_STRATEGY`:
 
-**`FIX_STRATEGY = balanced` (default):**
+**`FIX_STRATEGY = balanced`:**
 - 単一解: apply without asking. Report the list with rationale before applying.
 - 複数案: present ALL items (both categories) to the human in a single message. Wait for response before applying.
 
@@ -185,13 +200,13 @@ Apply behavior by `FIX_STRATEGY`:
 > |---|---|---|---|
 > | C1 | … | … | … |
 
-**`FIX_STRATEGY = ideal`:**
+**`FIX_STRATEGY = ideal` (default):**
 - 全項目: 複数案であっても理想状態（本来あるべき姿）の選択肢を自動選択。
-- 人への確認なし。適用前に「適用する修正内容（理由付き）」を一覧表示してから実行。
+- 人への確認なし（上の「範囲から外すかの検討」を除く）。適用前に「適用する修正内容（理由付き）」を一覧表示してから実行。
 
 **`FIX_STRATEGY = efficiency`:**
 - 全項目: 複数案であっても最小インパクトの選択肢を自動選択。
-- 人への確認なし。適用前に「適用する修正内容」を一覧表示してから実行。
+- 人への確認なし（上の「範囲から外すかの検討」を除く）。適用前に「適用する修正内容」を一覧表示してから実行。
 
 ### 2E: Apply all fixes
 
