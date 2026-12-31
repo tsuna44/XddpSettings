@@ -127,6 +127,27 @@ def remove_ids(text: str, ids, rx) -> str:
     return out.strip()
 
 
+TM_TC_SPLIT_RE = re.compile(r"[,、・\s]+")
+TM_TC_ITEM_RE = re.compile(r"(?:(?P<repo>.+)/)?(?P<tc>TC-[0-9A-Za-z\-]+)")
+
+
+def remove_repo_tc(text: str, row_repo: str, deleted_tcs: dict) -> str:
+    """TM のテストケース列から、消した TC（{repo: [TC]}）の項目を外す。
+
+    `{repo}/TC-001` はその repo の、repo 名の無い `TC-001` は行の repo の TC とみなす。
+    """
+    items = []
+    for x in TM_TC_SPLIT_RE.split(text.strip()):
+        items.extend(x.split("/") if re.fullmatch(r"TC-\d+(?:/TC-\d+)+", x) else [x])
+    kept = []
+    for x in items:
+        m = TM_TC_ITEM_RE.match(x)
+        if m and m.group("tc") in deleted_tcs.get(m.group("repo") or row_repo, []):
+            continue
+        kept.append(x)
+    return text if len(kept) == len(items) else ", ".join(kept)
+
+
 def remove_tc(text: str, tcs) -> str:
     out = text
     for tc in tcs:
@@ -785,9 +806,9 @@ class Analysis:
                     repo = cells[c_repo].strip() if c_repo is not None and c_repo < len(cells) else ""
                     if not repo and len(non_cross) == 1:
                         repo = non_cross[0]
-                    tcs = self.deleted_tcs.get(repo, [])
-                    if tcs and any(tc_re(tc).search(cells[c_tc]) for tc in tcs):
-                        cells[c_tc] = remove_tc(cells[c_tc], tcs) or "-"
+                    new_tc = remove_repo_tc(cells[c_tc], repo, self.deleted_tcs)
+                    if new_tc != cells[c_tc]:
+                        cells[c_tc] = new_tc or "-"
                         L[r] = join_row(cells)
                         d.add_ids(sorted({i for a in self.actions if a["file"].startswith("09_test-spec/")
                                           and a["kind"] == "delete" for i in a["ids"]}))

@@ -146,8 +146,10 @@ Read all TRS files. Then go to Step A2.
 
 Step A2 は `INCLUDE_NOT_RUN`（既定 false。Step -1 の 3. で決めた値、または Step B の未実施の分岐 A からは true）で動く。
 
-1. Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-10-test-run/scripts/trs_human.py pending --cr-path {CR_PATH} --cr {CR}`（`INCLUDE_NOT_RUN` なら `--include-not-run` を付ける）→ `PENDING`.
-   `PENDING.WARNINGS` は ⚠️ で人に伝える。`PENDING.ITEMS` が空なら 3. へ。
+1. Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-10-test-run/scripts/trs_human.py pending --cr-path {CR_PATH} --cr {CR} {AFFECTED_REPOS の各 repo について --repo-path "{repo}={REPOS_MAP[repo]}"}`（`INCLUDE_NOT_RUN` なら `--include-not-run` を付ける）→ `PENDING`.
+   `PENDING.WARNINGS` が空でなければ、全件を1件ずつ ⚠️ を付けて人に伝える。省かない・まとめない。
+   載せる場所: 2. で尋ねるメッセージの先頭と、4. で止めるときの報告の先頭（`PENDING.ITEMS` が空で 2. を行わないときは、この後の最初の報告の先頭）。
+   `PENDING.ITEMS` が空なら 3. へ。
 2. 一覧を示し、1回だけ尋ねる:
    > 次のテストケースは人の確認が必要です（{n}件）。
    > | TC | リポジトリ | テスト項目 | 確認環境 | 前提条件 | 手順 | 期待結果 | 前回の人の結果 |
@@ -344,13 +346,15 @@ If `DESIGN_IMPACT_REPOS` is not empty:
 
   > 工程10で test-runner-agent が当てた修正を取り消す場合:
   > 以下を対象リポジトリごとに実行してください:
-  > - `{repo}`: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_vcs.py revert --repo {REPOS_MAP[repo]} --vcs-type {VCS_TYPE} --untracked`
+  > - `{repo}`: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_vcs.py revert --repo {REPOS_MAP[repo]} --vcs-type {VCS_TYPE} --untracked {その repo の TRS §1「自動テストのコード」の各ファイルについて --keep "{パス}"}`
+  > `--keep` のファイル（工程10 で足した自動テスト）は、まだコミットしていなければ残ります。コミット済みのテストと、もとからあるテストに工程10 で加えた修正は、ほかのコードと同じく最後のコミットの内容に戻ります。
   > VCS_TYPE: none の場合はこの操作はスキップされます。
 
   （上記引用ブロックの `- ` 行は `VCS_TARGET_REPOS`（未解決の場合はその場で `## Resolve VCS Target
   Repos` を apply して解決する）の各 `{repo}` について1行ずつ展開して提示する。`cross` は
   `REPOS_MAP` のキーではなく `VCS_TARGET_REPOS`（実リポジトリのみ）にも含まれ得ないため、この
-  revert 案内には自然に登場しない。この括弧書きは実装者・実行 AI 向けの生成指示であり、ユーザーへは
+  revert 案内には自然に登場しない。「自動テストのコード」の行が無い・値が `なし` で始まる repo は、`--keep` を付けない。
+  `--keep` にはパスだけを入れる（行のパスの後ろに説明が付いていれば除く）。この括弧書きは実装者・実行 AI 向けの生成指示であり、ユーザーへは
   表示しない）
 
 Let `HOLD_NGS` = この実施回数の全 TRS（cross を含む）の NG のうち、「NG の種別」が `期待結果の誤り`・`原因未特定`・`実装の誤り（未修正）` のもの。
@@ -378,38 +382,30 @@ Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
 
 If `{CR_PATH}/03_change-requirements/TM-{CR}.md` does not exist: skip this step.
 
-`TC_MAP` = {}  (key: SP ID → value: list of TC IDs)
+Let `TM_REPOS` = `AFFECTED_REPOS` をカンマ区切りにしたもの（`HAS_CROSS` なら `,cross` を足す）。
+Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-10-test-run/scripts/tm_tests.py sync --cr-path {CR_PATH} --cr {CR} --repos {TM_REPOS} --today {TODAY}` → `TM_SYNC`.
+終了コードが 0 でなければ、TM・CRS を手作業で書かず、次を行って止める:
+- Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
+    CR_PATH: {CR_PATH}, STEP_NUM: 10c, STATE: ⏸ 中断, DETAIL_STEP: `Step C: TM の更新に失敗`, NEXT_COMMAND: `/xddp-10-test-run {CR}`
+- `errors`（無ければ stderr）を示し、次を伝える:
+  > ❌ TM と CRS のテスト列を更新できませんでした（TM・CRS は変えていません）。テストの結果は TRS に残っています。
+  > 原因を直したら、このチャットで「工程10 の Step C をやり直して」と伝えてください。
+  > `/xddp-10-test-run {CR}` を再実行した場合は、テストを最初からやり直します。
 
-For each `{repo}` in `AFFECTED_REPOS`:
-  Let `TSP_FILE` = `{CR_PATH}/09_test-spec/{repo}/TSP-{CR}.md`.
-  If `TSP_FILE` does not exist: skip this repo.
-  Read TSP Section 4.1「SP網羅マトリックス（SP × TC）」.
-  For each row (SP番号, TC列一覧):
-    Collect all TC番号 where セル = ○.
-    Append to `TC_MAP[SP_ID]` (merge across repos; same SP may appear in multiple repo TSPs).
-
-If `HAS_CROSS` and `{CR_PATH}/09_test-spec/cross/TSP-{CR}-cross.md` exists:
-  Read TSP Section 4.1 from cross TSP similarly.
-  Merge into `TC_MAP`.
-
-Update `{CR_PATH}/03_change-requirements/TM-{CR}.md`:
-  Section 1 の各行: SP ID が `TC_MAP` に存在すれば テストケース列 → TC IDをカンマ区切りで記入。存在しない場合は `-` のまま。
-  Section 4 変更履歴: 版数 +0.1, 変更内容 → `テストケース列を追記（TSP-{CR}より）`.
-
-Update `{CR_PATH}/03_change-requirements/CRS-{CR}.md`:
-  Section 3.1 TM の各SP行の テスト列: ✅（TC_MAP にそのSPが存在する場合）/ ⬜（存在しない場合）.
-  Increment CRS version by 0.1, add 変更履歴 entry: `TM更新に伴い Section 3.1 のテスト列を更新`.
+Read `~/.claude/skills/xddp-common/procedures/regenerate-crs-excel.md`, apply "## Regenerate CRS Excel" with:
+  CR_PATH: {CR_PATH}, CR: {CR}
 
 Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
   CR_PATH: {CR_PATH}, STEP_NUM: 10c, STATE: ✅ 完了, DETAIL_STEP: `-`,
-  ARTIFACT_LINK: `[TM-{CR}.md](03_change-requirements/TM-{CR}.md)`
+  ARTIFACT_LINK: `[TM-{CR}.md](03_change-requirements/TM-{CR}.md)`,
+  NEXT_COMMAND: `/xddp-11-specs {CR}`
 （TM/CRS へのテストケース反映が完了した場合）
 
 Tell the user:
 > ✅ TM にテストケースを反映しました。
 > - `{CR_PATH}/03_change-requirements/TM-{CR}.md`
-{if any SP row has テストケース = `-`:}
-> ⚠️ テストケースに対応するSPマッピングがない SP があります。TSP Section 4.1 を確認してください。
+{if `TM_SYNC.uncovered` is not empty:}
+> ⚠️ テストケースに対応するSPマッピングがない SP があります。TSP Section 4.1 を確認してください: {TM_SYNC.uncovered}
 
 ## Step D: Report in Japanese
 Summary: TC counts per repo, coverage %, NG count, next command.

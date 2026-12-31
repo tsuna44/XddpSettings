@@ -364,8 +364,8 @@ TSP §3.5（要求書のテスト要求）の TC は対象外とする（REQ の
 - `DOC_TYPE` が `arch` または `test` の場合: 「反映すべき未反映項目は見つかりませんでした」と
   報告してコマンド全体を終了する（`PROPAGATION_NOTE_BEFORE` が空でなければ、それも示す）。
 - `DOC_TYPE` が `design` または `code` の場合: 「CRSへ反映すべきテキスト形式の未反映項目は
-  見つかりませんでした。CHD→TM再生成・CRS Section 3.1 の更新のみ実行します」と報告した上で、
-  Step 3・Step 4・Step 6・Step 7 をスキップし Step 5 へ直接進む（Step 5 見出し「再生成・更新」と
+  見つかりませんでした。CHD→TM再生成・CRS Section 3.1 の更新と、確認用の Excel・HTML の作り直しのみ実行します」と報告した上で、
+  Step 3・Step 4・Step 7 をスキップし Step 5 へ直接進む（Step 6 は Step 5 の後に行う。Step 5 見出し「再生成・更新」と
   同じ表現に統一する — Step 5 は TM-{CR}.md の書き出し・CRS Section 3.1 の in-place 更新を伴う
   ファイル変更処理であり、「整合性チェックのみ」という表現は用語上ずれるため使わない）。
   これは `xddp-06-design/SKILL.md`「## Step C': Generate Traceability Matrix (TM)」が
@@ -387,8 +387,8 @@ Ask: "以下の項目を CRS へ反映します。よろしいですか？（反
 （Step 2 の空判定と同一の理由・同一の分岐）:
 - `DOC_TYPE` が `arch` または `test` の場合: 反映処理をスキップしコマンド全体を終了する（`PROPAGATION_NOTE_BEFORE` が空でなければ、それを示す）。
 - `DOC_TYPE` が `design` または `code` の場合: 「CRSへ反映するテキスト形式の項目はすべて除外
-  されました。CHD→TM再生成・CRS Section 3.1 の更新のみ実行します」と報告した上で、Step 4・
-  Step 6・Step 7 をスキップし Step 5 へ直接進む（Step 2 側の早期終了分岐と同種の状態メッセージを
+  されました。CHD→TM再生成・CRS Section 3.1 の更新と、確認用の Excel・HTML の作り直しのみ実行します」と報告した上で、
+  Step 4・Step 7 をスキップし Step 5 へ直接進む（Step 6 は Step 5 の後に行う。Step 2 側の早期終了分岐と同種の状態メッセージを
   出し、除外操作の結果として何が続行されるかを利用者に明示する。`code` を `design` と同一分岐に
   する理由はStep 2末尾の注記と同一）。
 
@@ -452,14 +452,13 @@ DOC_TYPE = arch / test の場合はこのステップをスキップする（`co
 
 ## Step 6: Regenerate CRS Excel
 
-Step 4 で CRS が更新された場合のみ、Read `~/.claude/skills/xddp-common/procedures/regenerate-crs-excel.md`,
+Step 4 または Step 5 で CRS が更新された場合に、Read `~/.claude/skills/xddp-common/procedures/regenerate-crs-excel.md`,
 apply "## Regenerate CRS Excel" with: CR_PATH: {CR_PATH}, CR: {CR}
 
 ## Step 7: Follow-up AI review of updated CRS
 
-Step 4 で CRS が更新された場合のみ実行する（Step 6 と同一のガード条件。Step 3 で全項目除外され
-`FEEDBACK_ITEMS` が空になった場合はStep 4自体がスキップされるため、その場合はStep 6同様
-Step 7も実行しない）。
+Step 4 で CRS が更新された場合のみ実行する（Step 3 で全項目除外され `FEEDBACK_ITEMS` が空になった場合は
+Step 4 自体がスキップされるため、Step 7 も実行しない。Step 5 だけが CRS を更新した場合も実行しない）。
 
 Read `~/.claude/skills/xddp-common/procedures/invoke-reviewer.md`, apply "## Invoke Reviewer" with:
   DOCUMENT_TYPE: CRS, TARGET_FILE: {CR_PATH}/03_change-requirements/CRS-{CR}.md,
@@ -480,7 +479,7 @@ Read `~/.claude/skills/xddp-common/procedures/invoke-reviewer.md`, apply "## Inv
 - `DOC_TYPE = design` または `code` の場合: Step 5 の実行結果（TM-{CR}.md 更新有無、CHD未対応SP・
   SP間ファイル衝突・未実装SRの3種の警告）。Step 4 がスキップされていても Step 5 は独立して実行
   されているため必ず報告する
-- 更新後の CRS バージョン（Step 4 が実行された場合のみ）
+- 更新後の CRS バージョン（Step 4 または Step 5 が実行された場合）
 - spec-writer の報告の「削除した要素」（Step 4 が実行された場合のみ。なしでなければそのまま示す）
 - spec-writer の報告の「追加した要素」（Step 4 が実行された場合のみ。なしでなければそのまま示す）
 - spec-writer の報告の「書き換えた要素」（Step 4 が実行された場合のみ）: なしでなければそのまま示す（書き換えた SP の下流の場所は共通プロシージャ「## Propagate CRS Changes」が示す）

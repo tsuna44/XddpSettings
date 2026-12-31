@@ -589,6 +589,17 @@ class TmSyncTest(Base):
         self.assertIn("**版数：** 1.1", text)
         self.assertTrue((self.cp / out["backup"] / "03_change-requirements/TM-CR-T.md").exists())
 
+    def test_repo_prefixed_tcs(self):
+        """repo 名の付いた TC は、その repo（--repos に無い repo・cross を含む）の TSP で残すかを決める。"""
+        self.write("09_test-spec/repo-b/TSP-CR-T.md", TSP_TCS.replace("TC-002", "TC-009"))
+        self.write("09_test-spec/cross/TSP-CR-T-cross.md", TSP_TCS)
+        tcs = ("repo-a/TC-001, repo-a/TC-009, repo-b/TC-009, repo-b/TC-002, cross/TC-002, cross/TC-009, "
+               "repo-c/TC-009, TC-002, TC-009")
+        self.write("03_change-requirements/TM-CR-T.md", TM_TEXT.replace("TC-001, TC-009", tcs))
+        self.add_chd("repo-a", sec4=[(SP1, "a.c", "foo"), (SP2, "b.c", "bar")])
+        _, text = self.sync([SP1])
+        self.assertIn("| foo | repo-a/TC-001, repo-b/TC-009, cross/TC-002, repo-c/TC-009, TC-002 |", text)
+
     def test_no_change_rows_gives_dash_and_clears_conflict(self):
         tm = TM_TEXT.replace("| （なし） | - | - | - |", f"| a.c | {SP1}, {SP2} | ⚠️ 要確認 | 調整済み |").replace(
             f"| {SP2} | 二つめの仕様 | {SR1} | {UR1} | repo-a | b.c | bar | - |",

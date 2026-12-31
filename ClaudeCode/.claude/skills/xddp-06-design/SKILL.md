@@ -784,7 +784,7 @@ For each SP in CRS (order: UR→SR→SP):
   Identify parent SR and grandparent UR IDs.
   Search CHD Section 4 for rows where 仕様ID = this SP ID. (Group matched CHD Section 4 rows by (SP, repo, 変更ファイル); one TM row per group, 変更シンボル = その group の変更シンボルをカンマ区切りで連結.)
   If multiple repos have CHD entries for the same SP, create one row per (SP, repo, ファイル) combination.
-  テストケース列 → `-`（工程9完了後に更新）
+  テストケース列 → `-`（工程10c で更新。`/xddp-10-test-run` の Step C）
 
 If a SP in CRS has no corresponding CHD Section 4 entry:
   Create a row with 変更ファイル = `-`、変更シンボル = `-`、テストケース = `-`.
@@ -850,7 +850,7 @@ Tell the user:
 
 ## Step D: Regenerate CRS Excel (UR-016)
 
-Run only if CRS was updated in Step C（`ENTRY_ACTION` が `start` でないときは必ず行う）.
+必ず行う（Step C で CRS が変わらなくても、Step C' が CRS Section 3.1 を書き換えて版を上げるため）.
 
 Read `~/.claude/skills/xddp-common/procedures/regenerate-crs-excel.md`, apply "## Regenerate CRS Excel" with:
   CR_PATH: {CR_PATH}

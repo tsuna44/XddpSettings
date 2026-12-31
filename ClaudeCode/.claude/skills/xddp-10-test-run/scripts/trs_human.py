@@ -4,7 +4,7 @@ trs_human.py — テスト結果記録（TRS）の、人が実施するテスト
 標準ライブラリのみに依存する。表の解析は xddp-common/scripts/md_sections.py を使う。
 
 Usage:
-  python3 trs_human.py pending --cr-path C --cr CR [--include-not-run]
+  python3 trs_human.py pending --cr-path C --cr CR [--include-not-run] [--repo-path REPO=PATH ...]
   python3 trs_human.py record  --cr-path C --cr CR --input F [--input F2 ...]
 
 pending（stdout の JSON: {"RUN_NO", "ITEMS", "UNANALYZED_NGS", "TSP_NEWER", "WARNINGS"}）:
@@ -19,7 +19,10 @@ pending（stdout の JSON: {"RUN_NO", "ITEMS", "UNANALYZED_NGS", "TSP_NEWER", "W
   UNANALYZED_NGS  その実施回数の各 TRS の「## 3. NG詳細」の NG のうち、確認者が人で、「NG の種別」がテンプレートのまま
                   （`／` を含む）または行が無いもの。各件は {"trs_file", "repo", "tc", "ng"}（ng は `NG-001` 等）。
   TSP_NEWER       その実施回数の TRS より更新時刻が新しい TSP のパス（同じリポジトリの TRS と比べる）。
-  WARNINGS        TSP が無い・TSP に TC が無い・§2 の表が無い 等。
+  WARNINGS        TSP が無い・TSP に TC が無い・§2 の表が無い 等。--repo-path（リポジトリ名=そのパス。複数回指定できる）が
+                  1つ以上あれば、§1 の「自動テストのコード」も見る: 書かれていない（AI が結果を出した TC があるときだけ）、
+                  ファイルが無い、パスの後ろに括弧書きの説明が付いている、置いてよい場所（リポジトリは --repo-path の中、cross は `{C}/10_test-results/cross/tests/`
+                  の中）の外にある。`なし` で始まる値と、--repo-path に無いリポジトリは見ない。
   終了コード: 0 = 成功（0件を含む）／1 = TRS が無い・読めない／2 = 使用法エラー
 
 record（stdout の JSON: {"ok", "updated", "ng_added", "errors"}）:
@@ -50,6 +53,7 @@ PENDING = "人の確認待ち"
 NOT_RUN = "未実施"
 HUMAN = "人"
 COUNT_ROWS = ("OK", "NG", NOT_RUN, PENDING)
+TEST_CODE = "自動テストのコード"
 OBS_COLUMN = "NG の現象・未実施の理由・人の観測値"
 NONE_WORDS = {"なし", "（なし）", "(なし)"}
 NG_HEAD_RE = re.compile(r"^NG-(\d+)\s*[（(]\s*([^）)]*?)\s*[）)]")
@@ -204,7 +208,71 @@ def _prev_result(cr_path: Path, cr: str, repo: str, run_no: str, tc: str):
     return None
 
 
-def pending(cr_path: Path, cr: str, include_not_run: bool):
+def _test_code_value(lines):
+    """§1 の「自動テストのコード」の値。行が無ければ空文字列。"""
+    rng = _section(lines, "1.")
+    for t in tables(lines, *rng) if rng else []:
+        for _, cells in t["rows"]:
+            if len(cells) >= 2 and norm(cells[0]) == TEST_CODE:
+                return cells[1].strip()
+    return ""
+
+
+def _split_names(value):
+    """`, ` で区切る。括弧の中の `, ` では区切らない（パスの後ろに付いた説明を割らないため）。"""
+    out, depth, start = [], 0, 0
+    for i, ch in enumerate(value):
+        if ch in "（(":
+            depth += 1
+        elif ch in "）)":
+            depth = max(0, depth - 1)
+        elif ch == "," and depth == 0 and value[i + 1:i + 2].isspace():
+            out.append(value[start:i])
+            start = i + 1
+    return [n for n in (x.strip().strip("`") for x in out + [value[start:]]) if n]
+
+
+def _without_note(base: Path, name: str):
+    """パスの後ろに括弧書きの説明が付いていれば、説明を除いたパス。付いていなければ None。
+    括弧を含む名前のファイルと区別するため、そのままでは無く、除くとファイルがあるときだけ説明とみなす。"""
+    if (base / name).is_file():
+        return None
+    for m in re.finditer(r"[（(]", name):
+        path = name[:m.start()].strip().strip("`")
+        if path and (base / path).is_file():
+            return path
+    return None
+
+
+def _test_code_warnings(cr_path: Path, repo: str, trs: Path, lines, results, repo_paths):
+    if repo == "cross":
+        base, allowed = cr_path, cr_path / "10_test-results" / "cross" / "tests"
+    elif repo in repo_paths:
+        base = allowed = repo_paths[repo]
+    else:
+        return []
+    value = _test_code_value(lines)
+    if value.startswith("なし"):
+        return []
+    if not value or "{" in value:
+        by_ai = results and any(
+            norm(_cell(results["header"], c, "確認者") or "") == "AI"
+            and norm(_cell(results["header"], c, "結果") or "") in ("OK", "NG") for _, c in results["rows"])
+        return [f"自動テストのコードの置き場所が書かれていません: {trs}"] if by_ai else []
+    out = []
+    for name in _split_names(value):
+        bare = _without_note(base, name)
+        path = (base / (bare or name)).resolve()
+        if allowed.resolve() not in path.parents:
+            out.append(f"自動テストのコードが、決められた場所（{allowed}）の外にあります: {name}（{trs}）")
+        elif bare:
+            out.append(f"自動テストのコードの行に、パスの後ろの説明があります。パスだけ（{bare}）に直してください: {trs}")
+        elif not path.is_file():
+            out.append(f"自動テストのコードのファイルがありません: {name}（{trs}）")
+    return out
+
+
+def pending(cr_path: Path, cr: str, include_not_run: bool, repo_paths=None):
     res = {"RUN_NO": None, "ITEMS": [], "UNANALYZED_NGS": [], "TSP_NEWER": [], "WARNINGS": []}
     run_no, files = _latest(cr_path, cr)
     if run_no is None:
@@ -219,6 +287,8 @@ def pending(cr_path: Path, cr: str, include_not_run: bool):
             if tsp.is_file() and tsp.stat().st_mtime > trs.stat().st_mtime:
                 res["TSP_NEWER"].append(str(tsp))
             t = _results_table(lines)
+            if repo_paths:
+                res["WARNINGS"].extend(_test_code_warnings(cr_path, repo, trs, lines, t, repo_paths))
             if t is None:
                 res["WARNINGS"].append(f"TRS に「## 2. テスト結果一覧」の表がありません: {trs}")
             else:
@@ -437,6 +507,13 @@ def record(cr_path: Path, cr: str, inputs):
 # main
 # ---------------------------------------------------------------------------
 
+def _repo_path(value: str):
+    name, sep, path = value.partition("=")
+    if not (sep and name and path):
+        raise argparse.ArgumentTypeError(f"REPO=PATH の形で指定してください: {value}")
+    return name, Path(path)
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(
         description="TRS の人の確認待ちの一覧と、人の結果の記入",
@@ -448,6 +525,8 @@ def main(argv=None) -> int:
     p.add_argument("--cr-path", required=True)
     p.add_argument("--cr", required=True)
     p.add_argument("--include-not-run", action="store_true", help="結果が未実施の行も一覧に入れる")
+    p.add_argument("--repo-path", action="append", default=[], type=_repo_path, metavar="REPO=PATH",
+                   help="自動テストのコードの置き場所を確かめるリポジトリとそのパス（複数回指定できる）")
     r = sub.add_parser("record", help="人の結果を TRS に書く")
     r.add_argument("--cr-path", required=True)
     r.add_argument("--cr", required=True)
@@ -455,7 +534,7 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     cr_path = Path(args.cr_path)
     if args.cmd == "pending":
-        res, code = pending(cr_path, args.cr, args.include_not_run)
+        res, code = pending(cr_path, args.cr, args.include_not_run, dict(args.repo_path))
     else:
         res, code = record(cr_path, args.cr, args.input)
     print(json.dumps(res, ensure_ascii=False, indent=2))

@@ -1,3 +1,4 @@
+import contextlib
 import io
 import json
 import os
@@ -154,6 +155,79 @@ class TestPending(Base):
         self.assertEqual([(n["ng"], n["tc"], n["repo"]) for n in res["UNANALYZED_NGS"]],
                          [("NG-001", "TC-001", "cross")])
         self.assertEqual(res["TSP_NEWER"], [str(tsp)])
+
+    def code_warnings(self, repo, value, rows=(("TC-001", "正常", "AI", "OK", ""),), repo_path=True):
+        text = make_trs(rows)
+        line = next(ln for ln in text.split("\n") if ln.startswith("| 自動テストのコード |"))
+        if value is None:
+            text = text.replace(line + "\n", "")
+        elif value != "TEMPLATE":
+            text = text.replace(line, f"| 自動テストのコード | {value} |")
+        self.trs(repo, "01", text)
+        self.tsp(repo)
+        extra = ["--repo-path", f"svc-a={self.tmp / 'svc-a'}"] if repo_path else []
+        code, res = self.pending(*extra)
+        self.assertEqual(code, 0)
+        return res["WARNINGS"]
+
+    def put(self, rel):
+        p = self.tmp / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text("x", encoding="utf-8")
+        return p
+
+    def test_test_code_place_ok(self):
+        self.put("svc-a/tests/t1.py")
+        self.put("svc-a/tests/t 2.py")
+        self.put("10_test-results/cross/tests/t.py")
+        for v in ("tests/t1.py", "`tests/t1.py`, tests/t 2.py", "なし（すべて人が実施）", "なし"):
+            self.assertEqual(self.code_warnings("svc-a", v), [], v)
+        shutil.rmtree(self.tmp / "10_test-results" / "svc-a")
+        self.assertEqual(self.code_warnings("cross", "10_test-results/cross/tests/t.py"), [])
+
+    def test_test_code_place_wrong(self):
+        outside = self.put("scratch/t.py")
+        self.put("10_test-results/cross/t.py")
+        self.put("svc-a/tests/t1.py")
+        for v in (str(outside), "../scratch/t.py", "tests/none.py", "", None, "TEMPLATE"):
+            self.assertEqual(len(self.code_warnings("svc-a", v)), 1, v)
+        self.assertEqual(len(self.code_warnings("svc-a", "tests/t1.py, tests/none.py, ../scratch/t.py")), 2)
+        shutil.rmtree(self.tmp / "10_test-results" / "svc-a")
+        self.assertEqual(len(self.code_warnings("cross", "10_test-results/cross/t.py")), 1)
+
+    def test_test_code_note_after_path(self):
+        self.put("svc-a/tests/t1.py")
+        self.put("svc-a/tests/t2.py")
+        self.put("svc-a/tests/t (1).py")
+        self.put("scratch/t.py")
+        for v in ("tests/t1.py（AI 追加。TC-001〜005 の 26 メソッド）", "`tests/t1.py`（AI が追加。新規）",
+                  "tests/t1.py (TC-001, TC-002)", "tests/t2.py, tests/t1.py（TC-001, TC-002）",
+                  "tests/t1.py（TC-001, TC-002）, tests/t2.py"):
+            w = self.code_warnings("svc-a", v)
+            self.assertEqual(len(w), 1, v)
+            self.assertIn("パスだけ（tests/t1.py）に直してください", w[0])
+        # 括弧を含む名前のファイルは説明とみなさない
+        self.assertEqual(self.code_warnings("svc-a", "tests/t (1).py, tests/t1.py"), [])
+        w = self.code_warnings("svc-a", "tests/t (1).py（AI 追加）")
+        self.assertEqual(len(w), 1)
+        self.assertIn("パスだけ（tests/t (1).py）", w[0])
+        # 説明が付いていても、ファイルが無い・場所の外はこれまでの警告のまま
+        w = self.code_warnings("svc-a", "tests/none.py（AI 追加）, ../scratch/t.py（AI 追加）")
+        self.assertEqual(len(w), 2)
+        self.assertIn("ファイルがありません", w[0])
+        self.assertIn("外にあります", w[1])
+
+    def test_test_code_not_checked(self):
+        human = (("TC-001", "正常", "人", "人の確認待ち", ""),)
+        self.assertEqual(self.code_warnings("svc-a", None, human), [])
+        self.assertEqual(self.code_warnings("svc-a", "../x.py", repo_path=False), [])
+        shutil.rmtree(self.tmp / "10_test-results" / "svc-a")
+        self.assertEqual(self.code_warnings("svc-z", "../x.py"), [])
+
+    def test_repo_path_usage_error(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as cm:
+            self.pending("--repo-path", "svc-a")
+        self.assertEqual(cm.exception.code, 2)
 
     def test_missing_tsp_warns(self):
         self.trs("app", "01", make_trs([("TC-001", "正常", "人", "人の確認待ち", "")]))

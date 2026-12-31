@@ -314,6 +314,58 @@ class GitRevertTestCase(RepoTestCaseBase):
         self.assertFalse((self.repo / "junk.txt").exists())
 
 
+class GitRevertKeepTestCase(RepoTestCaseBase):
+    KEEP = ["tests/test_new.py", "nd/sub/keep.txt", "sp [x]/k*.txt", "tail "]
+
+    def revert(self, repo, keep, untracked=True):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+            return mod.git_revert(repo, untracked, keep), buf.getvalue()
+
+    def test_keeps_only_listed_untracked_files(self):
+        for f in self.KEEP + ["tests/other.py", "nd/sub/drop.txt", "sp [x]/kz.txt", "x/tests/test_new.py", "junk"]:
+            _write(self.repo, f)
+        _write(self.repo, "a.txt", "modified")
+        code, out = self.revert(self.repo, self.KEEP + ["missing.txt"])
+        self.assertEqual(code, 0, out)
+        self.assertEqual((self.repo / "a.txt").read_text(), "1")
+        _, left, _ = mod.git_changed_files(self.repo, None, [])
+        self.assertEqual(left, sorted(self.KEEP))
+        self.assertNotIn("test_new.py", out.replace("x/tests", ""))
+
+    def test_tracked_file_is_reset_even_if_kept(self):
+        _write(self.repo, "a.txt", "modified")
+        self.assertEqual(self.revert(self.repo, ["a.txt"])[0], 0)
+        self.assertEqual((self.repo / "a.txt").read_text(), "1")
+
+    def test_repo_below_worktree_root(self):
+        _write(self.repo, "pkg/src.c")
+        _commit_all(self.repo, "pkg")
+        for f in ("pkg/tests/t.py", "pkg/tests/junk", "outside.txt"):
+            _write(self.repo, f)
+        self.assertEqual(self.revert(self.repo / "pkg", ["tests/t.py"])[0], 0)
+        self.assertTrue((self.repo / "pkg/tests/t.py").exists())
+        self.assertFalse((self.repo / "pkg/tests/junk").exists())
+
+    def test_outside_path_changes_nothing(self):
+        _write(self.repo, "a.txt", "modified")
+        _write(self.repo, "junk")
+        for bad in ("../x", str(self.repo / "junk"), "", ".", "d/../.."):
+            for untracked in (True, False):
+                self.assertEqual(self.revert(self.repo, ["junk", bad], untracked)[0], 2, bad)
+        self.assertEqual((self.repo / "a.txt").read_text(), "modified")
+        self.assertTrue((self.repo / "junk").exists())
+
+    def test_cli(self):
+        _write(self.repo, "t1")
+        _write(self.repo, "t 2")
+        _write(self.repo, "junk")
+        r = subprocess.run([sys.executable, str(SCRIPT_PATH), "revert", "--repo", str(self.repo), "--untracked",
+                            "--keep", "t1", "--keep", "t 2"], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(mod.git_changed_files(self.repo, None, [])[1], ["t 2", "t1"])
+
+
 class GitStatusTestCase(RepoTestCaseBase):
     def test_clean_and_dirty(self):
         self.assertEqual(mod.git_status(self.repo), "clean")

@@ -16,7 +16,7 @@ Usage:
   python3 xddp_vcs.py branch BRANCH --repo REPO [--vcs-type {auto,git,none}]
       --base-ref BASE_REF [--ignore-path PATH ...]
   python3 xddp_vcs.py commit MESSAGE --repo REPO [--vcs-type {auto,git,none}]
-  python3 xddp_vcs.py revert --repo REPO [--vcs-type {auto,git,none}] [--untracked]
+  python3 xddp_vcs.py revert --repo REPO [--vcs-type {auto,git,none}] [--untracked] [--keep PATH ...]
   python3 xddp_vcs.py status --repo REPO [--vcs-type {auto,git,none}] [--ignore-path PATH ...]
   python3 xddp_vcs.py changed-files --repo REPO [--vcs-type {auto,git,none}]
       [--since REV] [--ignore-path PATH ...]
@@ -46,6 +46,10 @@ Output:
       今の HEAD の分岐点（`git merge-base`）。`is_head` は分岐点が今の HEAD と同じか。`none`・解けない・
       コミットが無いときは `{"base": null, "is_head": false}`。CRS から消えた SP のコードの戻し
       （共通プロシージャ Propagate CRS Changes）で、工程7 の始めのコミットの記録が無いときに使う。
+  revert: 追跡されているファイルを HEAD に戻す。`--untracked` を付けると、追跡されていないファイルも消す。
+      `--keep PATH`（repo からの相対パス。複数回指定できる）は、追跡されていないファイルのうち残すもの。
+      追跡されているファイルは `--keep` に書いても戻る。無いパスは無視する。絶対パス・repo の外のパスは、
+      何も戻さずに終了コード 2（stderr）。
   branch/commit/revert: 実行内容（監査ログ）を stdout に出力し、exit code で成否を返す
   （0=成功、非0=失敗。標準出力に JSON は出力しない——他の決定的処理スクリプトと異なり、
   呼び出し元 SKILL.md は exit code のみを見て分岐するため）。
@@ -53,6 +57,8 @@ Output:
 
 import argparse
 import json
+import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -206,8 +212,43 @@ def git_commit(repo: Path, message: str) -> int:
         return 1
 
 
-def git_revert(repo: Path, untracked: bool) -> int:
+def keep_patterns(repo: Path, keep: list) -> list:
+    """`--keep` のパスを `git clean -e` のパターンにする。絶対パス・repo の外のパスは ValueError。
+
+    `/` で始まるパターンは、実行したフォルダでなく作業ツリーのルートから当たるので、
+    `rev-parse --show-prefix`（ルートから repo までのパス。repo がルートなら空）を前に付ける。
+    """
+    if not keep:
+        return []
+    root = repo.resolve()
+    rels = []
+    for raw in keep:
+        rel = os.path.normpath(raw) if raw.strip() else "."
+        if os.path.isabs(raw) or rel == "." or root not in (root / rel).resolve().parents:
+            raise ValueError(f"--keep には、リポジトリの中のファイルを相対パスで指定してください: {raw!r}")
+        rels.append(rel.replace(os.sep, "/"))
+    r = _run_git(["rev-parse", "--show-prefix"], repo)
+    if r.returncode != 0:
+        raise RuntimeError(r.stderr)
+    prefix = r.stdout.rstrip("\n")
+    out = []
+    for rel in rels:
+        pat = re.sub(r"([\\*?\[\]])", r"\\\1", prefix + rel)
+        body = pat.rstrip(" ")
+        out.append("/" + body + "\\ " * (len(pat) - len(body)))
+    return out
+
+
+def git_revert(repo: Path, untracked: bool, keep=None) -> int:
     try:
+        try:
+            excludes = [a for pat in keep_patterns(repo, keep) for a in ("-e", pat)]
+        except ValueError as e:
+            print(e, file=sys.stderr)
+            return 2
+        except RuntimeError as e:
+            print(e, file=sys.stderr)
+            return 1
         has_commit = _run_git(["rev-parse", "--verify", "-q", "HEAD"], repo).returncode == 0
         if has_commit:
             reset = _run_git(["reset", "--hard", "HEAD"], repo)
@@ -215,9 +256,9 @@ def git_revert(repo: Path, untracked: bool) -> int:
                 print(reset.stderr, file=sys.stderr)
                 return 1
         if untracked:
-            dry_run = _run_git(["clean", "-fdn"], repo)
+            dry_run = _run_git(["clean", "-fdn", *excludes], repo)
             print(dry_run.stdout, end="")
-            clean = _run_git(["clean", "-fd"], repo)
+            clean = _run_git(["clean", "-fd", *excludes], repo)
             if clean.returncode != 0:
                 print(clean.stderr, file=sys.stderr)
                 return 1
@@ -351,7 +392,7 @@ def cmd_commit(args: argparse.Namespace) -> None:
 def cmd_revert(args: argparse.Namespace) -> None:
     vcs_type = resolve_vcs_type(args)
     if vcs_type == "git":
-        code = git_revert(Path(args.repo), args.untracked)
+        code = git_revert(Path(args.repo), args.untracked, args.keep)
     else:
         code = 0
     sys.exit(code)
@@ -443,6 +484,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_revert = sub.add_parser("revert", parents=[common])
     p_revert.add_argument("--untracked", action="store_true")
+    p_revert.add_argument("--keep", action="append", default=[], metavar="PATH")
     p_revert.set_defaults(func=cmd_revert)
 
     p_status = sub.add_parser("status", parents=[common])

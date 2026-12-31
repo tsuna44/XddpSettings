@@ -521,6 +521,24 @@ class ApplyTestCase(Base):
         self.assertNotIn(f"| {SR2} |", tm)
         self.assertIn("| 1.1 | 2026-12-20 | CRS から消えた", tm)
 
+    def test_apply_tm_repo_prefixed(self):
+        """同じ番号の TC が複数の repo にあっても、消した TSP の分だけが repo 名ごと外れる。"""
+        self.w("03_change-requirements/TM-CR-T.md", TM.replace(
+            "TC-001, TC-002, TC-003 |", "repoA/TC-001, repoA/TC-002, repoB/TC-002, cross/TC-002 |"))
+        self.apply(self.ALL)
+        self.assertIn("| repoA/TC-001, repoB/TC-002, cross/TC-002 |", self.r("03_change-requirements/TM-CR-T.md"))
+
+    def test_remove_repo_tc(self):
+        f = mod.remove_repo_tc
+        deleted = {"a": ["TC-002"], "cross": ["TC-001"]}
+        self.assertEqual(f("a/TC-001, a/TC-002, b/TC-002, cross/TC-001, cross/TC-002", "a", deleted),
+                         "a/TC-001, b/TC-002, cross/TC-002")
+        self.assertEqual(f("TC-001, TC-002, TC-0020", "a", deleted), "TC-001, TC-0020")
+        self.assertEqual(f("TC-001/TC-002", "a", deleted), "TC-001")
+        self.assertEqual(f("TC-002", "b", deleted), "TC-002")
+        self.assertEqual(f("a/TC-002", "b", deleted), "")
+        self.assertEqual(f("-", "a", deleted), "-")
+
     def test_backup_before_rewrite(self):
         out = self.apply(self.ALL)
         b = self.cp / out["backup"]

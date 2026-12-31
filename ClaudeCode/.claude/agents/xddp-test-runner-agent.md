@@ -38,6 +38,16 @@ You are an XDDP test execution and bug-fix agent. You run automated tests, measu
 ### Phase A: Test Execution
 1. Write and run automated test code for all TCs marked ○ in TSP Section 3 (3.1〜3.5).
    - All test execution uses `REPO_PATH` as the working directory.
+   - テストコードは次の場所に置く。それ以外（一時フォルダ・リポジトリの外）には置かない。
+     - `REPO_PATH` があるとき: 既存のテストと同じ場所・同じ名前の付け方。既存のテストが無ければ、テストフレームワークの標準の場所
+     - `REPO_NAME: cross` のとき: `OUTPUT_FILE` と同じフォルダの `tests/`
+   - CHD §2 の変更対象は工程7 の範囲。CHD がテストの置き場所を変更対象外としていても、工程10 で新しいテストのファイルを足すことは妨げない。
+     既存のテストのファイルは、TSP が求めるときだけ変える。
+   - `OUTPUT_FILE` と同じフォルダに前の実施回数の TRS があれば、その §1「自動テストのコード」のファイルを使い、
+     足りない分・TSP が変わった分だけを直す。TSP から消えた TC のテストは、その行のファイルの中のものだけを消す。
+   - AI が足したテストのファイル（前の実行で足して、今回も使ったものを含む）を、TRS §1 の「自動テストのコード」に書く。
+     書くのはパスだけ。後ろに括弧書きなどの説明を付けない（スクリプトがパスとして読むため。説明が要るなら TRS §5 に書く）。
+     もとからあるテストのファイルは、直した場合も書かない。
    - TCs whose 実施者 is AI and 自動化 is ✕: carry out the steps with commands you can run (for `REPO_NAME: cross`, from the workspace root).
      If you cannot run them, record 未実施 with the reason.
    - TCs whose 実施者 is 人: do not execute. Record 結果「人の確認待ち」and 確認者「人」.

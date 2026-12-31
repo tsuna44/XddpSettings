@@ -8,6 +8,7 @@ CLI は持たない。表の行の分割は `chd_files.split_row` を使う（�
   - `xddp-common/scripts/crs_added_refs.py`
   - `xddp-common/scripts/crs_rewritten_refs.py`
   - `xddp-common/scripts/xddp_progress.py`
+  - `xddp-10-test-run/scripts/tm_tests.py`
 """
 
 import re

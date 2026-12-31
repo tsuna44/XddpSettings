@@ -66,8 +66,8 @@ Output（stdout に JSON 1オブジェクト）:
     sec6 は §6 の行を名称で突き合わせた足した・消した・変わった
   tm-sync: {"ok": true, "changed": bool, "backup": 退避先|null, "synced": [SP]}
     TM が無ければ何もしない。§1 のその SP の行を CHD §4（全 repo）と CRS のタイトル・SR・UR から作り直す（§4 に変更の行が
-    無ければ変更ファイル `-` の1行。テストケースの列は同じ (repo, 変更ファイル) の行の値を残し、その repo の TSP に無い
-    TC 番号は外す。TSP が無ければ外さない）。§2 はその SP が直す前・直した後に触るファイルの行だけ、§3 はその SP の
+    無ければ変更ファイル `-` の1行。テストケースの列は同じ (repo, 変更ファイル) の行の値を残し、`{repo}/TC-001` は
+    付いている repo の TSP、repo 名の無い `TC-001` は行の repo の TSP に無ければ外す。TSP が無ければ外さない）。§2 はその SP が直す前・直した後に触るファイルの行だけ、§3 はその SP の
     SR の行だけ作り直す。書き換える前に TM を退避し、変更履歴に1行足して版数を 0.1 上げる
   ファイルのパスは CR フォルダからの相対パス。行番号は 1 始まり。
 
@@ -524,7 +524,7 @@ def cmd_defer(args) -> None:
 # 退避・CHD の差分・TM（共通プロシージャが AI に直させるときに使う）
 # ---------------------------------------------------------------------------
 
-TC_RE = re.compile(r"\bTC-\d+\b")
+TC_ITEM_RE = re.compile(r"(?:(.+)/)?(TC-\d+)")
 TC_ROW_RE = re.compile(r"^\s*\|\s*(TC-\d+)\s*\|")
 TC_SPLIT_RE = re.compile(r"[,、\s]+")
 
@@ -634,7 +634,7 @@ def cmd_chd_diff(args) -> None:
 
 def _tsp_tcs(cr_path: Path, cr: str, repo: str):
     """その repo の TSP にある TC 番号の集合（TSP が無ければ None）。"""
-    p = cr_path / "09_test-spec" / repo / f"TSP-{cr}.md"
+    p = cr_path / "09_test-spec" / repo / (f"TSP-{cr}-cross.md" if repo == "cross" else f"TSP-{cr}.md")
     if not p.exists():
         return None
     return {m.group(1) for ln in _read_lines(p) for m in [TC_ROW_RE.match(ln)] if m}
@@ -651,7 +651,7 @@ def tm_sync(cr_path: Path, cr: str, repos: list, sp_ids: list, today: str) -> di
     for r in repos:
         _, files = chd_files.resolve_chd_content_files(cr_path / "06_design", r, cr)
         chd_rows[r] = [x for f in files if Path(f).exists() for x in mt.chd_sec4_rows(_read_lines(f), rx)]
-    tcs = {r: _tsp_tcs(cr_path, cr, r) for r in repos}
+    tcs = {}   # repo -> TSP の TC（keep_tcs が、行・TC の repo ごとに初めて使うときに読む）
     lines = tm.read_text(encoding="utf-8").split("\n")
     orig = list(lines)
 
@@ -674,9 +674,16 @@ def tm_sync(cr_path: Path, cr: str, repos: list, sp_ids: list, today: str) -> di
         return (ids_in(cell(r, c_sp), rx)[:1] or [""])[0]
 
     def keep_tcs(value: str, repo: str) -> str:
-        if not value or value == "-" or tcs.get(repo) is None:
-            return value or "-"
-        kept = [x for x in TC_SPLIT_RE.split(value) if x and (not TC_RE.fullmatch(x) or x in tcs[repo])]
+        def alive(x: str) -> bool:
+            m = TC_ITEM_RE.fullmatch(x)
+            if not m:
+                return True
+            owner = m.group(1) or repo
+            if owner not in tcs:
+                tcs[owner] = _tsp_tcs(cr_path, cr, owner)
+            return tcs[owner] is None or m.group(2) in tcs[owner]
+
+        kept = [x for x in TC_SPLIT_RE.split(value) if x and alive(x)]
         return ", ".join(kept) if kept else "-"
 
     touched_files = set()
