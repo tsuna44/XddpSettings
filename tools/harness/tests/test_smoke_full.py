@@ -804,6 +804,48 @@ class TestStageWorkspace(unittest.TestCase):
         self.assertEqual(list(ws.iterdir()), [])
 
 
+def _repo_with_failing_setup():
+    """`setup.sh` が必ず失敗する仮のリポジトリを作る。"""
+    root = Path(tempfile.mkdtemp())
+    (root / "ClaudeCode").mkdir()
+    (root / "ClaudeCode" / "setup.sh").write_text(
+        "echo 'copy failed' >&2\nexit 3\n", encoding="utf-8")
+    return root
+
+
+class TestStagingFailure(unittest.TestCase):
+    """setup.sh の失敗で止まり、LLM を起動しない（偽の setup.sh を実際に動かす）。"""
+
+    def _invoke_must_not_run(self, *args, **kwargs):
+        self.fail("スキルの配置に失敗したのに LLM を起動した")
+
+    def test_stage_workspace_raises_with_exit_code_and_stderr(self):
+        with self.assertRaises(sf.StagingError) as cm:
+            sf.stage_workspace(Path("/none"), Path(tempfile.mkdtemp()),
+                               repo_root=_repo_with_failing_setup(), multi_src=Path("/none"))
+        self.assertIn("exit 3", str(cm.exception))
+        self.assertIn("copy failed", str(cm.exception))
+
+    def test_run_phase_returns_invoke_error(self):
+        with mock.patch.dict("os.environ", {"SMOKE_NO_KEEP_TMP": "1"}):
+            r = sf.run_phase("02", budget=sf.BudgetTracker(1.0), mode="harvest",
+                             seeds_root=Path("/none"), golden_dir=Path("/none"),
+                             multi_src=Path("/none"), repo_root=_repo_with_failing_setup(),
+                             invoke=self._invoke_must_not_run)
+        self.assertEqual(r["status"], "invoke_error")
+        self.assertIn("copy failed", r["error"])
+
+    def test_harvest_chain_stops_before_first_phase(self):
+        out = Path(tempfile.mkdtemp()) / "seeds"
+        results = sf.run_harvest_chain(
+            budget=sf.BudgetTracker(1.0), model_resolver=lambda p: "sonnet",
+            seeds_out=out, base_config=Path("/none"), multi_src=Path("/none"),
+            repo_root=_repo_with_failing_setup(), invoke=self._invoke_must_not_run)
+        self.assertEqual([r["status"] for r in results], ["invoke_error"])
+        self.assertIn("copy failed", results[0]["error"])
+        self.assertFalse(out.exists())
+
+
 import shutil as _shutil
 import subprocess as _subprocess
 import io as _io

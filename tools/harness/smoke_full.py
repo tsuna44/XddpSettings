@@ -946,6 +946,10 @@ def _multi_motherbase_dirs(ws: Path) -> list[Path]:
     return dirs
 
 
+class StagingError(RuntimeError):
+    """隔離 HOME へのスキルの配置に失敗した（LLM を起動しても意味のある結果にならない）。"""
+
+
 def stage_workspace(seed_dir, temp, *, repo_root: Path = REPO_ROOT,
                     multi_src: Path = MULTI_SRC, run_setup: bool = True):
     """隔離ステージングを組み立てる（plan 4.1「隔離コピー時の母体解決規則」）。
@@ -956,6 +960,7 @@ def stage_workspace(seed_dir, temp, *, repo_root: Path = REPO_ROOT,
     写した母体は独立した git のリポジトリにする（single: `{temp}/multi/svc-*`、multi: `REPOS:` の
     値のうち ws の下の別のディレクトリ。本番の母体と同じく VCS の経路を通すため）。
     戻り値 `(home, ws)`。実利用者の `~/.claude/` は無改変（HOME を差し替えるため）。
+    setup.sh が失敗したら `StagingError` を送出する。
     """
     seed_dir = Path(seed_dir)
     temp = Path(temp)
@@ -977,9 +982,13 @@ def stage_workspace(seed_dir, temp, *, repo_root: Path = REPO_ROOT,
         _init_motherbase_git(repo_dir, home)
     if run_setup:
         # 隔離 HOME にスキル・エージェントをデプロイ（実利用者の ~/.claude/ は触らない）。
-        subprocess.run(["bash", str(repo_root / "ClaudeCode" / "setup.sh")],
-                       env={"HOME": str(home), "PATH": os.environ.get("PATH", "")},
-                       capture_output=True, text=True, check=False)
+        try:
+            subprocess.run(["bash", str(repo_root / "ClaudeCode" / "setup.sh")],
+                           env={"HOME": str(home), "PATH": os.environ.get("PATH", "")},
+                           capture_output=True, text=True, check=True)
+        except subprocess.CalledProcessError as e:
+            detail = (e.stderr or e.stdout or "").strip()[-150:]
+            raise StagingError(f"setup.sh が失敗しました（exit {e.returncode}）: {detail}") from e
     return home, ws
 
 
@@ -1608,8 +1617,13 @@ def run_phase(phase: str, *, variant: str = "single", model: str = "sonnet",
         temp = Path(tempfile.mkdtemp(prefix=f"smoke-{seed_name}-"))
     try:
         seed_dir = Path(seeds_root) / seed_name
-        home, ws = stage_workspace(seed_dir, temp, repo_root=repo_root,
-                                   multi_src=multi_src)
+        try:
+            home, ws = stage_workspace(seed_dir, temp, repo_root=repo_root,
+                                       multi_src=multi_src)
+        except StagingError as e:
+            result["status"] = "invoke_error"
+            result["error"] = str(e)
+            return result
         memory_adv = _memory_file_advisories(ws)
         if memory_adv:
             result["advisories"] = list(memory_adv)
@@ -1759,8 +1773,14 @@ def run_harvest_chain(*, budget: BudgetTracker, model_resolver,
     try:
         # 存在しない single seed 名で空 ws を組む（single 名なので母体 multi/ を同伴。plan 4.1）。
         stage_seed = Path(seeds_root) / "phase01-single"
-        home, ws = stage_workspace(stage_seed, temp, repo_root=repo_root,
-                                   multi_src=multi_src)
+        try:
+            home, ws = stage_workspace(stage_seed, temp, repo_root=repo_root,
+                                       multi_src=multi_src)
+        except StagingError as e:
+            first = HARVEST_SINGLE_CHAIN[0]
+            return [{"phase": first, "variant": "single", "mode": "harvest",
+                     "model": model_resolver(first), "seed": stage_seed.name,
+                     "status": "invoke_error", "error": str(e)}]
         # init が母体解決の効いた CR を作れるよう、起点に config を置く（init は既存 config を尊重）。
         if Path(base_config).exists():
             shutil.copy2(base_config, ws / "xddp.config.md")
