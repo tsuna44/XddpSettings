@@ -572,5 +572,87 @@ class MarkSyncedTest(SyncBase):
         self.assertEqual(list(self.assign()), ["src/n.c", "tests/test_p.py"])
 
 
+class ReportTest(Base):
+    HEAD = "# 静的検証レポート\n\n## A. 確認項目チェックリスト\n\n"
+
+    def verify(self, body, repo="repo-a", head=HEAD):
+        self.write(f"08_code-review/VERIFY-{CR}-{repo}.md", head + body)
+
+    def report(self, *argv, repos=("repo-a",)):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = mod.main(["report", "--cr-path", str(self.cp), "--cr", CR,
+                             *(a for r in repos for a in ("--repo", r)), *argv])
+        self.assertEqual(code, 0, err.getvalue())
+        return out.getvalue()
+
+    def test_nothing(self):
+        self.verify("| # | 結果 |\n|---|---|\n| 1 | ✅ |\n")
+        self.assertEqual(self.report(), "「要確認」はありません。\n")
+
+    def test_mismatch_in_full_and_docs_guide_only(self):
+        self.verify("## B. 設計書適合性\n\n| ファイル | 結果 | 差異内容 |\n|---|---|---|\n"
+                    "| `a.c` | ✅ | 差異なし |\n| 文書の食い違い 1: x | ⚠️ 要確認 | CHD は p、" + "長" * 300 + "q |\n")
+        out = self.report()
+        self.assertIn("- repo-a: 文書の食い違い 1: x — CHD は p、" + "長" * 300 + "q\n", out)
+        self.assertNotIn("差異なし", out)
+        self.assertIn("/xddp-revise CR-T req", out)
+        self.assertIn("/xddp-review CR-T design", out)
+        self.assertNotIn("/xddp-feedback", out)
+        self.assertIn("工程は完了しています", out)
+        ng = self.report("--ng")
+        self.assertIn("NG とは別に", ng)
+        self.assertNotIn("工程は完了しています", ng)
+
+    def test_design_difference_has_code_guide_only(self):
+        self.verify("## B. 設計書適合性\n\n| `a.c` | ⚠️ 要確認 | 文言が違う |\n")
+        out = self.report()
+        self.assertIn("/xddp-feedback CR-T code", out)
+        self.assertNotIn("/xddp-revise", out)
+
+    def test_undesigned_file_replaces_f(self):
+        self.put("tests/test_new.py")
+        self.verify("## F. スコープ確認\n\n| `tests/test_new.py` | ⚠️ 要確認 | F の文 |\n")
+        out = self.report()
+        self.assertIn("- repo-a: `tests/test_new.py`（テスト） — 理由: 理由の記録なし、SP: -\n", out)
+        self.assertNotIn("F の文", out)
+        self.assertIn("/xddp-feedback CR-T code", out)
+
+    def test_unknown_scope_uses_f(self):
+        (self.cp / "07_coding/repo-a/work/base-commit.json").unlink()
+        self.verify("## F. スコープ確認\n\n| `z.py` | ⚠️ 要確認 | F の文 |\n")
+        out = self.report()
+        self.assertIn("⚠️ repo-a: 変更ファイルを設計書と照らせませんでした", out)
+        self.assertIn("- repo-a: `z.py` — F の文\n", out)
+
+    def test_other_sections_by_name(self):
+        self.verify("| 12 | 渡されている | SP | ⚠️ 要確認 | 備考の文 |\n\n## D. コード品質\n\n| " + "名" * 100
+                    + " | ⚠️ | 詳細の文 |\n\n## G. 契約\n\n- 順序は未決。⚠️ 要確認\n\n## J. 実ツール\n\n⚠️ 未設定\n\n"
+                    "## 総合判定\n\n⚠️ 判定の文\n\n## 気づき・提案メモ\n\n⚠️ 気づきの文\n")
+        out = self.report()
+        self.assertIn("A #12 渡されている、D " + "名" * 79 + "…、G 順序は未決。⚠️ 要確認", out)
+        for w in ("決めてほしいこと", "決め方", "備考の文", "詳細の文", "未設定", "判定の文", "気づきの文"):
+            self.assertNotIn(w, out)
+
+    def test_ng_rows_are_left_out(self):
+        self.verify("## B. 設計書適合性\n\n| `a.c` | ❌ NG | 違う。⚠️ 要確認もある |\n")
+        self.assertEqual(self.report(), "「要確認」はありません。\n")
+
+    def test_warning_heading_outside_sections(self):
+        self.verify("## ⚠️ 要確認（判定に数えない）\n1. 文言を変えた\n2. 主語が二通り\n\n| 場所 | 内容 |\n|---|---|\n| p | q |\n", repo="cross")
+        out = self.report(repos=("cross",))
+        self.assertIn("- cross: 文言を変えた\n- cross: 主語が二通り\n- cross: p — q\n", out)
+        self.assertIn("/xddp-feedback CR-T code", out)
+
+    def test_unreadable_report_does_not_stop_others(self):
+        self.verify("| 1 | ⚠️ 要確認 |\n", repo="cross")
+        self.verify("本文だけ\n", head="# x\n")
+        out = self.report(repos=("repo-a", "cross"))
+        self.assertIn("⚠️ repo-a: 検証の報告を読めませんでした", out)
+        self.assertIn("- cross（", out)
+        (self.cp / f"08_code-review/VERIFY-{CR}-repo-a.md").unlink()
+        self.assertIn("⚠️ repo-a: 検証の報告を読めませんでした", self.report())
+
+
 if __name__ == "__main__":
     unittest.main()

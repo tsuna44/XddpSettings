@@ -1,9 +1,11 @@
 """
-chd_scope_check.py — 変更ファイルを CHD と照らして分ける・人が選んだファイルの変更を取り消す・CHD へ戻すファイルの戻す先を決める
+chd_scope_check.py — 変更ファイルを CHD と照らして分ける・人が選んだファイルの変更を取り消す・CHD へ戻すファイルの戻す先を決める・
+「要確認」の一覧を報告用の文にする
 
 工程7 の始めのコミット（`07_coding/{repo}/work/base-commit.json`）から今の作業ツリーまでに変わったファイル（未追跡を含む）を、
 その repo の CHD の §2・§4 の変更ファイルと照らす。共通プロシージャ「## Check CHD Scope」
-（`xddp-common/procedures/check-chd-scope.md`）と、`xddp-07-code` の Step A2 が呼ぶ。assign・mark-synced は `/xddp-feedback code` が呼ぶ。
+（`xddp-common/procedures/check-chd-scope.md`）と、`xddp-07-code` の Step A2 が呼ぶ。assign・mark-synced は `/xddp-feedback code`、
+report は `xddp-07-code`・`xddp-08-verify` が最後の報告の直前に呼ぶ。
 
 区分:
   in_design    CHD の §2 か §4 にある（件数だけを書く）
@@ -21,6 +23,7 @@ Usage:
   python3 chd_scope_check.py revert --cr-path C --cr CR --repo R --file F [--file F ...]
   python3 chd_scope_check.py assign --cr-path C --cr CR --repo R [--sp F=SP-ID[,SP-ID...] ...]
   python3 chd_scope_check.py mark-synced --cr-path C --cr CR --repo R --file F [--file F ...]
+  python3 chd_scope_check.py report --cr-path C --cr CR --repo R [--repo R ...] [--ng]
 
   check   `08_code-review/SCOPE-{CR}-{repo}.md` を書く。照らせなければ、前の回のファイルを消す。
   revert  今の内容を `07_coding/{repo}/work/backup/{日時}/` に写してから、工程7 の始めのコミットの内容に戻す
@@ -36,8 +39,14 @@ Usage:
           （git が名前の変更と見なさないとき・照らせないときも。同じ元の名前の git の組より優先する）。
   mark-synced  assign がメモから候補にする行のうち、渡されたファイルの「CHD への反映」に日付を書く。ほかのファイルも
           書かれた行は、渡されたファイルの行を分ける（「元 → 新」の組は、どちらの名前を渡されても両方。分けない）。
+  report  設計書に無い変更と、検証の報告（`08_code-review/VERIFY-{CR}-{repo}.md`）の「要確認」を集め、決め方の案内と一緒に出す。
+          ファイルは何も書かない。repo に cross を渡すと、検証の報告だけを読む。--ng は NG で止まるときに付ける（案内の1行目が変わる）。
+          報告の「要確認」は、⚠️ のある行（表の行と表の外の文。❌ で始まる欄がある行を除く）。
+          全文を出すもの: B と、A〜J に無い見出しで ⚠️ の付いたものの下の行（⚠️ の無い行も）。照らせない repo では F も。
+          名前だけを出すもの: A・C・D・E・G・H・I。J・総合判定・NG事項一覧・気づきは見ない。
+          照らせない・報告が無い・A〜I の見出しを1つも読めない repo は、⚠️ の文で示して続ける（終了コードは 0）。
 
-Output（stdout に JSON 1オブジェクト）:
+Output（stdout に JSON 1オブジェクト。report だけは人に見せる Markdown）:
   check:  {"known", "reason", "report", "extra", "extra_test", "not_changed", "pending"}
           known が false のときは reason に理由（CHD も base-commit.json も無い repo は "no_chd"）、report は null。
           extra・extra_test: [{"file", "old", "kind", "reason", "sps"}]（old は元の名前か null。メモに行が無ければ kind・reason・sps は null）
@@ -501,6 +510,129 @@ class _Existing:
         return self.root is not None and os.path.lexists(self.root / file)
 
 
+# ---------------------------------------------------------------------------
+# 最後の報告に出す「要確認」の一覧（report）
+# ---------------------------------------------------------------------------
+
+WARN = "⚠"
+MISMATCH = "文書の食い違い"
+VERIFY_SECTION_RE = re.compile(r"^##\s+([A-I])[.．]")
+VERIFY_SKIP_RE = re.compile(r"^##\s+(?:J[.．]|総合判定|NG\s*事項|気づき)")
+ONLY_WARN_RE = re.compile(r"[⚠\ufe0f\s*]*(?:要確認)?[\s*]*")
+ROW_NO_RE = re.compile(r"\W*[A-Z]{0,2}-?\d+\W*")
+LIST_MARK_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
+NAME_MAX = 80
+
+
+class VerifyReport:
+    """検証の報告の「要確認」。items は [(節 "A"〜"I" か、ほかの見出しなら None, 欄の一覧)]。"""
+
+    def __init__(self, path: Path):
+        self.items, self.readable = [], False
+        lines = path.read_text(encoding="utf-8").split("\n") if path.is_file() else []
+        for s, e in mt.sections(lines, 2):
+            if VERIFY_SKIP_RE.match(lines[s]):
+                continue
+            m = VERIFY_SECTION_RE.match(lines[s])
+            self.readable |= bool(m)
+            if m or WARN in lines[s]:
+                self._read(lines, s + 1, e, m.group(1) if m else None)
+
+    def _read(self, lines: list, start: int, end: int, key) -> None:
+        for i in range(start, end):
+            line = lines[i]
+            if not line.strip() or line.startswith("#") or mt.is_sep_row(line) or (key and WARN not in line):
+                continue
+            if mt.is_table_line(line):
+                if i + 1 < end and mt.is_sep_row(lines[i + 1]):
+                    continue
+                cells = [c.strip() for c in mt.split_row(line)]
+            else:
+                cells = [LIST_MARK_RE.sub("", line).strip()]
+            if not any(c.startswith("❌") for c in cells):
+                self.items.append((key, cells))
+
+    def full(self, with_f: bool) -> tuple:
+        """(F の行の文, B とほかの見出しの行の文)。F は with_f のときだけ。"""
+        text = [(k, " — ".join(c for c in cells if not ONLY_WARN_RE.fullmatch(c))) for k, cells in self.items]
+        return [t for k, t in text if k == "F" and with_f], [t for k, t in text if k in ("B", None)]
+
+    def names(self) -> list:
+        out = []
+        for k, cells in self.items:
+            if k in ("B", "F", None):
+                continue
+            name = f"#{cells[0]} {cells[1]}" if len(cells) > 1 and ROW_NO_RE.fullmatch(cells[0]) else cells[0]
+            out.append(f"{k} {name[:NAME_MAX - 1] + '…' if len(name) > NAME_MAX else name}")
+        return out
+
+
+def _guide(cr_path: Path, cr: str, ng: bool, code: bool, docs: bool) -> list:
+    out = [f"それぞれ、どうするかを決めてください（{'NG とは別に、決めてください' if ng else '工程は完了しています'}）。"]
+    if code:
+        out += ["",
+                f"- CHD に戻す: `/xddp-feedback {cr} code` を実行する（CHD に足し、承認の後に CRS・TM へ反映する）",
+                "- 取り消す: このチャットでファイル名を伝える（今の内容を退避してから、工程7 を始める前の内容に戻す）。"
+                "できるのは、CHD に無いファイルとして照合で出たものだけで、ほかは人が直す。"
+                f"戻した後は `/xddp-08-verify {cr}` で確かめる",
+                "- そのまま残す: 何もしなくてよい"]
+    if docs:
+        review = cr_path / "03_change-requirements" / "review" / "03_change-requirements-review.md"
+        out += ["",
+                f"「{MISMATCH}」は、コードが仕様を満たしているので、コードは直さなくてよいものです。"
+                f"文書は `/xddp-09-test {cr}` の前に直すことを勧めます（誤ったほうの文書から、誤ったテストができることがあるため）。",
+                "",
+                f"- CRS を直す: `{review}` の「2. 指摘事項と対応内容」に、直す内容を `⬜ 未対応` の行で足してから `/xddp-revise {cr} req`",
+                f"- CHD を直す: 人が直し、`/xddp-review {cr} design` でレビューする。cross の CHD は、cross の DSN の"
+                "「3. インタフェース設計」も同じ内容に直す（工程6 が DSN から作り直すため）"]
+    return out
+
+
+def report_text(cr_path: Path, cr: str, repos: list, ng: bool) -> str:
+    notes, extra, differs, others = [], [], [], []
+    for repo in dict.fromkeys(repos):
+        known = repo == "cross"
+        if not known:
+            try:
+                scope = Scope(cr_path, cr, repo)
+                known, reason = scope.reason is None, scope.reason
+            except (InputError, OSError, UnicodeDecodeError) as e:
+                reason = str(e)
+            if known:
+                for x in scope.extra + scope.extra_test:
+                    name = f"`{x['old']}` → `{x['file']}`" if x["old"] else f"`{x['file']}`"
+                    test = "（テスト）" if x in scope.extra_test else ""
+                    extra.append(f"- {repo}: {name}{test} — 理由: {x['reason'] or '理由の記録なし'}、SP: {'、'.join(x['sps'] or []) or '-'}")
+            elif reason != "no_chd":
+                notes.append(f"⚠️ {repo}: 変更ファイルを設計書と照らせませんでした（{reason}）")
+        rel = f"08_code-review/VERIFY-{cr}-{repo}.md"
+        try:
+            verify = VerifyReport(cr_path / rel)
+        except (OSError, UnicodeDecodeError):
+            verify = None
+        if not verify or not verify.readable:
+            notes.append(f"⚠️ {repo}: 検証の報告を読めませんでした。`{cr_path / rel}` を直接見てください")
+        if verify:
+            in_f, full = verify.full(with_f=not known)
+            extra += [f"- {repo}: {t}" for t in in_f]
+            differs += [f"- {repo}: {t}" for t in full]
+            if verify.names():
+                others.append(f"- {repo}（`{rel}`）: {'、'.join(verify.names())}")
+    blocks = [[n] for n in notes]
+    if extra or differs:
+        blocks.append(["## 決めてほしいこと"])
+        if extra:
+            blocks += [["### 設計書（CHD）に無い変更"], extra]
+        if differs:
+            blocks += [["### 設計書と違う実装・文書の食い違い"], differs]
+        code = bool(extra) or any(MISMATCH not in d for d in differs)
+        docs = any(MISMATCH in d for d in extra + differs)
+        blocks += [["### 決め方"], _guide(cr_path, cr, ng, code, docs)]
+    if others:
+        blocks += [["## ほかの「要確認」（決めなくても進めます。内容は各報告を見てください）"], others]
+    return "\n\n".join("\n".join(b) for b in blocks) or "「要確認」はありません。"
+
+
 def _sp_arg(raw: str, cr: str) -> tuple:
     file, _, sps = raw.rpartition("=")
     ids = [s.strip() for s in sps.split(",") if s.strip()]
@@ -512,11 +644,13 @@ def _sp_arg(raw: str, cr: str) -> tuple:
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("check", "revert", "assign", "mark-synced"):
+    for name in ("check", "revert", "assign", "mark-synced", "report"):
         p = sub.add_parser(name)
         p.add_argument("--cr-path", required=True)
         p.add_argument("--cr", required=True)
-        p.add_argument("--repo", required=True)
+        p.add_argument("--repo", required=True, **({"action": "append"} if name == "report" else {}))
+        if name == "report":
+            p.add_argument("--ng", action="store_true")
         if name in ("revert", "mark-synced"):
             p.add_argument("--file", action="append", required=True)
         if name == "assign":
@@ -526,6 +660,9 @@ def main(argv=None) -> int:
         cr_path = Path(args.cr_path).resolve()
         if not cr_path.is_dir():
             raise InputError(f"CR フォルダが見つかりません: {args.cr_path}")
+        if args.command == "report":
+            print(report_text(cr_path, args.cr, args.repo, args.ng))
+            return 0
         if args.repo == "cross":
             raise InputError("cross は対象外です（cross の CHD には変更ファイルの一覧が無い）")
         scope = Scope(cr_path, args.cr, args.repo)

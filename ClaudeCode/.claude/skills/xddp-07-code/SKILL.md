@@ -263,8 +263,8 @@ HUMAN_DECISIONS: {その repo の行ごとの、ファイル・理由・SP・人
 
 Read `~/.claude/skills/xddp-common/procedures/check-chd-scope.md`, apply "## Check CHD Scope" with:
   REPOS: {IMPL_ORDER の全 repo。Step C からやり直すときは、その repo だけ}, CR_PATH: {CR_PATH}, CR: {CR}
-→ let `SCOPE_RESULTS_FILES`, `PENDING_ITEMS`, `SCOPE_NOTE`.
-（検証を飛ばす repo も照らす。報告の一覧に要るため）
+→ let `SCOPE_RESULTS_FILES`, `PENDING_ITEMS`.
+（検証を飛ばす repo も照らす。未実施の行を見るため）
 
 （全 repo を飛ばすときは、次の2つの Progress Update を行わない）
 
@@ -362,9 +362,6 @@ Update per-repo progress table: `| cross/検証 | ✅ 完了 | {TODAY} |` (even 
 
 ## Step C: Handle Verification Result
 
-始めに、検証の報告（`VERIFY-{CR}-{repo}.md`）から、次の ⚠️ 要確認 を `SCOPE_NOTE` のその repo の分に足す（検証を飛ばした repo は、前の報告から足す）:
-- 全 repo と cross: A・B・D・E の ⚠️（設計と違う実装）
-- `SCOPE_RESULTS_FILES[repo]` が空文字列の repo: F の ⚠️（設計書に無い変更）
 ⚠️ 要確認 は NG に数えない。
 
 （検証を飛ばした repo・cross は合格として扱う。`TOOL_USAGE_ERROR_BY_REPO` = false、`TOOL_ALL_PASS_BY_REPO` = true とみなす）
@@ -418,8 +415,16 @@ stderr）を直接引用する）:
   事態を避けるため。設計判断の詳細は `docs/adr/ADR-0011-vcs-abstraction.md` Decision 20 を参照）
 
 **If ❌ NG (any repo):**
+- どの分類でも、止まる直前（`Stop.` の前）に、次を実行し、stdout の全文をそのまま示す（要約・言い換え・省略をしない。失敗したら stderr を ⚠️ で示す）。Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/chd_scope_check.py report --cr-path {CR_PATH} --cr {CR} --ng --repo {repo}`（`--repo` は `IMPL_ORDER` の全 repo について繰り返す。HAS_CROSS なら `--repo cross` も足す）
+  人が「取り消す」と答えたら、`~/.claude/skills/xddp-common/procedures/check-chd-scope.md` を読み直し、その取り消しの手順で戻す。
 - Read NG list and classify each:
-  - **`PENDING_ITEMS` の行の SP の NG**（未実施）: 下の2つに分類せず、コードを直さない。Step A2 に戻る。
+  - **`PENDING_ITEMS` の行の SP の NG**（未実施）: 下の3つに分類せず、コードを直さない。Step A2 に戻る。
+  - **仕様が決まらない NG**（報告の「仕様が決まらない:」）: DO NOT fix code. どちらの読み方が正しいかを選ばない。下の「Design error」と同じ Progress Update と再開の記録の削除を行い、次を案内して止まる（CHD の誤りの案内と、変更を破棄する案内は出さない。ほかの NG があれば、その一覧も添える）:
+    > ❌ 静的検証NG：仕様どうしが食い違うか、二通りに読めるため、コードが正しいかを決められません。
+    > {決めること。報告の NG の内容}
+    > - CRS の SP の場合: `{CR_PATH}/03_change-requirements/review/03_change-requirements-review.md` の「2. 指摘事項と対応内容」に、決めた内容を `⬜ 未対応` の行で足してから `/xddp-revise {CR} req` を実行する
+    > - リポジトリ間の約束の場合: cross の DSN の「3. インタフェース設計」を直し、`/xddp-06-design {CR}` を再実行する
+    > 直した後に `/xddp-07-code {CR}` を再実行してください。
   - **Implementation bug** (coding mistake): Fix directly in source code（直すために CHD に無い変更をしたら、コーディングメモの「## 設計書に無い変更」に理由と SP を足す）, then re-run Step B for that repo（続けて、HAS_CROSS なら Step B-cross も行う。`verify:cross` が取り消されるため）.
   - **Design error** (CHD itself is incorrect): DO NOT fix code. Instruct the user:
     > ❌ 静的検証NG：設計書（CHD）に誤りが検出されました。
@@ -450,4 +455,6 @@ stderr）を直接引用する）:
 ## Step D: Report in Japanese
 
 Step -0.5 の `PROPAGATION_NOTE`（`propagation` に残した値。無ければ、この実行で得た値）が空でなければ、そのまま示す。
-`SCOPE_NOTE` が空でなければ、そのまま示す（「要確認」があれば「## Check CHD Scope」の案内を1回だけ添える）。
+報告の直前に、次を実行する（前に得た内容や記憶で代えない）。Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/chd_scope_check.py report --cr-path {CR_PATH} --cr {CR} --repo {repo}`（`--repo` は、検証を飛ばした repo も含め `IMPL_ORDER` の全 repo について繰り返す。HAS_CROSS なら `--repo cross` も足す）
+stdout の全文を報告に入れる。要約・言い換え・省略・並べ替えをしない（人はこの一覧だけを見て決めるため）。コマンドが失敗したら、stderr を ⚠️ で示し、`{CR_PATH}/08_code-review/` の `VERIFY-` の「要確認」を見るよう伝える。ほかに伝えることは、その後に書く（同じことを繰り返さない）。
+人が「取り消す」と答えたら、`~/.claude/skills/xddp-common/procedures/check-chd-scope.md` を読み直し、その取り消しの手順で戻す（ほかの方法では、退避が残らず変更が失われる）。

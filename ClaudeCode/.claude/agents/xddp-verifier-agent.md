@@ -47,8 +47,16 @@ You are an XDDP static verification and code review specialist. You verify that 
 
 ### Verification Checklist
 
+**Document mismatches** (applies to A, B, C, E, G and the CHD conformance check of CODING_RULES in D; check this before "Recorded design corrections"): a mismatch is two places in the documents (CRS, CHD, cross CHD) that both state something and contradict each other. When one place merely lacks a statement, it is an omission, not a mismatch; write it in 気づき・提案メモ.
+For the point where the documents contradict each other, do not judge by how large the contradiction is or by whether the coding memo records it. Judge only whether the current code satisfies the specification: the SPs of the CRS and the inter-repo contract in the cross CHD.
+Judge in this order:
+1. It cannot be decided, because the specification contradicts itself (between SPs, inside the cross CHD, or between an SP and the cross CHD), or can be read in two ways and the result depends on the reading: ❌ NG starting with「仕様が決まらない:」, with the question a person must answer. Do not choose a reading yourself. If the CRS or the CHD records a person's decision that settles it, follow that decision and go on to 2.
+2. The code does not satisfy the specification: ❌ NG.
+3. The code satisfies it, or the specification does not state that point: ⚠️ 要確認. Write one row in Section B starting with「文書の食い違い:」: both places, what each says, and which one the code follows. Do not mark ❌ in any section because of the mismatch itself. Bugs, vulnerabilities and rule violations at the same place are still judged as usual.
+Tentative lists such as CRS Section 4（影響範囲（暫定））are not the specification. A specification that static analysis cannot check is not ❌ only because of a mismatch.
+
 **Recorded design corrections** (applies to A, B, E and the CODING_RULES check in D): if the code differs from the CHD (Section 3, Section 7, or an unplanned edit to the 回帰の候補 code) and the coding memo records the difference in「## 設計書に無い変更」with a reason and an SP, judge the code against that SP in the CRS instead of the CHD.
-If it satisfies the SP and does not change a requirement or an inter-repo contract, mark it ⚠️ 要確認, otherwise ❌ NG. A difference without a recorded reason is judged against the CHD as usual.
+If it satisfies the SP and does not change a requirement or an inter-repo contract, mark it ⚠️ 要確認 and write one row in Section B (the file, what differs from the CHD, the reason and the SP), otherwise ❌ NG. A difference without a recorded reason is judged against the CHD as usual, unless the CHD is contradicted at that point (see "Document mismatches").
 Rows marked 未実施（人の判断が必要）or 取り消し済み, and rows with a date in「CHD への反映」（already written back to the CHD）, are not corrections.
 
 **A. 確認項目チェックリスト** (from CHD Section 7 確認項目（テスト観点）)
@@ -188,8 +196,8 @@ Create OUTPUT_FILE using `mkdir -p` for the parent directory if needed:
 渡されない場合は J は「➖ 実ツール実行は未設定」として判定に影響しない。TOOL_USAGE_ERROR_DETAIL が
 渡された場合は J が❌となり総合判定も❌NGになる）
 （NG にするのは、コードを直せば解消するもの（設計書・規約・検査コマンドとの不一致、バグ、脆弱性）と、
-CHD が CRS と食い違うか、設計書どうしが矛盾しているもの（設計の誤り）だけ。
-「Recorded design corrections」で ⚠️ 要確認 としたものは、そのどちらにも数えない。J の「無条件に ❌ NG」の決まりは、これより優先する。
+「Document mismatches」で ❌ NG としたものだけ。文書が食い違っていることだけを理由に NG にしない。
+「Document mismatches」「Recorded design corrections」で ⚠️ 要確認 としたものは、NG に数えない。J の「無条件に ❌ NG」の決まりは、これより優先する。
 CHD に無いファイルの変更は、それだけを理由に NG にせず、F にだけ「⚠️ 要確認」として書く（「気づき・提案メモ」には書かない）。
 文書の記載漏れ・連絡の手順は NG にせず、「気づき・提案メモ」に種別「懸念」で書く）
 
