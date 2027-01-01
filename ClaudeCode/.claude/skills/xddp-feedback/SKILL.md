@@ -80,28 +80,31 @@ HAS_CROSS 判定: Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Resolv
 
 ### Step 1-code-a: Collect code diff
 
-Run: `git -C {WORKSPACE_ROOT} diff HEAD` → let `GIT_DIFF`
-（`xddp-sync-design/SKILL.md`「## Step 2: Collect code context」冒頭の取得方法・同一の空diff時
-ガード（Ask分岐）を適用する）
+Let `CHANGED_FILES_MAP` = {}（repo → 変更ファイル一覧）, `REPO_DIFF_MAP` = {}（repo → ファイルごとの差分）,
+`ASSIGN_MAP` = {}（repo → `assign` の `items`）, `RENAMES_MAP` = {}（repo → `assign` の `renames`）,
+`RENAMED_MAP` = {}（repo → §4 の名前を直す組）, `COLLECT_NOTE` = 空。
 
-If `GIT_DIFF` is empty:
-  Report: "⚠️ git diff HEAD が空です（ワーキングツリー・インデックスに HEAD 比較の差分なし）。"
-  Ask human: "続行しますか？コミット済みの変更を対象にする場合は続行を選択してください
-    （`CHANGE_SUMMARY` は Step 1-code-c で GIT_DIFF の変更ファイル一覧から自動生成されます）。
-    コミット前の状態からやり直す場合は「いいえ」を選択してください。"
-  If No: Stop.
-
-Let `CHANGED_FILES_MAP` = {}（repo → 変更ファイル一覧）
-Let `REPO_DIFF_MAP` = {}（repo → diff抽出）
 For each `{repo}` in `AFFECTED_REPOS`:
-  Let `CHANGED_FILES_MAP[{repo}]` = GIT_DIFF から `{REPOS_MAP[{repo}]}` 配下の変更ファイル一覧
-  Let `REPO_DIFF_MAP[{repo}]` = GIT_DIFF から `{REPOS_MAP[{repo}]}` 配下の差分のみ抽出
-Let `AFFECTED_REPOS` = `{repo for repo in AFFECTED_REPOS if REPO_DIFF_MAP[{repo}] is not empty}`
-（`xddp-sync-design/SKILL.md`「## Step 2: Collect code context」末尾の `AFFECTED_REPOS` 絞り込み
-（`REPO_DIFF_MAP` が空でないrepoのみ残す）と同一のロジック。冒頭で `REPO_ARG` により単一repoへ
-絞り込み済みの場合はその1repoのみが対象になる）
+1. CHD へ戻す候補: Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/chd_scope_check.py assign --cr-path {CR_PATH} --cr {CR} --repo {repo}`
+   → `base`, `ASSIGN_MAP[{repo}]` = `items`, `RENAMES_MAP[{repo}]` = `renames`（JSON の形はスクリプトの docstring を参照）。
+   - 終了コードが 0 でない: `base` = null、`ASSIGN_MAP`・`RENAMES_MAP` は空とし、`COLLECT_NOTE` に `⚠️ {repo}: CHD に無いファイルを確かめられませんでした（{stderr}）` と足す。
+   - `known` が false で `reason` が `no_chd` でない: `COLLECT_NOTE` に `⚠️ {repo}: コーディングメモに書かれたファイルだけを候補にしました（{reason}）` と足す。
+2. まだコミットしていない変更: Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_vcs.py changed-files --repo {REPOS_MAP[{repo}]} --vcs-type {VCS_TYPE} --since HEAD --ignore-path {WORKSPACE_ROOT}/{XDDP_DIR} --ignore-path {WORKSPACE_ROOT}/{DOCS_DIR}` → `files`
+   - 終了コードが 0 でない、または `known` が false: `files` は空とし、`COLLECT_NOTE` に `⚠️ {repo}: コミットしていない変更を確かめられませんでした` と足す（stderr があれば添える）。
+3. `CHANGED_FILES_MAP[{repo}]` = `files` と、`ASSIGN_MAP[{repo}]` の `file` を合わせたもの（重複は除く）。
+   `RENAMED_MAP[{repo}]` = `RENAMES_MAP[{repo}]` のうち、`chds` が空でなく、`file`（新しい名前）が `CHANGED_FILES_MAP[{repo}]` にある組。その `old` も `CHANGED_FILES_MAP[{repo}]` に足す（§4 は元の名前で書かれているため）。
+4. `REPO_DIFF_MAP[{repo}]` = `CHANGED_FILES_MAP[{repo}]` のファイルごとに、次の結果:
+   `git --literal-pathspecs -C {REPOS_MAP[{repo}]} diff --relative {基点} -- {ファイル}`
+   - 基点は、`base` があれば `base`、無ければ `HEAD`。どのファイルも同じにする（HEAD からの差分だけでは、コミット済みの変更が見えないため）。
+   - `base` からの差分が空なら、`HEAD` からの差分を取る。
+   - `RENAMED_MAP[{repo}]` の組は、`old` と `file` を1回の `diff` に並べて渡す。`ASSIGN_MAP[{repo}]` の `old` がある候補も同じ。
+   - 差分を取れないもの（`git add` していない新しいファイル、どちらの基点でも差分が空のもの、`VCS_TYPE: none`、`diff` の失敗）は、差分の代わりに「差分なし（全文を読む）」とする。
+
+手順 1・2・4 のどれが失敗しても止めず、得られたもので続ける。`COLLECT_NOTE` が空でなければ示す（Step 8 でも示す）。
+
+Let `AFFECTED_REPOS` = `{repo for repo in AFFECTED_REPOS if CHANGED_FILES_MAP[{repo}] is not empty}`
 If `AFFECTED_REPOS` is empty:
-  Report: "⚠️ いずれのリポジトリにも差分が検出されませんでした。"
+  Report: "⚠️ いずれのリポジトリにも変更が検出されませんでした。"（`COLLECT_NOTE` があれば合わせて示す）
   Stop.
 
 ### Step 1-code-b: Map changed files to CHD batch files
@@ -112,6 +115,7 @@ Let `NORMALIZE(path)` = 本Step内でのみ使用する内部ヘルパー関数�
   3. 末尾のスラッシュを除去する
   4. `{REPOS_MAP[{repo}]}` を基点とした相対パスに変換する（絶対パス表記・リポジトリルート基点の
      相対パス表記など、記法の違いを吸収するため）
+  5. 先頭の `{repo}/` を除いたファイルが `CHANGED_FILES_MAP[{repo}]` にあれば、除いた値にする
 変更ファイルとCHD Section 4「変更ファイル」列の突合は、素の文字列一致ではなくこの正規化後の値で行う。
 相対パス基点の違いや先頭`./`の有無による偽陰性を防ぐ。
 
@@ -128,6 +132,9 @@ For each `{repo}` in `AFFECTED_REPOS`:
     ベースファイル名一致のいずれも成立しなかったもの）
   Let `PROBABLE_MATCHES_MAP[{repo}]` = []（正規化後も完全一致しないが、ベースファイル名が一致した
     ため「候補」として人の確認を要する変更ファイルのリスト。各要素は `{cf, 候補CHDファイル一覧}`）
+  Let `ADDED_FILES_MAP[{repo}]` = {}（CHDファイル → §4 に行を足すファイルの一覧）
+  Let `CONFIRMED_PROBABLE_MAP[{repo}]` = {}（CHDファイル → §4 の行を直すと決まったファイルの一覧）
+  Let `ASK_FILES_MAP[{repo}]` = []（戻す先を人に尋ねる候補のリスト）
 
   Let `NORMALIZED_CHANGED_SET` = `CHANGED_FILES_MAP[{repo}]` の各要素を `NORMALIZE()` した集合。
 
@@ -137,7 +144,20 @@ For each `{repo}` in `AFFECTED_REPOS`:
     If この集合と `NORMALIZED_CHANGED_SET` に1件以上の重複がある:
       Append `{file}` to `AFFECTED_CHD_FILES_MAP[{repo}]`.
 
-  For each `{cf}` in `CHANGED_FILES_MAP[{repo}]`:
+  **Assign candidates:** For each `{item}` in `ASSIGN_MAP[{repo}]`, for each `{target}` in its `targets`（`{chd}` = `target.chd` と同じファイルの `ALL_CHD_FILES` の要素）:
+  | `target.missing_sps` | 扱い |
+  |---|---|
+  | 空 | §4 に行がある。上の突き合わせの結果によらず、`{chd}` を `AFFECTED_CHD_FILES_MAP[{repo}]` に、ファイル（`RENAMED_MAP[{repo}]` の組で `chds` に `{chd}` があるものは `old`）を `CONFIRMED_PROBABLE_MAP[{repo}][{chd}]` に足す |
+  | あり、`item.test` が false | `{file, old, change, missing_sps, reason}` を `ADDED_FILES_MAP[{repo}][{chd}]` に足し、`{chd}` を `AFFECTED_CHD_FILES_MAP[{repo}]` に足す |
+  | あり、`item.test` が true | `{item}` を `ASK_FILES_MAP[{repo}]` に足す |
+
+  `targets` が空の `{item}` と、`unresolved_sps` がある `{item}` も `ASK_FILES_MAP[{repo}]` に足す（同じ `{item}` は1回だけ）。
+
+  For each `{cf}` in `CHANGED_FILES_MAP[{repo}]`, except:
+    - `ASSIGN_MAP[{repo}]` の `file`・`old`（上で割り当てたか、`ASK_FILES_MAP` に入れた）
+    - `RENAMED_MAP[{repo}]` の `file`（`old` が §4 に当たるので、尋ねずに行を直す）
+    - `RENAMES_MAP[{repo}]` の全部の組の `old` のうち、どの §4 にも無いもの（新しい名前と同じ1つの変更なので、別に尋ねない）
+  do:
     If `NORMALIZE({cf})` がいずれの `ALL_CHD_FILES` の正規化済みSection 4 集合にも出現しない:
       **フォールバック:** `{cf}` のベースファイル名（パス区切りの最後の
       要素）が、いずれかの `ALL_CHD_FILES` のSection 4記載パスのベースファイル名と一致するか確認する。
@@ -148,33 +168,46 @@ For each `{repo}` in `AFFECTED_REPOS`:
       Else:
         Append `{cf}` to `UNMATCHED_FILES_MAP[{repo}]`.
 
-  If `AFFECTED_CHD_FILES_MAP[{repo}]` と `PROBABLE_MATCHES_MAP[{repo}]` がともに空
-  （そのrepoの変更が既存CHDのどのSPにも該当しない場合）:
+  If `AFFECTED_CHD_FILES_MAP[{repo}]`・`ASK_FILES_MAP[{repo}]`・`PROBABLE_MATCHES_MAP[{repo}]`・`UNMATCHED_FILES_MAP[{repo}]` がすべて空:
     Skip this repo（以降のStep 1-code-b2以降の対象から除く）.
 
-If 全repoで `AFFECTED_CHD_FILES_MAP[{repo}]` と `PROBABLE_MATCHES_MAP[{repo}]` がともに空:
-  Report: "⚠️ 変更ファイルに対応するCHDエントリが見つかりませんでした。同期対象がありません。"
-  （`UNMATCHED_FILES_MAP` の内容を合わせて表示する）
+If 全repoで上の4つがすべて空:
+  Report: "⚠️ 変更ファイルに対応するCHDエントリが見つかりませんでした。同期対象がありません。"（`COLLECT_NOTE` があれば合わせて示す）
   Stop.
 
-### Step 1-code-b2: Confirm probable-match candidates
+### Step 1-code-b2: Ask where to write back
 
-`PROBABLE_MATCHES_MAP` に1件以上のrepoが該当する場合のみ実行する。全repoで空の場合はこのStepを
+`ASK_FILES_MAP`・`PROBABLE_MATCHES_MAP`・`UNMATCHED_FILES_MAP` が全repoで空なら、このStepを
 スキップし、直接 Step 1-code-b3 へ進む。
 
-Show:
-| repo | 変更ファイル | ベースファイル名が一致した候補CHDファイル |
-|------|------------|---------------------------------|
-（`PROBABLE_MATCHES_MAP` の全エントリを列挙）
+3つの全ファイルを1つの表で示し、1回で尋ねる:
+| # | repo | 変更ファイル（名前を変えたものは 元 → 新） | 理由（無ければ「記録なし」） | メモの SP | ファイル名が一致した候補の CHD | 当たりそうな SP と根拠 |
+|---|------|------------|------|------|------|------|
 
-Ask: "上記はパスの表記が完全一致しないため自動採用していません。対象に含める組み合わせを
-番号で指定してください（含めない場合は何も指定しないでください）。"
+「当たりそうな SP と根拠」は、コードと CRS を読んで、根拠を挙げられるものだけを書く。挙げられなければ「-」とする。決めるのは人とする。
 
-指定された組み合わせについて:
-  Let `CONFIRMED_PROBABLE_MAP[{repo}][{候補CHDファイル}]` に `{cf}` を追加する。
-  `{候補CHDファイル}` が `AFFECTED_CHD_FILES_MAP[{repo}]` に含まれていない場合は追加する。
-指定されなかった組み合わせは `UNMATCHED_FILES_MAP[{repo}]` に `{cf}` を追加する
-（Step 1-code-e で他の未対応ファイルと合わせて警告表示するため）。
+Ask: ファイルごとに、次のどれにするかを番号で答えてもらう。
+- **候補の CHD に含める**（ファイル名が一致した候補があるファイルだけ）
+- **SP を指定する**: 指定した SP の設計として CHD に足す
+- **新しい要求に当たる**: このコマンドでは CHD に足さない（先に CRS へ SP を足す）
+- **戻さない**: CHD に足さない。§4 に別の SP の行が既にあるファイルでは、その行は更新する（足さないのは、新しい SP の行だけ）
+
+答えごとの処理:
+- 候補の CHD に含める: `CONFIRMED_PROBABLE_MAP[{repo}][{候補CHDファイル}]` に `{cf}` を足す。`{候補CHDファイル}` が `AFFECTED_CHD_FILES_MAP[{repo}]` に無ければ足す。
+- SP を指定する: Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/chd_scope_check.py assign --cr-path {CR_PATH} --cr {CR} --repo {repo} --sp {ファイル}={SP-ID}[,{SP-ID}…]`（ファイルの数だけ `--sp` を繰り返す）
+  → `items` を Step 1-code-b の「Assign candidates」の表と同じに扱う。ただし `item.test` が true でも、尋ねずに足す。そのファイルの指定された SP を `HUMAN_SPS[{repo}][{ファイル}]` に残す。
+  - `unresolved_sps` があれば「{SP} はどの CHD の §4 にもありません。CRS にある SP なら、先に `/xddp-06-design {CR}` で設計に入れてください」と伝え、そのファイルだけもう一度尋ねる。
+  - 終了コードが 0 でなければ stderr を示し、そのファイルだけもう一度尋ねる。
+- 新しい要求に当たる: `NEW_REQ_FILES[{repo}]` に足す。
+- 戻さない: `NOT_RETURNED_FILES[{repo}]` に足す。
+
+`NEW_REQ_GUIDE`（`NEW_REQ_FILES` が空でないときに示す）:
+> 新しい要求に当たる変更は、次の順で CRS・CHD に入れてください。
+> 1. `{CR_PATH}/03_change-requirements/review/03_change-requirements-review.md` の「2. 指摘事項と対応内容」に、足す仕様を `⬜ 未対応` の行で足す
+> 2. `/xddp-revise {CR} req` を実行する
+> 3. その SP の設計が CHD に入った後に、`/xddp-feedback {CR} code` をもう一度実行する
+
+答えの後、`AFFECTED_CHD_FILES_MAP` が全repoで空なら、`NOT_RETURNED_FILES`・`NEW_REQ_FILES` の一覧、`NEW_REQ_GUIDE`、`COLLECT_NOTE` を示して Stop.
 
 ### Step 1-code-b3: Scale warning
 
@@ -217,7 +250,8 @@ For each `{repo}` in `AFFECTED_REPOS`（`AFFECTED_CHD_FILES_MAP[{repo}]` が非�
     （このバッチファイルのスコープに関係する変更ファイルのみに絞り込む。1つの変更ファイルが
     複数のバッチファイルのSection 4にまたがる場合、該当する各バッチファイルの呼び出しにその都度
     含まれる — 1つの変更が複数SPにまたがる設計であるため二重処理ではなく正しい挙動）
-    Let `FILE_DIFF` = `REPO_DIFF_MAP[{repo}]` から `FILE_CHANGED_SET` に該当する部分のみ抽出
+    Let `FILE_DIFF` = `REPO_DIFF_MAP[{repo}]` から `FILE_CHANGED_SET` と `ADDED_FILES_MAP[{repo}][{file}]` のファイル
+    （名前を変えたものは、元の名前と新しい名前の両方）に該当する部分のみ抽出
 
     **Agent tool** `subagent_type=xddp-chd-sync-agent`:
     ```
@@ -225,6 +259,8 @@ For each `{repo}` in `AFFECTED_REPOS`（`AFFECTED_CHD_FILES_MAP[{repo}]` が非�
     REPO_NAME: {repo}
     CURRENT_CHD_FILE: {file}
     CHANGED_FILES: {FILE_CHANGED_SET}
+    ADDED_FILES: {ADDED_FILES_MAP[{repo}][{file}]}（空なら省略）
+    RENAMED_FILES: {RENAMED_MAP[{repo}] のうち、`chds` に {file} がある組の `old` と `file`}（空なら省略）
     REPO_DIFF: {FILE_DIFF}
     CRS_FILE: {`{CR_PATH}/03_change-requirements/CRS-{CR}.md` if exists, else ""}
       （`xddp-sync-design/SKILL.md`「## Step 2: Collect code context」内 `CRS_FILE_MAP` と同一の
@@ -232,8 +268,8 @@ For each `{repo}` in `AFFECTED_REPOS`（`AFFECTED_CHD_FILES_MAP[{repo}]` が非�
       「If `CRS_FILE` is non-empty: read it」は非空/空の両方を前提とした契約であるため、
       呼び出し元もこれに合わせる）
     OUTPUT_FILE: {PENDING_FILE}（ステージングファイル。{file} 本体はStep 1-code-eの承認まで変更しない）
-    CHANGE_SUMMARY: {REST_ARGSに変更サマリの指定があれば使用。なければGIT_DIFFの変更ファイル一覧
-      から自動生成（xddp-sync-design/SKILL.md「## Step 2: Collect code context」の
+    CHANGE_SUMMARY: {REST_ARGSに変更サマリの指定があれば使用。なければ `FILE_CHANGED_SET` と
+      `ADDED_FILES` のファイルの一覧から自動生成（xddp-sync-design/SKILL.md「## Step 2: Collect code context」の
       `CHANGE_SUMMARY` 自動生成と同一方針）}
     RULEBOOK_CONTEXT: {RULEBOOK_CONTEXT}
     TODAY: {TODAY}
@@ -280,13 +316,15 @@ For each `{repo}` in `AFFECTED_REPOS`, for each `{file}` in `AFFECTED_CHD_FILES_
 ### Step 1-code-e: Human approval gate
 
 Show:
-| repo | 同期済みファイル（ステージング） | レビュー判定 |
-|------|--------------------------------|------------|
-（`AFFECTED_REPOS` × `AFFECTED_CHD_FILES_MAP` ごとに repo / `{file}.pending` / 🔴件数・🟡件数 を列挙）
+| repo | 同期済みファイル（ステージング） | 足したファイル（SP） | レビュー判定 |
+|------|--------------------------------|------------------|------------|
+（`AFFECTED_REPOS` × `AFFECTED_CHD_FILES_MAP` ごとに repo / `{file}.pending` / xddp-chd-sync-agent が足したと報告したファイルと SP〔無ければ「-」〕 / 🔴件数・🟡件数 を列挙）
 
-`UNMATCHED_FILES_MAP` に該当ファイルがあるrepoについては、あわせて次を表示する:
-> ⚠️ {repo}: 以下の変更ファイルはどのCHDにも対応するSPエントリが見つかりませんでした。
-> 設計外の変更である可能性があります: {UNMATCHED_FILES_MAP[{repo}]}
+次に当たるファイルがあれば、あわせて示す:
+> ⚠️ {repo}: CHD に足していない変更ファイル
+> - 「戻さない」を選んだもの: {NOT_RETURNED_FILES[{repo}]}
+> - 「新しい要求に当たる」を選んだもの: {NEW_REQ_FILES[{repo}]}
+> - xddp-chd-sync-agent が足さなかったもの: {ファイルと理由}
 
 Ask: "上記のCHD同期内容（ステージングファイル）を承認しますか？承認するとステージングファイルの
 内容が対象CHDファイルへ反映されます。"
@@ -298,6 +336,13 @@ If 承認:
     指摘があれば、CHD index file（`CHD-{CR}.md`、当該repo）の該当行を更新する
     （`xddp-06-design/SKILL.md`「## Step A: Generate per-repo Change Design Documents
     (UR×バッチ単位)」末尾の「該当変更」列自己申告更新規約を、承認後のこのタイミングで適用する）。
+  **コーディングメモに反映の日付を書く:** repo ごとに、`ASSIGN_MAP[{repo}]` のファイルと `HUMAN_SPS[{repo}]` のファイルのうち、次のすべてに当たるものを選ぶ。
+    - 戻す先の CHD がすべて承認された
+    - 戻していない SP が残っていない（`HUMAN_SPS[{repo}]` にあるファイルは指定された SP で、ほかは `item.sps` で見る）
+    - xddp-chd-sync-agent が「足さなかった」と報告していない
+    - 「戻さない」「新しい要求に当たる」を選んでいない
+  1件以上あれば Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/chd_scope_check.py mark-synced --cr-path {CR_PATH} --cr {CR} --repo {repo} --file {ファイル}`（複数なら `--file` を繰り返す）
+  失敗したら stderr を ⚠️ で示して続ける（CHD への反映は終わっている）。`skipped` はメモに行が無いファイルなので、問題として扱わない。
   Let `TARGET_FILES` = `AFFECTED_CHD_FILES_MAP` の全repoの全ファイルの和集合
   （以降「## Step 2」の `DOC_TYPE = design` 相当の処理へ合流する。3.1 Step 2 の追記を参照）
 If 非承認:
@@ -473,7 +518,12 @@ Read `~/.claude/skills/xddp-common/procedures/invoke-reviewer.md`, apply "## Inv
 ## Step 8: Report in Japanese
 
 - `DOC_TYPE = code` の場合: Step 1-codeで同期したCHDファイル一覧（repo・file・レビュー判定）を
-  最初に報告する。`UNMATCHED_FILES_MAP` に該当ファイルがあれば併記する。
+  最初に報告する。続けて、次のうちあるものを併記する:
+  - CHD に足したファイル（CHD・SP）
+  - 「戻さない」を選んだファイル（`NOT_RETURNED_FILES`）
+  - 「新しい要求に当たる」を選んだファイル（`NEW_REQ_FILES`）と `NEW_REQ_GUIDE`
+  - xddp-chd-sync-agent が足さなかったファイルと理由
+  - `COLLECT_NOTE`
 - 反映した項目一覧（種別・内容・根拠）。Step 2/Step 3 で空になり Step 4 がスキップされた場合は
   「CRSへのテキスト反映項目なし」と明記する
 - `DOC_TYPE = design` または `code` の場合: Step 5 の実行結果（TM-{CR}.md 更新有無、CHD未対応SP・

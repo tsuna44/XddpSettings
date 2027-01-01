@@ -101,7 +101,7 @@ Create OUTPUT_MEMO using `mkdir -p` for the parent directory if needed. Include:
 - Any discrepancies between CHD Before code and actual source (with explanation)
 - Interface contract compliance note (if ADDITIONAL_REFS provided)
 - Statement: "設計書通りに実装。逸脱なし。" if no deviations, or list each deviation with justification.
-- `## 設計書に無い変更`: `| ファイル | 種別 | 理由 | 対応する SP |` の表（種別は 設計の不足／設計の誤り／既存のテストの直し／未実施（人の判断が必要））。CHD にあるファイルでも、設計と違う実装をしたら書く。無ければ「なし」と書く。
+- `## 設計書に無い変更`: `| ファイル | 種別 | 理由 | 対応する SP | CHD への反映 |` の表（種別は 設計の不足／設計の誤り／既存のテストの直し／未実施（人の判断が必要））。CHD にあるファイルでも、設計と違う実装をしたら書く。「CHD への反映」は空にする（`/xddp-feedback code` が日付を書く）。日付のある行は書き換えず、新しい変更は行を足す。名前を変えたファイルは `元 → 新` と書く。無ければ「なし」と書く。
   This section is one table for the whole memo, in every mode: if it already exists, keep its rows and add new ones (replace「なし」); otherwise create it.
   When the memo is rewritten from the beginning, read the existing memo first and carry its rows over, except those that no longer match the code.
   Remove a「未実施（人の判断が必要）」row once the SP is implemented as the current CHD says; if it is implemented differently from the CHD, change its 種別 instead.

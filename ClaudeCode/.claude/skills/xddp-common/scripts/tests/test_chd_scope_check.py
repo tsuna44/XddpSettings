@@ -326,5 +326,251 @@ class RevertTest(Base):
         self.assertEqual((self.repo / "src/y.c").read_text(encoding="utf-8"), "new\n")
 
 
+WRONG, LACK = "設計の誤り", "設計の不足"
+
+
+class SyncBase(Base):
+    def memo(self, *rows):
+        head = MEMO_HEAD.replace("対応する SP |", "対応する SP | CHD への反映 |").replace("|---|\n", "|---|---|\n")
+        self.write(MEMO, head + "".join(f"| {' | '.join((*r, '')[:5])} |\n" for r in rows))
+
+    def rows(self):
+        return [[c.strip() for c in ln.strip("|").split("|")] for ln in self.read(MEMO).split("\n")[6:] if ln]
+
+    def assign(self, *sps):
+        code, out = self.run_cli("assign", *(a for s in sps for a in ("--sp", s)))
+        self.assertEqual(code, 0, self.err)
+        self.out = out
+        return {x["file"]: x for x in out["items"]}
+
+    def mark(self, *files):
+        code, out = self.run_cli("mark-synced", *(a for f in files for a in ("--file", f)))
+        self.assertEqual(code, 0, self.err)
+        return out
+
+    def split_chd(self, **sec4):
+        for k, rows in sec4.items():
+            self.write(f"06_design/repo-a/CHD-{k}.md", rcx.fx.chd((), rows))
+        self.write(f"06_design/repo-a/CHD-{CR}.md", rcx.fx.index([f"CHD-{k}.md" for k in sec4]))
+
+    def targets(self, item):
+        return {Path(t["chd"]).name: (t["sps"], t["missing_sps"]) for t in item["targets"]}
+
+    def renames(self):
+        self.assign()
+        return [(r["old"], r["file"], [Path(c).name for c in r["chds"]]) for r in self.out["renames"]]
+
+    def mv(self, a, b):
+        (self.repo / a).rename(self.repo / b)
+
+    def no_base(self):
+        (self.cp / "07_coding/repo-a/work/base-commit.json").unlink()
+
+
+class AssignTest(SyncBase):
+    def test_sps_are_split_by_chd(self):
+        self.split_chd(a=[(SP1, "src/x.c", "foo")], b=[(SP2, "src/q.c", "foo")])
+        self.put("src/y.c")
+        self.put("src/n.c")
+        self.memo(("`src/y.c`", LACK, "r", f"{SP1}、{SP2}、{GONE}"))
+        it = self.assign()
+        self.assertEqual(self.targets(it["src/y.c"]), {"CHD-a.md": ([SP1], [SP1]), "CHD-b.md": ([SP2], [SP2])})
+        self.assertEqual(it["src/y.c"]["unresolved_sps"], [GONE])
+        self.assertEqual((it["src/n.c"]["targets"], it["src/n.c"]["sps"]), ([], None))
+        self.assertEqual(self.out["base"], self.git("rev-parse", "HEAD").strip())
+
+    def test_row_of_same_or_other_sp(self):
+        self.split_chd(a=[(SP1, "repo-a/src/x.c", "foo"), (SP2, "src/q.c", "foo")])
+        self.put("src/x.c")
+        for sp, missing in ((SP1, []), (SP2, [SP2])):
+            self.memo(("`src/x.c`", WRONG, "r", sp))
+            self.assertEqual(self.targets(self.assign()["src/x.c"]), {"CHD-a.md": ([sp], missing)})
+
+    def test_memo_kinds(self):
+        for f in ("x", "y", "n"):
+            self.put(f"src/{f}.c")
+        self.add_chd("repo-a", sps=(), sec4=[(SP1, f"src/{f}.c", "foo") for f in "xyn"])
+        for kind, out in ((WRONG, True), (LACK, True), ("既存のテストの直し", False), ("未実施（人の判断が必要）", False),
+                          (f"{WRONG}、取り消し済み（2027-01-01）", False)):
+            self.memo(("`src/x.c`", kind, "r", SP1))
+            self.assertEqual(list(self.assign()), ["src/x.c"] if out else [], kind)
+        self.memo(("`src/x.c`", WRONG, "r1", SP1), ("`src/x.c`", LACK, "r2", SP2), ("`src/y.c`", LACK, "r", SP1, "2027-01-01"))
+        it = self.assign()
+        self.assertEqual(list(it), ["src/x.c"])
+        self.assertEqual(it["src/x.c"]["sps"], [SP1, SP2])
+
+    def test_unchanged_file_is_not_a_candidate(self):
+        self.memo(("`src/x.c`", WRONG, "r", SP1))
+        self.assertEqual(self.assign(), {})
+
+    def test_change(self):
+        self.put("src/y.c")
+        self.put("src/new.c")
+        (self.repo / "src/n.c").unlink()
+        self.mv("tests/test_o.py", "tests/test_p.py")
+        it = self.assign()
+        self.assertEqual({f: (x["change"], x["old"], x["test"]) for f, x in it.items()},
+                         {"src/y.c": ("modified", None, False), "src/new.c": ("added", None, False),
+                          "src/n.c": ("deleted", None, False),
+                          "tests/test_p.py": ("renamed", "tests/test_o.py", True)})
+
+    def test_by_human(self):
+        self.put("src/y.c")
+        self.put("src/n.c")
+        self.put("src/x.c")
+        self.memo(("`src/y.c`", LACK, "r", SP2))
+        it = self.assign(f"src/y.c={SP1}", f"repo-a/src/x.c={SP1},{GONE}")
+        self.assertEqual(sorted(it), ["src/x.c", "src/y.c"])
+        self.assertEqual((it["src/y.c"]["sps"], it["src/y.c"]["reason"]), ([SP1], "r"))
+        self.assertEqual(it["src/x.c"]["targets"][0]["missing_sps"], [])
+        self.assertEqual(it["src/x.c"]["unresolved_sps"], [GONE])
+        for bad in ("src/y.c", "src/y.c=", "src/y.c=SP-001-001.010", f"={SP1}"):
+            self.assertEqual(self.run_cli("assign", "--sp", bad)[0], 1, bad)
+
+    def test_unknown_uses_memo_only(self):
+        self.put("src/y.c")
+        self.put("src/n.c")
+        self.memo(("`repo-a/src/y.c`", LACK, "r", SP1))
+        self.no_base()
+        it = self.assign()
+        self.assertEqual([(f, x["change"]) for f, x in it.items()], [("src/y.c", "unknown")])
+        self.assertEqual((self.out["known"], self.out["base"]), (False, None))
+        self.config("repo-a", vcs="none")
+        self.assertEqual(list(self.assign()), ["src/y.c"])
+
+
+class AssignRenameTest(SyncBase):
+    def test_git_rename_in_every_state(self):
+        self.mv("src/x.c", "src/z.c")
+        want = [("src/x.c", "src/z.c", [f"CHD-{UR1}.md"])]
+        self.assertEqual(self.renames(), want)
+        self.git("add", "-A")
+        self.assertEqual(self.renames(), want)
+        self.git("commit", "-qm", "mv")
+        self.assertEqual(self.renames(), want)
+        self.assertEqual(self.out["items"], [])
+
+    def test_chds_by_content_file(self):
+        self.mv("src/x.c", "src/z.c")
+        self.split_chd(a=[(SP1, "src/z.c", "foo")], b=[(SP2, "src/x.c", "foo")])
+        self.assertEqual(self.renames(), [("src/x.c", "src/z.c", ["CHD-b.md"])])
+
+    def memo_pair(self, *state):
+        """git が名前の変更と見なさない形で x → z に変える。"""
+        (self.repo / "src/x.c").unlink()
+        self.put("src/z.c", "まったく別の内容\n")
+        self.memo(("`src/x.c` → `src/z.c`", WRONG, "r", SP1, *state))
+
+    def test_memo_pair_git_does_not_see(self):
+        self.memo_pair()
+        for k in range(2):
+            self.assertEqual(self.renames(), [("src/x.c", "src/z.c", [f"CHD-{UR1}.md"])])
+            (x,) = self.out["items"]
+            self.assertEqual((x["file"], x["old"], x["change"]), ("src/z.c", "src/x.c", "renamed"))
+            self.assertEqual(x["targets"][0]["missing_sps"], [])
+            if k == 0:
+                self.no_base()
+
+    def test_memo_pair_after_sync(self):
+        self.memo_pair("2027-01-01")
+        self.add_chd("repo-a", sps=(), sec4=[(SP1, "src/z.c", "foo")])
+        self.assertEqual(self.renames(), [("src/x.c", "src/z.c", [])])
+        self.assertEqual(self.out["items"], [])
+
+    def test_old_file_still_exists(self):
+        self.put("src/x.c")
+        self.put("src/z.c")
+        self.memo(("`src/x.c` → `src/z.c`", WRONG, "r", SP1))
+        self.assertEqual(self.renames(), [])
+        self.assertEqual([x["file"] for x in self.out["items"]], ["src/x.c", "src/z.c"])
+        self.mark("src/x.c")
+        self.assertEqual([(r[0], bool(r[4])) for r in self.rows()], [("`src/z.c`", False), ("`src/x.c`", True)])
+        self.assertEqual(list(self.assign()), ["src/z.c"])
+
+    def test_renamed_again_or_deleted_after_memo(self):
+        self.memo(("`src/x.c` → `src/b.c`", WRONG, "r", SP1))
+        self.mv("src/x.c", "src/c.c")
+        self.assertEqual(self.renames(), [("src/x.c", "src/c.c", [f"CHD-{UR1}.md"])])
+        self.assertEqual([x["file"] for x in self.out["items"]], ["src/c.c"])
+        (self.repo / "src/c.c").unlink()
+        self.assertEqual(self.renames(), [])
+        self.assertEqual([(x["file"], x["change"]) for x in self.out["items"]], [("src/x.c", "deleted")])
+
+    def test_second_rename_after_sync(self):
+        self.memo(("`src/x.c` → `src/b.c`", WRONG, "r", SP1, "2027-01-01"), ("`src/b.c` → `src/c.c`", WRONG, "r", SP1))
+        self.add_chd("repo-a", sps=(), sec4=[(SP1, "src/b.c", "foo")])
+        self.mv("src/x.c", "src/c.c")
+        self.assertEqual(self.renames(), [("src/b.c", "src/c.c", [f"CHD-{UR1}.md"]), ("src/x.c", "src/c.c", [])])
+        (x,) = self.out["items"]
+        self.assertEqual((x["file"], x["targets"][0]["missing_sps"]), ("src/c.c", []))
+
+    def test_new_file_renamed_shows_in_not_changed(self):
+        self.add_chd("repo-a", sps=(), sec4=[(SP1, "src/new.c", "foo")])
+        self.put("src/new.c")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "add")
+        self.mv("src/new.c", "src/new2.c")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "mv")
+        self.assertEqual(self.check()["not_changed"], ["src/new.c"])
+
+
+class MarkSyncedTest(SyncBase):
+    def test_marks_and_splits(self):
+        for f in "xyn":
+            self.put(f"src/{f}.c")
+        nd = ("`src/y.c`", "未実施（人の判断が必要）", "u", SP1)
+        self.memo(("`src/x.c`", WRONG, "a\\b", SP1), ("`src/y.c`・`src/n.c`", LACK, "r", SP1), nd)
+        out = self.mark("src/x.c", "src/y.c", "src/none.c")
+        self.assertEqual(out, {"synced": ["src/x.c", "src/y.c"], "skipped": ["src/none.c"], "memo_rows": 2})
+        rows = self.rows()
+        self.assertEqual([r[0] for r in rows], ["`src/x.c`", "`src/n.c`", "`src/y.c`", "`src/y.c`"])
+        self.assertRegex(rows[0][4], r"^\d{4}-\d\d-\d\d$")
+        self.assertEqual([bool(r[4]) for r in rows], [True, False, True, False])
+        self.assertEqual(list(self.assign()), ["src/n.c", "src/y.c"])   # どちらも CHD の §4 に無いので、照合で出る
+        self.add_chd("repo-a", sps=(), sec4=[(SP1, f"src/{f}.c", "foo") for f in "xyn"])
+        self.assertEqual(list(self.assign()), ["src/n.c"])
+
+    def test_pair_is_not_split(self):
+        for name in ("src/z.c", "src/x.c"):
+            (self.repo / "src/x.c").unlink(missing_ok=True)
+            self.put("src/z.c")
+            self.put("src/y.c")
+            self.memo(("`src/x.c` → `src/z.c`・`src/y.c`", WRONG, "r", SP1))
+            self.mark(name)
+            self.assertEqual([(r[0], bool(r[4])) for r in self.rows()],
+                             [("`src/y.c`", False), ("`src/x.c` → `src/z.c`", True)])
+        self.assertEqual(list(self.assign()), ["src/y.c"])
+
+    def test_no_memo_or_section(self):
+        self.put("src/y.c")
+        for text in (None, "# メモ\n", "# メモ\n\n## 設計書に無い変更\n\nなし\n"):
+            if text:
+                self.write(MEMO, text)
+            self.assertEqual(self.mark("src/y.c"), {"synced": [], "skipped": ["src/y.c"], "memo_rows": 0})
+            if text:
+                self.assertEqual(self.read(MEMO), text)
+
+    def test_no_column(self):
+        self.put("src/y.c")
+        Base.memo(self, ("`src/y.c`", LACK, "r", SP1))
+        before = self.read(MEMO)
+        self.assertEqual(self.run_cli("mark-synced", "--file", "src/y.c")[0], 1)
+        self.assertIn("CHD への反映", self.err)
+        self.assertEqual(self.read(MEMO), before)
+        self.assertEqual(list(self.assign()), ["src/y.c"])
+
+    def test_check_and_revert_with_the_column(self):
+        self.put("src/y.c")
+        self.put("src/n.c")
+        self.mv("tests/test_o.py", "tests/test_p.py")
+        self.memo(("`tests/test_o.py` → `tests/test_p.py`・`src/y.c`・`src/n.c`", LACK, "r", SP1))
+        self.assertEqual(self.check()["extra"][0]["reason"], "r")
+        self.revert("src/y.c")
+        self.assertEqual([r[0] for r in self.rows()], ["`tests/test_o.py` → `tests/test_p.py`・`src/n.c`", "`src/y.c`"])
+        self.assertIn("取り消し済み", self.rows()[1][1])
+        self.assertEqual(list(self.assign()), ["src/n.c", "tests/test_p.py"])
+
+
 if __name__ == "__main__":
     unittest.main()

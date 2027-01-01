@@ -1,9 +1,9 @@
 """
-chd_scope_check.py — 変更ファイルを CHD と照らして分ける・人が選んだファイルの変更を取り消す
+chd_scope_check.py — 変更ファイルを CHD と照らして分ける・人が選んだファイルの変更を取り消す・CHD へ戻すファイルの戻す先を決める
 
 工程7 の始めのコミット（`07_coding/{repo}/work/base-commit.json`）から今の作業ツリーまでに変わったファイル（未追跡を含む）を、
 その repo の CHD の §2・§4 の変更ファイルと照らす。共通プロシージャ「## Check CHD Scope」
-（`xddp-common/procedures/check-chd-scope.md`）と、`xddp-07-code` の Step A2 が呼ぶ。
+（`xddp-common/procedures/check-chd-scope.md`）と、`xddp-07-code` の Step A2 が呼ぶ。assign・mark-synced は `/xddp-feedback code` が呼ぶ。
 
 区分:
   in_design    CHD の §2 か §4 にある（件数だけを書く）
@@ -14,11 +14,13 @@ chd_scope_check.py — 変更ファイルを CHD と照らして分ける・人�
   CHD §3 だけに書かれたファイルは「CHD に無い」とする。
 
 理由と SP は、コーディングメモ（`07_coding/CODING-{CR}-{repo}.md`）の「## 設計書に無い変更」の表
-（ファイル・種別・理由・対応する SP）から添える。「未実施」「取り消し済み」の行は理由に使わない。
+（ファイル・種別・理由・対応する SP・CHD への反映）から添える。「未実施」「取り消し済み」の行は理由に使わない。
 
 Usage:
   python3 chd_scope_check.py check  --cr-path C --cr CR --repo R
   python3 chd_scope_check.py revert --cr-path C --cr CR --repo R --file F [--file F ...]
+  python3 chd_scope_check.py assign --cr-path C --cr CR --repo R [--sp F=SP-ID[,SP-ID...] ...]
+  python3 chd_scope_check.py mark-synced --cr-path C --cr CR --repo R --file F [--file F ...]
 
   check   `08_code-review/SCOPE-{CR}-{repo}.md` を書く。照らせなければ、前の回のファイルを消す。
   revert  今の内容を `07_coding/{repo}/work/backup/{日時}/` に写してから、工程7 の始めのコミットの内容に戻す
@@ -26,6 +28,14 @@ Usage:
           今の照合で extra・extra_test に当たらないファイルが1つでもあれば、何も戻さない。写せなければ戻さない。
           戻したら、コーディングメモの該当する行の種別に「取り消し済み（{日付}）」と足す（「未実施」の行は変えない。
           戻していないファイルも書かれた行は、戻したファイルの行を分ける）。
+  assign  CHD へ戻す候補と、戻す先の CHD の内容ファイルを決める。ファイルは何も変えない。
+          候補は、check の extra・extra_test と、メモの種別に「設計の誤り」か「設計の不足」を含み「CHD への反映」が空の行
+          （「未実施」「取り消し済み」の行と、照らせるときは工程7 の始めから変わっていないファイルを除く）。
+          --sp を付けると、候補かどうかに関わらず、そのファイルだけを指定された SP で決める。
+          メモに「元 → 新」と書かれた組は、元の名前が作業ツリーに無く、新しい名前があるときだけ、名前の変更とする
+          （git が名前の変更と見なさないとき・照らせないときも。同じ元の名前の git の組より優先する）。
+  mark-synced  assign がメモから候補にする行のうち、渡されたファイルの「CHD への反映」に日付を書く。ほかのファイルも
+          書かれた行は、渡されたファイルの行を分ける（「元 → 新」の組は、どちらの名前を渡されても両方。分けない）。
 
 Output（stdout に JSON 1オブジェクト）:
   check:  {"known", "reason", "report", "extra", "extra_test", "not_changed", "pending"}
@@ -35,6 +45,16 @@ Output（stdout に JSON 1オブジェクト）:
           pending: [{"file", "kind", "reason", "sps"}]。種別が「未実施」の行。対応する SP がどれも今の CRS に無い行は除く
           （SP の記録が無い行は出す。CRS を読めないときは除かない）。照らせないときも返す
   revert: {"reverted": [ファイル], "backup": 退避先|null, "memo_rows": 印を付けた行の数}
+  assign: {"known", "reason", "base", "renames", "items"}
+          known が false のときも、メモの行だけで候補を作る。base は工程7 の始めのコミット（照らせなければ null）
+          renames: [{"file", "old", "chds"}]。名前を変えた組の全部。候補かどうか、CHD へ反映済みかどうかに関わらず出す。
+          chds は、§4 に元の名前があって新しい名前が無い CHD の内容ファイル
+          items: [{"file", "old", "change", "test", "kind", "reason", "sps", "targets", "unresolved_sps"}]
+          change は added・modified・deleted・renamed・unknown（照らせない・工程7 の始めから変わっていない）
+          targets: [{"chd", "sps", "missing_sps"}]。sps はその CHD の §4 にある SP、missing_sps はそのうち、§4 にこのファイル
+          （元の名前を含む）の行が無いもの。unresolved_sps はどの CHD の §4 にも無い SP
+  mark-synced: {"synced": [ファイル], "skipped": [ファイル], "memo_rows": 日付を書いた行の数}
+          メモ・節・該当する行が無いファイルは skipped。表に「CHD への反映」の列が無ければ、何も書かずに終了コード 1
 
 Exit codes: 0 = 成功（extra があっても 0）、1 = 入力の誤り・処理の失敗、2 = 使い方の誤り。
 """
@@ -53,11 +73,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import chd_files  # noqa: E402
 import md_tables as mt  # noqa: E402
 import review_context as rc  # noqa: E402
+import xddp_config  # noqa: E402
 import xddp_vcs  # noqa: E402
 from crs_dropped_refs import InputError, id_re, ids_in, read_crs_ids  # noqa: E402
 
 MEMO_HEADING_RE = re.compile(r"^## 設計書に無い変更\s*$")
-MEMO_COLS = ("ファイル", "種別", "理由", "対応する SP")
+MEMO_COLS = ("ファイル", "種別", "理由", "対応する SP", "CHD への反映")
+TO_SYNC = ("設計の誤り", "設計の不足")
 NOT_DONE = "未実施"
 REVERTED = "取り消し済み"
 ARROW_RE = re.compile(r"\s*(?:→|->)\s*")
@@ -87,7 +109,7 @@ class Memo:
     """表の行の一覧。rows の files は書かれたまま（`{repo}/…` を直していない）。"""
 
     def __init__(self, path: Path, cr: str):
-        self.path, self.rows = path, []
+        self.path, self.rows, self.no_sync_col = path, [], False
         self.lines = path.read_text(encoding="utf-8").split("\n") if path.is_file() else []
         rx = id_re(cr)
         for s, e in mt.sections(self.lines, 2):
@@ -97,14 +119,32 @@ class Memo:
             cols = [mt.col(t[1], name) for name in MEMO_COLS]
             if cols[3] is None:
                 cols[3] = mt.col(t[1], "SP")
+            self.no_sync_col |= cols[4] is None
             for r in t[2]:
                 cells = mt.split_row(self.lines[r])
-                file, kind, reason, sp = (cells[c].strip() if c is not None and c < len(cells) else "" for c in cols)
+                file, kind, reason, sp, synced = (cells[c].strip() if c is not None and c < len(cells) else "" for c in cols)
                 if not any((file, kind, reason, sp)) or file == "なし":
                     continue
-                files = [p for part in ARROW_RE.split(file) for p in rc.paths_in(part)]
+                units = self._units(file)
+                files = [n for u in units for n in u]
                 self.rows.append({"line": r, "cells": cells, "cols": cols, "file": file, "files": files,
-                                  "kind": kind, "reason": reason, "sps": ids_in(sp, rx)})
+                                  "kind": kind, "reason": reason, "sps": ids_in(sp, rx),
+                                  "units": units, "synced": synced})
+
+    @staticmethod
+    def _units(cell: str) -> list:
+        """ファイルのセルを、1つのファイル (名前,) と「元 → 新」の組 (元, 新) に分ける。a → b → c は (a, c)。"""
+        parts = [rc.paths_in(part) for part in ARROW_RE.split(cell)]
+        units = []
+        for k, names in enumerate(parts):
+            if k and parts[k - 1] and names:
+                units[-1] = (units[-1][0], names[0])
+                names = names[1:]
+            units += [(n,) for n in names]
+        return units
+
+    def to_sync_rows(self):
+        return [r for r in self.done_rows() if not r["synced"] and any(k in r["kind"] for k in TO_SYNC)]
 
     def done_rows(self):
         return [r for r in self.rows if NOT_DONE not in r["kind"] and REVERTED not in r["kind"]]
@@ -127,21 +167,38 @@ class Memo:
             gone = [f for f in r["files"] if fix(f) in reverted]
             if not gone or None in r["cols"][:2]:
                 continue
-            c_file, c_kind = r["cols"][:2]
-            cells = list(r["cells"])
-            left = [f for f in r["files"] if f not in gone]
-            cells[c_kind] = "、".join(x for x in (r["kind"], f"{REVERTED}（{today}）") if x)
-            new = []
-            if left:
-                keep = list(r["cells"])
-                keep[c_file] = "・".join(f"`{f}`" for f in left)
-                cells[c_file] = "・".join(f"`{f}`" for f in gone)
-                new.append(mt.join_row(keep))
-            self.lines[r["line"]:r["line"] + 1] = [*new, mt.join_row(cells)]
+            # 片方だけ戻した組は、1つずつのファイルに分ける
+            units = [u for x in r["units"] for u in ([x] if len({f in gone for f in x}) == 1 else [(f,) for f in x])]
+            self._mark(r, [u for u in units if u[0] in gone], [u for u in units if u[0] not in gone], 1,
+                       "、".join(x for x in (r["kind"], f"{REVERTED}（{today}）") if x))
             n += 1
-        if n:
-            self.path.write_text("\n".join(self.lines), encoding="utf-8")
+        self._save(n)
         return n
+
+    def mark_synced(self, marks: list, today: str) -> int:
+        """marks（(行, 印を付ける要素, 残す要素) の一覧）の行に日付を書く。要素は units と同じ形。"""
+        for r, done, left in sorted(marks, key=lambda m: -m[0]["line"]):   # 行を足すので後ろから
+            self._mark(r, done, left, 4, today)
+        self._save(len(marks))
+        return len(marks)
+
+    def _mark(self, r: dict, done: list, left: list, col: int, text: str) -> None:
+        """行の col 番目（MEMO_COLS）の列を text にする。left があれば、left だけの行を前に残して分ける。"""
+        def cell(units):
+            return "・".join(" → ".join(f"`{f}`" for f in u) for u in units)
+
+        c_file, c = r["cols"][0], r["cols"][col]
+        cells = r["cells"] + [""] * (c + 1 - len(r["cells"]))
+        new = []
+        if left:
+            new.append(mt.join_row([cell(left) if k == c_file else x for k, x in enumerate(cells)]))
+            cells[c_file] = cell(done)
+        cells[c] = text
+        self.lines[r["line"]:r["line"] + 1] = [*new, mt.join_row(cells)]
+
+    def _save(self, changed: int) -> None:
+        if changed:
+            self.path.write_text("\n".join(self.lines), encoding="utf-8")
 
 
 # ---------------------------------------------------------------------------
@@ -155,6 +212,7 @@ class Scope:
         self.report = cr_path / "08_code-review" / f"SCOPE-{cr}-{repo}.md"
         self.extra, self.extra_test, self.not_changed, self.in_design = [], [], [], 0
         self.path = self.head = None
+        self.names, self.tree, self.changes, self.designed, self.contents = set(), set(), [], [], []
         self.reason = self._compare()
 
     def _fix(self, file: str) -> str:
@@ -164,7 +222,7 @@ class Scope:
     def _compare(self):
         """照らせなければ理由、照らせれば None を返す。"""
         _, contents = chd_files.resolve_chd_content_files(self.cr_path / "06_design", self.repo, self.cr)
-        contents = list(dict.fromkeys(Path(f) for f in contents))
+        self.contents = contents = list(dict.fromkeys(Path(f) for f in contents))
         if not (self.cr_path / rc.BASE_COMMIT_FILE.format(repo=self.repo)).exists():
             return "工程7 の始めのコミットの記録（base-commit.json）が無い" if contents else "no_chd"
         missing = [f.name for f in contents if not f.is_file()]
@@ -189,22 +247,29 @@ class Scope:
         for f in contents:
             lines = f.read_text(encoding="utf-8").split("\n")
             designed.extend(self._fix(p) for p in rc.changed_files(lines, self.repo, self.cr))
-        designed = list(dict.fromkeys(designed))
-        self.not_changed = [f for f in designed if f not in self.names]
-        rows = [({self._fix(f) for f in r["files"]}, r) for r in self.memo.done_rows()]
+        self.changes, self.designed = changes, list(dict.fromkeys(designed))
+        self.not_changed = [f for f in self.designed if f not in self.names]
+        self.extra, self.extra_test, self.in_design = self._classify(changes)
+        return None
+
+    def _classify(self, changes: list) -> tuple:
+        """(extra, extra_test, CHD にある変更の件数)"""
+        extra, extra_test, in_design = [], [], 0
         for c in changes:
             names = {n for n in (c["file"], c["old"]) if n}
-            if names & set(designed):
-                self.in_design += 1
+            if names & set(self.designed):
+                in_design += 1
                 continue
-            hit = [r for files, r in rows if files & names]
-            item = {**c, "kind": None, "reason": None, "sps": None}
-            if hit:
-                item["kind"] = "／".join(dict.fromkeys(r["kind"] for r in hit if r["kind"])) or None
-                item["reason"] = "／".join(dict.fromkeys(r["reason"] for r in hit if r["reason"])) or None
-                item["sps"] = list(dict.fromkeys(sp for r in hit for sp in r["sps"])) or None
-            (self.extra_test if all(map(is_test_path, names)) else self.extra).append(item)
-        return None
+            item = {**c, **self._notes(names, self.memo.done_rows())}
+            (extra_test if all(map(is_test_path, names)) else extra).append(item)
+        return extra, extra_test, in_design
+
+    def _notes(self, names: set, rows: list) -> dict:
+        """rows のうち names のどれかが書かれた行の、種別・理由・SP（無ければ null）。"""
+        hit = [r for r in rows if {self._fix(f) for f in r["files"]} & names]
+        return {"kind": "／".join(dict.fromkeys(r["kind"] for r in hit if r["kind"])) or None,
+                "reason": "／".join(dict.fromkeys(r["reason"] for r in hit if r["reason"])) or None,
+                "sps": list(dict.fromkeys(sp for r in hit for sp in r["sps"])) or None}
 
     def result(self) -> dict:
         return {"known": self.reason is None, "reason": self.reason,
@@ -235,6 +300,42 @@ class Scope:
             out.append("なし")
         self.report.parent.mkdir(parents=True, exist_ok=True)
         self.report.write_text("\n".join(out) + "\n", encoding="utf-8")
+
+    # --- CHD へ戻す ---------------------------------------------------------
+    def assign(self, by_human: list) -> dict:
+        """by_human は (ファイル, [SP-ID]) の一覧。空なら候補の全部を決める。"""
+        back = SyncBack(self)
+        items = {}
+        if by_human:
+            for raw, sps in by_human:
+                file = self._fix(raw)
+                key = back.current_name(file) or file
+                item = items.setdefault(key, {**self._notes(back.names(key), self.memo.done_rows()), "sps": []})
+                item["sps"] += [sp for sp in sps if sp not in item["sps"]]
+        else:
+            extra, extra_test, _ = self._classify(back.changes)
+            items = {x["file"]: {k: x[k] for k in ("kind", "reason", "sps")} for x in extra + extra_test}
+            for key in back.memo_keys():
+                items.setdefault(key, self._notes(back.names(key), self.memo.to_sync_rows()))
+        return {"known": self.reason is None, "reason": self.reason, "base": None if self.reason else self.head,
+                "renames": back.renames(), "items": [back.item(f, x) for f, x in sorted(items.items())]}
+
+    def mark_synced(self, files: list) -> dict:
+        if self.memo.no_sync_col:
+            raise InputError(f"コーディングメモの「設計書に無い変更」の表に「{MEMO_COLS[4]}」の列がありません: {self.memo.path}")
+        back = SyncBack(self)
+        wanted = {f: self._fix(f) for f in files}
+        hit, marks = set(), []
+        for r in self.memo.to_sync_rows():
+            done, left = [], []
+            for unit, key in back.row_units(r):
+                found = {f for f, n in wanted.items() if key and n in back.names(key)}
+                hit |= found
+                (done if found else left).append(unit)
+            if done:
+                marks.append((r, done, left))
+        return {"synced": [f for f in wanted if f in hit], "skipped": [f for f in wanted if f not in hit],
+                "memo_rows": self.memo.mark_synced(marks, datetime.now().strftime("%Y-%m-%d"))}
 
     # --- 取り消し -----------------------------------------------------------
     def revert(self, files: list) -> dict:
@@ -283,16 +384,143 @@ class Scope:
         return str(dest)
 
 
+class SyncBack:
+    """CHD へ戻すときの見方。git の変更に、メモの「元 → 新」の組を合わせる。"""
+
+    def __init__(self, scope: Scope):
+        self.s, self.root = scope, self._worktree(scope.cr_path, scope.repo)
+        if scope.reason:   # git と照らせないときは、作業ツリーにあるファイルを「ある」とする
+            scope.tree = _Existing(self.root)
+        self.pairs = []    # 有効なメモの組 (元, 新)
+        for r in scope.memo.done_rows():
+            for u in r["units"]:
+                pair = tuple(map(scope._fix, u))
+                if len(pair) == 2 and self._is_rename(*pair) and pair not in self.pairs:
+                    self.pairs.append(pair)
+        to = dict(self.pairs)
+        self.changes = []
+        for c in scope.changes:
+            file, old = c["file"], c["old"]
+            if old in to and to[old] != file:
+                old = None                    # メモは別の名前に変えたとしている
+            if old is None:
+                if file in to and not self._exists(file):
+                    continue                  # 新しい名前の側にまとめる
+                old = next((o for o, n in self.pairs if n == file), None)
+            self.changes.append({"file": file, "old": old})
+        self.sec4 = {}                        # CHD の内容ファイル → SP → §4 の変更ファイル
+        for f in scope.contents:
+            if f.is_file():
+                sps = self.sec4.setdefault(str(f), {})
+                for row in mt.chd_sec4_rows(f.read_text(encoding="utf-8").split("\n"), id_re(scope.cr)):
+                    sps.setdefault(row["sp_id"], set()).update(map(scope._fix, rc.paths_in(row["file"])))
+
+    @staticmethod
+    def _worktree(cr_path: Path, repo: str):
+        """repo のフォルダ（git でなくてもよい）。分からなければ None。"""
+        config = xddp_config.find_config(cr_path)
+        if config is None:
+            return None
+        bundle, _ = xddp_config.build_bundle(xddp_config.parse_raw(config.read_text(encoding="utf-8")), config.parent)
+        rel = bundle["REPOS_MAP"].get(repo)
+        path = rel and (config.parent / rel).resolve()
+        return path if path and path.is_dir() else None
+
+    def _exists(self, file: str) -> bool:
+        return self.root is not None and os.path.lexists(self.root / file)
+
+    def _is_rename(self, old: str, new: str) -> bool:
+        if old == new or self._exists(old):
+            return False
+        if self.root is not None and not self._exists(new):
+            return False
+        return bool(self.s.reason) or new in self.s.names
+
+    def names(self, key: str) -> set:
+        """今の名前 key のファイルの、元の名前を含む全部の名前。"""
+        return {key, *(c["old"] for c in self.changes if c["file"] == key and c["old"]),
+                *(o for o, n in self.pairs if n == key)}
+
+    def current_name(self, file: str):
+        """今の名前。工程7 の始めから変わっていなければ None（照らせないときは、渡された名前か組の新しい名前）。"""
+        now = [c["file"] for c in self.changes]
+        if file in now:
+            return file
+        hit = [f for f in [*now, *(n for _, n in self.pairs)] if file in self.names(f)]
+        return hit[0] if hit else file if self.s.reason else None
+
+    def row_units(self, row: dict) -> list:
+        """行の (要素, 今の名前 | None) の一覧。元のファイルが残っている組は、1つずつのファイルに分ける。"""
+        out = []
+        for u in row["units"]:
+            split = len(u) == 2 and self._exists(self.s._fix(u[0]))
+            # 新しい名前がもう無い組も、元の名前から今の名前を求める
+            out += [(x, self.current_name(self.s._fix(x[0]))) for x in ([(f,) for f in u] if split else [u])]
+        return out
+
+    def memo_keys(self) -> list:
+        return [key for r in self.s.memo.to_sync_rows() for _, key in self.row_units(r) if key]
+
+    def renames(self) -> list:
+        git = [(c["old"], c["file"]) for c in self.changes if c["old"]]
+        out = []
+        for old, new in dict.fromkeys([*git, *self.pairs]):
+            files = {chd: set().union(*sps.values()) for chd, sps in self.sec4.items()}
+            out.append({"file": new, "old": old, "chds": [c for c, fs in files.items() if old in fs and new not in fs]})
+        return sorted(out, key=lambda x: (x["file"], x["old"]))
+
+    def item(self, file: str, notes: dict) -> dict:
+        names = self.names(file)
+        old = next((c["old"] for c in self.changes if c["file"] == file), None) \
+            or next((o for o, n in self.pairs if n == file), None)
+        sps = notes["sps"] or []
+        targets = []
+        for chd, rows in self.sec4.items():
+            here = [sp for sp in sps if sp in rows]
+            if here:
+                targets.append({"chd": chd, "sps": here, "missing_sps": [sp for sp in here if not rows[sp] & names]})
+        return {"file": file, "old": old, "change": self._change(file, old), "test": all(map(is_test_path, names)),
+                **notes, "targets": targets,
+                "unresolved_sps": [sp for sp in sps if not any(sp in rows for rows in self.sec4.values())]}
+
+    def _change(self, file: str, old) -> str:
+        if old:
+            return "renamed"
+        if self.s.reason or file not in self.s.names:
+            return "unknown"
+        if file not in self.s.tree:
+            return "added"
+        return "modified" if self._exists(file) else "deleted"
+
+
+class _Existing:
+    def __init__(self, root):
+        self.root = root
+
+    def __contains__(self, file):
+        return self.root is not None and os.path.lexists(self.root / file)
+
+
+def _sp_arg(raw: str, cr: str) -> tuple:
+    file, _, sps = raw.rpartition("=")
+    ids = [s.strip() for s in sps.split(",") if s.strip()]
+    if not file or not ids or any(ids_in(s, id_re(cr)) != [s] for s in ids):
+        raise InputError(f"--sp は {{ファイル}}={{SP-ID}}[,{{SP-ID}}…] の形で、SP-ID は CR 番号の付いた ID で指定してください: {raw}")
+    return file, ids
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("check", "revert"):
+    for name in ("check", "revert", "assign", "mark-synced"):
         p = sub.add_parser(name)
         p.add_argument("--cr-path", required=True)
         p.add_argument("--cr", required=True)
         p.add_argument("--repo", required=True)
-        if name == "revert":
+        if name in ("revert", "mark-synced"):
             p.add_argument("--file", action="append", required=True)
+        if name == "assign":
+            p.add_argument("--sp", action="append", default=[], metavar="FILE=SP-ID[,SP-ID...]")
     args = parser.parse_args(argv)
     try:
         cr_path = Path(args.cr_path).resolve()
@@ -304,6 +532,10 @@ def main(argv=None) -> int:
         if args.command == "check":
             scope.write_report()
             out = scope.result()
+        elif args.command == "assign":
+            out = scope.assign([_sp_arg(s, args.cr) for s in args.sp])
+        elif args.command == "mark-synced":
+            out = scope.mark_synced(args.file)
         else:
             out = scope.revert(args.file)
         print(json.dumps(out, ensure_ascii=False))

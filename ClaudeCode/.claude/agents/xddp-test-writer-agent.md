@@ -137,7 +137,7 @@ For `REPO_NAME: cross`: use a framework-agnostic format (describe test steps in 
 - `CODING_MEMO` の「## 設計書に無い変更」の行（種別が「未実施（人の判断が必要）」のものと「取り消し済み」のもの、対応する SP が今の CRS に無いものを除く）は、変更した振る舞いを確かめるテストケースを、対応する SP の正常系か異常系に入れる。
 - どちらも対応確認項目の列には、CHD §7 に対応する行が無ければ「—」と書き、§4.1 では対応する SP の行に ○ を付ける。
 - `ADD_SP_IDS` のときも、その SP の CHD §3 に書かれたテストと、`CODING_MEMO` のその SP の行を、同じく扱う（§7 の行が無くても、これらがあればテストケースを足す）。
-- `REVISE_SP_IDS` のとき、対応確認項目が「—」のテストケースは、§7 に当たる行が無いことを理由に消さない。今の CHD §3 に合わせて直し、根拠が無くなったと思われるものは、消さずに報告する。`CODING_MEMO` にその SP の行があれば、CHD ではなく、CRS の SP とその行に合わせる（CHD にまだ戻していない設計の誤りに合わせないため）。
+- `REVISE_SP_IDS` のとき、対応確認項目が「—」のテストケースは、§7 に当たる行が無いことを理由に消さない。今の CHD §3 に合わせて直し、根拠が無くなったと思われるものは、消さずに報告する。`CODING_MEMO` に、その SP の行で「CHD への反映」が空のものがあれば、CHD ではなく、CRS の SP とその行に合わせる（CHD にまだ戻していない設計の誤りに合わせないため）。
 
 **プロジェクト規約の適用**: If `RULEBOOK_CONTEXT` is provided, ensure generated test case
 names/structure follow the naming conventions in it, and do not generate tests that rely on

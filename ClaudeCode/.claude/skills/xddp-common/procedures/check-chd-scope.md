@@ -22,7 +22,7 @@
    `| リポジトリ | ファイル（名前を変えたものは 元 → 新） | テストか | 理由（無ければ「理由の記録なし」） | 対応する SP |`
 3. 報告で `SCOPE_NOTE` を示すとき、「要確認」が1件でもあれば（呼び出し元が足した、検証の報告の ⚠️ を含む）、次の案内を1回だけ添える:
    > ⚠️ 設計書（CHD）に無い変更か、設計書と違う実装があります。それぞれ、どうするかを決めてください（工程は完了しています）。
-   > - CHD に戻す: CHD の §2・§4（設計の内容があれば §3 も）に足し、`/xddp-review {CR} design` でレビューしてから、`/xddp-feedback {CR} design` で CRS に反映する
+   > - CHD に戻す: `/xddp-feedback {CR} code` を実行する（CHD に足し、承認の後に CRS・TM へ反映する）
    > - 取り消す: このチャットでファイル名を伝える（今の内容を退避してから、工程7 を始める前の内容に戻す）。できるのは、CHD に無いファイルとして照合で出たものだけで、ほかは人が直す。戻した後は `/xddp-08-verify {CR}` で確かめる
    > - そのまま残す: 何もしなくてよい
 4. 人が「取り消す」と答えたら、人が挙げたファイルだけを Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/chd_scope_check.py revert --cr-path {CR_PATH} --cr {CR} --repo {repo} --file {ファイル}`（複数なら `--file` を繰り返す）

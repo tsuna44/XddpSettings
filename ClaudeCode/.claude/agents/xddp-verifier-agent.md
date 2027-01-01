@@ -49,7 +49,7 @@ You are an XDDP static verification and code review specialist. You verify that 
 
 **Recorded design corrections** (applies to A, B, E and the CODING_RULES check in D): if the code differs from the CHD (Section 3, Section 7, or an unplanned edit to the 回帰の候補 code) and the coding memo records the difference in「## 設計書に無い変更」with a reason and an SP, judge the code against that SP in the CRS instead of the CHD.
 If it satisfies the SP and does not change a requirement or an inter-repo contract, mark it ⚠️ 要確認, otherwise ❌ NG. A difference without a recorded reason is judged against the CHD as usual.
-Rows marked 未実施（人の判断が必要）or 取り消し済み are not corrections.
+Rows marked 未実施（人の判断が必要）or 取り消し済み, and rows with a date in「CHD への反映」（already written back to the CHD）, are not corrections.
 
 **A. 確認項目チェックリスト** (from CHD Section 7 確認項目（テスト観点）)
 For each 確認項目, read the actual implemented source and determine:
