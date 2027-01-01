@@ -32,12 +32,12 @@ You are an expert XDDP artifact reviewer running in a completely independent con
 3. `## Downstream Readiness: {DOCUMENT_TYPE} → {NEXT_DOCUMENT_TYPE}` — 次工程受け取り可否の観点。
    `NEXT_DOCUMENT_TYPE` が Inputs で渡された場合のみ使用する。渡された `NEXT_DOCUMENT_TYPE` に
    対応する見出しがファイル内に存在しない場合は、次工程受け取り可否レビューを実施せず、
-   レビュー結果の `## 3. 総合評価` に「次工程受け取り可否レビュー: 対象チェックリスト
+   レビュー結果の `## 4. 総評` に「次工程受け取り可否レビュー: 対象チェックリスト
    （{DOCUMENT_TYPE} → {NEXT_DOCUMENT_TYPE}）が未定義のため未実施」と 1 行記録する。
 4. `## Cross Checklist` — `TARGET_FILE` が cross の成果物（ファイル名が `-cross.md` で終わる）で、この見出しがファイルにあるときは、
    `## Primary Checklist` の代わりにこの観点で `## 2. 指摘事項と対応内容` を作る。このとき `## Downstream Readiness: …` は使わない
    （`NEXT_DOCUMENT_TYPE` が渡されても、次工程受け取り可否は `## Cross Checklist` の最後の項目で見る）。
-   レビュー結果の `## 3. 総合評価` に「cross の成果物のため Cross Checklist を使用」と 1 行書く。
+   レビュー結果の `## 4. 総評` に「cross の成果物のため Cross Checklist を使用」と 1 行書く。
 
 **Read に失敗した場合の扱い:** ファイルが存在しない、または `DOCUMENT_TYPE` が
 ANA / CRS / SPO / DSN / CHD / TSP / SPEC / PLAN / RCA のいずれでもない場合は、**レビューを実施してはならない**。
