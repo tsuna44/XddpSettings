@@ -49,7 +49,7 @@ Read `~/.claude/skills/xddp-common/procedures/resume-units.md`（以降の各手
 
 | 単位 | 入力 | 出力 | 残す値 |
 |---|---|---|---|
-| `tsp:{repo}` | CHD（インデックスとバッチ）・CRS・SPO・REQ・`VERIFY-{CR}-{repo}.md`（ある物） | その repo の TSP | — |
+| `tsp:{repo}` | CHD（インデックスとバッチ）・CRS・SPO・REQ・`VERIFY-{CR}-{repo}.md`・コーディングメモ `CODING-{CR}-{repo}.md`（ある物） | その repo の TSP | — |
 | `tsp:cross` | cross CHD・CRS・REQ | cross TSP | — |
 | `req-coverage`（`begin` を付ける。書き換えたものだけ） | — | 全 TSP（cross を含む） | `{"answers": テスト要求の足し先の答え}` |
 | `review:…`（repo ごと、cross） | — | その TSP とレビューファイル | — |
@@ -184,6 +184,7 @@ REPO_PATH: {REPOS_MAP[repo]}
 CHD_FILES: {CHD_CONTENT_FILES}
 （{CR_PATH}/04_specout/{repo}/SPO-{CR}.md が存在する場合のみ追加）SPO_FILE: {CR_PATH}/04_specout/{repo}/SPO-{CR}.md
 VERIFY_FILE: {CR_PATH}/08_code-review/VERIFY-{CR}-{repo}.md (if exists)
+CODING_MEMO: {CR_PATH}/07_coding/CODING-{CR}-{repo}.md (if exists)
 {TEST_TEMPLATE_FILE を展開}
 OUTPUT_FILE: {TSP_OUTPUT_FILE を展開}
 TEST_FRAMEWORK: {REPO_TEST_FRAMEWORK}
@@ -281,7 +282,7 @@ Read `~/.claude/skills/xddp-common/procedures/review-loop.md`, apply "## Review 
   DOCUMENT_TYPE: TSP
   CONFIG_KEY: REVIEW_MAX_ROUNDS.TSP
   TARGET_FILE: {CR_PATH}/09_test-spec/{repo}/TSP-{CR}.md
-  REFERENCE_FILES: [{CHD_CONTENT_FILES を展開}, {CR_PATH}/03_change-requirements/CRS-{CR}.md, （{CR_PATH}/04_specout/{repo}/SPO-{CR}.md が存在する場合のみ追加）{CR_PATH}/04_specout/{repo}/SPO-{CR}.md, （{CR_PATH}/01_requirements/REQ-{CR}.md が存在する場合のみ追加）{CR_PATH}/01_requirements/REQ-{CR}.md]
+  REFERENCE_FILES: [{CHD_CONTENT_FILES を展開}, {CR_PATH}/03_change-requirements/CRS-{CR}.md, （{CR_PATH}/04_specout/{repo}/SPO-{CR}.md が存在する場合のみ追加）{CR_PATH}/04_specout/{repo}/SPO-{CR}.md, （{CR_PATH}/01_requirements/REQ-{CR}.md が存在する場合のみ追加）{CR_PATH}/01_requirements/REQ-{CR}.md, （{CR_PATH}/07_coding/CODING-{CR}-{repo}.md が存在する場合のみ追加）{CR_PATH}/07_coding/CODING-{CR}-{repo}.md]
   REVIEW_OUTPUT_FILE: {CR_PATH}/09_test-spec/{repo}/review/09_test-spec-review.md
   FIXER_AGENT: xddp-test-writer-agent
   FIXER_PARAMS:

@@ -271,7 +271,7 @@ class PathsTest(unittest.TestCase):
         for cell, want in (("`README.md`（説明の表）", ["README.md"]), ("なし（本ファイルで設計する分）", []),
                            ("-", []), ("./src/a.c:12-20", ["src/a.c"]), ("`a.c`・`b.c`", ["a.c", "b.c"]),
                            ("src/a.c (新規)", ["src/a.c"])):
-            self.assertEqual(mod._paths_in(cell), want, cell)
+            self.assertEqual(mod.paths_in(cell), want, cell)
 
 
 class ErrorTest(Base):

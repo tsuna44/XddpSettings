@@ -213,11 +213,12 @@ A4. TSP: `ADD_ASK` に残った `ADD_SCAN.tsp` の SP と、A3 で CHD に入れ
       OUTPUT_FILE: {TSP_OUTPUT_FILE}
       TEST_FRAMEWORK: {TEST_FRAMEWORK_REPOS[repo] があればそれ、無ければ TEST_FRAMEWORK}
       RULEBOOK_CONTEXT: {RULEBOOK_CONTEXT}
+      （{CR_PATH}/07_coding/CODING-{CR}-{repo}.md があれば）CODING_MEMO: {CR_PATH}/07_coding/CODING-{CR}-{repo}.md
       ADD_SP_IDS: [{その repo の SP}]
       ```
    3. Read `~/.claude/skills/xddp-common/procedures/final-review-pass.md`, apply "## Final Review Pass" with:
       DOCUMENT_TYPE: TSP, TARGET_FILE: {TSP_OUTPUT_FILE},
-      REFERENCE_FILES: [{CHD_CONTENT_FILES を展開}, {CRS_FILE}, （SPO があれば）その SPO, （{REQ_FILE} があれば）{REQ_FILE}],
+      REFERENCE_FILES: [{CHD_CONTENT_FILES を展開}, {CRS_FILE}, （SPO があれば）その SPO, （{REQ_FILE} があれば）{REQ_FILE}, （{CR_PATH}/07_coding/CODING-{CR}-{repo}.md があれば）{CR_PATH}/07_coding/CODING-{CR}-{repo}.md],
       REVIEW_ROUND: {last_round + 1}, OUTPUT_FILE: {CR_PATH}/09_test-spec/{repo}/review/09_test-spec-review.md,
       EXTRA_REVIEWER_PARAMS: MIN_COVERAGE: {MIN_COVERAGE}, TEST_COVERAGE_TARGET: {TEST_COVERAGE_TARGET}（工程9 の `STEP_LIGHT_REVIEW` が true なら LIGHT_REVIEW: `true` も）
    4. Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/crs_rewritten_refs.py record --cr-path {CR_PATH} --cr {CR} --consumer tsp:{repo} --sp-ids {その repo の SP をカンマ区切り} --from chd:{repo} --step {STEP_NUM} --today {TODAY}`
@@ -324,6 +325,7 @@ W4. repo の TSP（`tsp:{repo}` を工程が作り直す repo では行わない
       OUTPUT_FILE: {TSP_OUTPUT_FILE}
       TEST_FRAMEWORK: {TEST_FRAMEWORK_REPOS[repo] があればそれ、無ければ TEST_FRAMEWORK}
       RULEBOOK_CONTEXT: {RULEBOOK_CONTEXT}
+      （{CR_PATH}/07_coding/CODING-{CR}-{repo}.md があれば）CODING_MEMO: {CR_PATH}/07_coding/CODING-{CR}-{repo}.md
       REVISE_SP_IDS: [{まとまりの SP}]
       ```
    3. 手順 A4 の 3. と同じく「## Final Review Pass」を行う

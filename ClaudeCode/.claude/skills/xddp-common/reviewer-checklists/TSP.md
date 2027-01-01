@@ -12,7 +12,7 @@ QA Engineer (test design specialist): Expert in test coverage, reproducibility, 
 
 ## Primary Checklist
 
-1. Every 確認項目 in CHD Section 7（確認項目（テスト観点）） maps to at least one TC, and every TC in §3.1〜§3.4 has 対応確認項目 written as `{CHD のバッチファイル名} #{番号}`（バッチファイル名を含む）。§3.5 の TC は対応確認項目を持たず REQ を指すため、この項目の対象外
+1. Every 確認項目 in CHD Section 7（確認項目（テスト観点）） maps to at least one TC, and every TC in §3.1〜§3.4 has 対応確認項目 written as `{CHD のバッチファイル名} #{番号}`（バッチファイル名を含む）。CHD §3 に書かれたテストか、コーディングメモの「## 設計書に無い変更」から作った TC は「—」でもよい（§4.1 に SP の ○ があること）。§3.5 の TC は対応確認項目を持たず REQ を指すため、この項目の対象外
 2. TCs for all error inputs, invalid states, and null/empty values exist
 3. Boundary value TCs exist for all numeric/string parameters
    （軽いレビューのとき（`LIGHT_REVIEW: true`）: 上流 CHD の確認項目に境界値観点が存在しないことは仕様のため、

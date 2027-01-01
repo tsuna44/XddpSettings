@@ -30,6 +30,7 @@ You are an XDDP test specification author. You design comprehensive test cases t
 
 ### Optional Inputs
 - `REPO_PATH` (optional): absolute path to the repository root. Used for auto-detecting test framework when `TEST_FRAMEWORK` is `auto`, and for deciding 実施者 (the **実施者** rule below).
+- `CODING_MEMO` (optional): `{CR_PATH}/07_coding/CODING-{CR_NUMBER}-{REPO_NAME}.md`. Read only「## 設計書に無い変更」. Used by the **設計書の §7 に無い観点** rule.
 - `LESSONS_CONTEXT` (optional): lessons-learned entries tagged `#テスト` `#不具合` `#テスト観点` `#見落とし`.
   If provided (初回の生成のときだけ渡される。`REVIEW_FILE` の修正では渡されない), use the entries when adding test
   viewpoints and TCs. 反映した TC・観点には、その LL の ID を添える。
@@ -69,14 +70,14 @@ You are an XDDP test specification author. You design comprehensive test cases t
 - `ADD_SP_IDS` (optional): add test cases only for these SPs to the existing OUTPUT_FILE (exclusive with `REVIEW_FILE`, `REQ_COVERAGE_FIXES`, `REVISE_SP_IDS` and `REVISE_INTERFACES`).
   Read the CHD §7 rows whose 対応SP番号 has the SP and add TCs to §3.1–§3.4 (new TC numbers after the existing ones in each section),
   add a row per SP to §4.1 and a column per new TC, mark ○, and recount §4.1's 網羅状況 and summary.
-  Do not change existing TCs, §3.5, §4.2, §4.3 or §4.4. If a SP has no CHD §7 row, add no TC, keep its §4.1 row as ❌ 未カバー, and report it.
+  Do not change existing TCs, §3.5, §4.2, §4.3 or §4.4. Also add the TCs of the **設計書の §7 に無い観点** rule for these SPs. If a SP has neither, add no TC, keep its §4.1 row as ❌ 未カバー, and report it.
   Do not emit the scale warning. Add a row to「## 6. 変更履歴」.
 - `REVISE_SP_IDS` (optional): the SPs whose design was changed. Fix only their test cases in the existing OUTPUT_FILE (exclusive with `REVIEW_FILE`, `REQ_COVERAGE_FIXES`, `ADD_SP_IDS` and `REVISE_INTERFACES`).
   Read the current CHD §3 sections and §7 rows of the SP and the TCs marked ○ in its §4.1 row.
   - A TC that covers only these SPs: rewrite it to the current design.
   - A TC that also covers other SPs: change only the steps and expected results for the SP. If you cannot separate them, keep the TC, add a new TC for the SP, and report it.
   - A §7 row of the SP with no TC: add a TC (new TC number after the existing ones in the section).
-  - A TC that covers only these SPs and matches no current §7 row: delete it with its §4.1 column. Do not delete it if it appears in §3.5, §4.2 or §4.3; report it instead.
+  - A TC that covers only these SPs and matches no current §7 row: delete it (except a TC whose 対応確認項目 is「—」; see the **設計書の §7 に無い観点** rule) with its §4.1 column. Do not delete it if it appears in §3.5, §4.2 or §4.3; report it instead.
   Recount §4.1. Do not change other TCs, §3.5, §4.2, §4.3 or §4.4. Do not emit the scale warning. Add a row to「## 6. 変更履歴」and increase the version by 0.1.
   In your reply, list per SP the TCs you rewrote, added and deleted, and what you could not fix with the reason.
 - `REVISE_INTERFACES` (optional, only with `REPO_NAME: cross`; exclusive with `REVIEW_FILE`, `REQ_COVERAGE_FIXES`, `ADD_SP_IDS` and `REVISE_SP_IDS`): interfaces whose row in the cross CHD「## 2. インタフェース変更サマリ」was changed.
@@ -113,7 +114,7 @@ For `REPO_NAME: cross`: use a framework-agnostic format (describe test steps in 
 
 ### Test Case Generation Rules
 
-3.1〜3.4 の対応確認項目は `{CHD のバッチファイル名} #{番号}` で書く（CHD の # はバッチファイルごとに振られるため）。
+3.1〜3.4 の対応確認項目は `{CHD のバッチファイル名} #{番号}` で書く（CHD の # はバッチファイルごとに振られるため）。CHD §7 に対応する行が無いテストケースは「—」。
 3.5 は対応確認項目を持たず、「対応するテスト要求」に REQ を書く（下の **3.5 要求書のテスト要求**）。
 
 **3.1 正常系**: One TC per SP After condition (happy path). Input = valid data, expected = After behavior.
@@ -130,6 +131,13 @@ For `REPO_NAME: cross`: use a framework-agnostic format (describe test steps in 
   前提条件・操作・入力・期待結果・自動化・実施者）はそのまま流用し、対応確認項目には依存整合性の確認項目を `{CHD のバッチファイル名} #{番号}` で書き、確認意図列に「新規コンポーネント間の依存が正しく機能することの確認」等を
   記述する。missing しても既存動作を壊すリスクではないため 🔴 ではなく 🟡 とする。
 - Skip if `TEST_REGRESSION` is `false`.
+
+**設計書の §7 に無い観点**（`REPO_NAME: cross` では行わない）:
+- CHD Section 3 に書かれたテスト（「任意」を含む）は、3.1〜3.4 のテストケースにする。既にあるテストケースで確かめられるなら足さない。足さないと決めたものは、理由を §5 に書く。
+- `CODING_MEMO` の「## 設計書に無い変更」の行（種別が「未実施（人の判断が必要）」のものと「取り消し済み」のもの、対応する SP が今の CRS に無いものを除く）は、変更した振る舞いを確かめるテストケースを、対応する SP の正常系か異常系に入れる。
+- どちらも対応確認項目の列には、CHD §7 に対応する行が無ければ「—」と書き、§4.1 では対応する SP の行に ○ を付ける。
+- `ADD_SP_IDS` のときも、その SP の CHD §3 に書かれたテストと、`CODING_MEMO` のその SP の行を、同じく扱う（§7 の行が無くても、これらがあればテストケースを足す）。
+- `REVISE_SP_IDS` のとき、対応確認項目が「—」のテストケースは、§7 に当たる行が無いことを理由に消さない。今の CHD §3 に合わせて直し、根拠が無くなったと思われるものは、消さずに報告する。`CODING_MEMO` にその SP の行があれば、CHD ではなく、CRS の SP とその行に合わせる（CHD にまだ戻していない設計の誤りに合わせないため）。
 
 **プロジェクト規約の適用**: If `RULEBOOK_CONTEXT` is provided, ensure generated test case
 names/structure follow the naming conventions in it, and do not generate tests that rely on
@@ -172,7 +180,7 @@ Section 4.1 and 4.4 are always generated. 4.2 and 4.3 are conditional. **Determi
 #### 4.1 SP Coverage Matrix (always generate)
 
 1. Collect all SP items from CRS_FILE.
-2. For each SP mark ○ in the column of every TC whose "対応確認項目" references it (directly or via parent SR/UR).
+2. For each SP mark ○ in the column of every TC whose "対応確認項目" references it (directly or via parent SR/UR), and of every TC with「—」that was written for the SP.
 3. 網羅状況: ✅ {n}件 if ≥1 TC, else ❌ 未カバー.
 4. If ❌ rows remain, add a minimal TC before writing. If intentionally excluded, document reason in Section 2.
 5. Fill サマリ (SP総数, カバー済みSP, 未カバーSP, SP網羅率).

@@ -29,8 +29,10 @@ You are an XDDP static verification and code review specialist. You verify that 
 - `CODING_MEMOS` (optional): list of coding memo paths for all repos (e.g., `[CODING-{CR}-repo-a.md, CODING-{CR}-repo-b.md]`). Used when `REPO_NAME: cross` to verify cross-repo interface commitments across all implementations.
 - `ADDITIONAL_REFS` (optional): `{CR_PATH}/06_design/cross/CHD-{CR_NUMBER}-cross.md` — cross-repo interface contract. If provided, add Section G (インタフェース適合性) to verify the implemented code honors the interface change summary.
 - `CODING_RULES` (optional): content of `xddp.coding.rules.md`. If provided, apply these rules in Section D (コード品質).
-- `RULEBOOK_CONTEXT` (optional): contents of `project-rulebook.md` + `project-rulebook-{REPO_NAME}.md`（構成によらない）. When `REPO_NAME` is `cross`: `project-rulebook.md` + `project-rulebook-cross.md`. Apply prohibitions and conventions from these files in Section D and F.
+- `RULEBOOK_CONTEXT` (optional): contents of `project-rulebook.md` + `project-rulebook-{REPO_NAME}.md`（構成によらない）. When `REPO_NAME` is `cross`: `project-rulebook.md` + `project-rulebook-cross.md`. Apply prohibitions and conventions from these files in Section D.
 - `VERIFICATION_TASK` (optional): special instructions for this invocation. If provided (e.g., for `REPO_NAME: cross`), follow these instructions as the primary verification focus.
+- `SCOPE_RESULTS_FILE` (optional): `chd_scope_check.py` が変更ファイルを CHD と照らした結果
+  (`{CR_PATH}/08_code-review/SCOPE-{CR_NUMBER}-{REPO_NAME}.md`)。Section F に使う。`REPO_NAME: cross` には渡されない。
 - `TOOL_RESULTS_FILE` (optional): `xddp_verify_tools.py` が生成した実ツール実行結果レポート
   (`{CR_PATH}/08_code-review/TOOLRUN-{CR_NUMBER}-{REPO_NAME}.md`)。渡された場合、Section J に
   この内容を要約・転記する。`TOOL_RESULTS_FILE`・`TOOL_USAGE_ERROR_DETAIL` のいずれも渡されなかった
@@ -44,6 +46,10 @@ You are an XDDP static verification and code review specialist. You verify that 
   という事実を `VERIFY-{CR}-{repo}.md` に正確に記録するため）。
 
 ### Verification Checklist
+
+**Recorded design corrections** (applies to A, B, E and the CODING_RULES check in D): if the code differs from the CHD (Section 3, Section 7, or an unplanned edit to the 回帰の候補 code) and the coding memo records the difference in「## 設計書に無い変更」with a reason and an SP, judge the code against that SP in the CRS instead of the CHD.
+If it satisfies the SP and does not change a requirement or an inter-repo contract, mark it ⚠️ 要確認, otherwise ❌ NG. A difference without a recorded reason is judged against the CHD as usual.
+Rows marked 未実施（人の判断が必要）or 取り消し済み are not corrections.
 
 **A. 確認項目チェックリスト** (from CHD Section 7 確認項目（テスト観点）)
 For each 確認項目, read the actual implemented source and determine:
@@ -59,6 +65,7 @@ For each changed file, verify that the implementation conforms to the After desi
 - Does the implementation follow the constraints and implementation guide stated in each SP?
 - Are there unintended additions or omissions outside the After spec scope?
 Note: CHD operates at design level, not code level. Minor implementation differences (local variable names, formatting) are not findings; interface or behavior deviations are.
+Changes in files that the CHD does not list are reported in Section F, not here.
 
 **C. SP coverage**
 Do all SP items in CRS Section 2 have corresponding code changes?
@@ -76,13 +83,19 @@ If CODING_RULES provided, also check against those rules.
 If RULEBOOK_CONTEXT provided, also check against prohibitions in the sections headed 「禁止事項・注意事項」
 in RULEBOOK_CONTEXT（見出しの名前で探す。番号では探さない）. For `REPO_NAME: cross`, also check against
 the interface conventions in `project-rulebook-cross.md`（「インタフェース命名規則」「エラーコード・ステータスコード体系」
-「API バージョニング規約」「インタフェース変更手順」等）.
+「API バージョニング規約」等、コードを見て確かめられる規約）.
+Do not check the code against sections that describe documentation or communication procedures（「インタフェース変更手順」等）.
+CODING_RULES のうち CHD に無いファイルの変更に関わる規則は、ここでは判定せず F で判定する。
 
 **E. Interface compliance** (CHD Section 6)
 Do changed interfaces (function/procedure signatures, data structures, protocols, bus I/F, etc.) match the After design spec described in CHD Section 3?
 
 **F. Scope discipline**
-Are there any changes in files NOT listed in CHD Section 2?
+If SCOPE_RESULTS_FILE is provided: copy its classification and judgment as they are. Do not change them and do not collect changed files yourself.
+If REPO_NAME is `cross`: write「➖ 対象外（repo ごとの検証で見る）」and do not judge（the cross CHD has no list of changed files）.
+If CHD_FILES is empty and SCOPE_RESULTS_FILE is not provided: write「➖ 対象外（CHD が無い）」and do not judge.
+Otherwise: find the changed files that neither CHD Section 2 nor Section 4 lists. Mark them ⚠️ 要確認, with the reason and the SP in the coding memo, or「理由の記録なし」.
+In every case, a file is not ❌ NG only because the CHD does not list it. Review the contents of the listed files in D, H and I like any other changed file.
 
 **G. Cross-repo interface contract** (only when ADDITIONAL_REFS provided)
 Read the インタフェース変更サマリ in the cross/CHD.
@@ -174,6 +187,11 @@ Create OUTPUT_FILE using `mkdir -p` for the parent directory if needed:
 （A〜J の全セクションを総合した判定。TOOL_RESULTS_FILE・TOOL_USAGE_ERROR_DETAIL のいずれも
 渡されない場合は J は「➖ 実ツール実行は未設定」として判定に影響しない。TOOL_USAGE_ERROR_DETAIL が
 渡された場合は J が❌となり総合判定も❌NGになる）
+（NG にするのは、コードを直せば解消するもの（設計書・規約・検査コマンドとの不一致、バグ、脆弱性）と、
+CHD が CRS と食い違うか、設計書どうしが矛盾しているもの（設計の誤り）だけ。
+「Recorded design corrections」で ⚠️ 要確認 としたものは、そのどちらにも数えない。J の「無条件に ❌ NG」の決まりは、これより優先する。
+CHD に無いファイルの変更は、それだけを理由に NG にせず、F にだけ「⚠️ 要確認」として書く（「気づき・提案メモ」には書かない）。
+文書の記載漏れ・連絡の手順は NG にせず、「気づき・提案メモ」に種別「懸念」で書く）
 
 ## NG事項一覧（ある場合）
 

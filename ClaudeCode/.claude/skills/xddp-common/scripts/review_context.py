@@ -36,6 +36,7 @@ Output（stdout に JSON 1オブジェクト）:
    {"status", "dir", "repo_dir", "reason", "files": [{"file", "status"}]}}
 
 Exit codes: 0 = 成功、1 = 入力の誤り（CRS・記録を読めない等）、2 = 使い方の誤り。
+ほかのスクリプトが使う関数: changed_files・paths_in・repo_dir・base_commit・without_repo_prefix（`chd_scope_check.py`）。
 """
 
 import argparse
@@ -57,6 +58,7 @@ import xddp_vcs  # noqa: E402
 from crs_dropped_refs import InputError, id_re, ids_in  # noqa: E402
 
 PENDING = ".pending"
+BASE_COMMIT_FILE = "07_coding/{repo}/work/base-commit.json"
 AREAS = {"DSN": "05_architecture", "CHD": "06_design", "TSP": "09_test-spec"}
 BACKTICK_RE = re.compile(r"`([^`]+)`")
 NOTE_RE = re.compile(r"\s*[（(].*$")
@@ -145,7 +147,7 @@ def other_repo_sps(crs, records: dict, t: Target) -> list:
 # 変更前のコード
 # ---------------------------------------------------------------------------
 
-def _paths_in(cell: str) -> list:
+def paths_in(cell: str) -> list:
     """表のセルのファイルのパス。バッククォートがあればその中だけ、無ければ括弧の注記を除いたもの。"""
     raw = BACKTICK_RE.findall(cell) or [NOTE_RE.sub("", cell)]
     out = []
@@ -170,7 +172,7 @@ def changed_files(lines: list, repo: str, cr: str) -> list:
                 cells.append(row[c_file])
     cells.extend(r["file"] for r in mt.chd_sec4_rows(lines, id_re(cr)))
     # 「{repo}/src/x」と書かれたものを repo からの相対パスに直すところは _export が行う
-    return list(dict.fromkeys(p for c in cells for p in _paths_in(c)))
+    return list(dict.fromkeys(p for c in cells for p in paths_in(c)))
 
 
 def _coding_started(cr_path: Path):
@@ -185,7 +187,7 @@ def _coding_started(cr_path: Path):
     return None if state is None else not state.startswith("⬜")
 
 
-def _repo_dir(cr_path: Path, repo: str) -> tuple:
+def repo_dir(cr_path: Path, repo: str) -> tuple:
     """(repo のフォルダ | None, 変更と数えないフォルダ, 理由 | None)。VCS が git でないときも理由を返す。"""
     config = xddp_config.find_config(cr_path)
     if config is None:
@@ -205,6 +207,24 @@ def _repo_dir(cr_path: Path, repo: str) -> tuple:
     return path, [str(config.parent / bundle["XDDP_DIR"]), bundle["DOCS"]], None
 
 
+def base_commit(cr_path: Path, repo: str) -> tuple:
+    """(工程7 の始めのコミット | None, 理由 | None)。記録のファイル（base-commit.json）があるときに呼ぶ。"""
+    record = cr_path / BASE_COMMIT_FILE.format(repo=repo)
+    try:
+        head = json.loads(record.read_text(encoding="utf-8"))["head"]
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        return None, f"base-commit.json を読めない（{e!r}）"
+    if not isinstance(head, str) or not head:
+        return None, "base-commit.json にコミットが無い"
+    return head, None
+
+
+def without_repo_prefix(file: str, repo: str, known) -> str:
+    """`{repo}/…` と書かれたパスを repo からの相対パスに直す。known はファイルがあるかを返す関数。"""
+    short = file.removeprefix(repo + "/")
+    return short if short != file and not known(file) and known(short) else file
+
+
 def _export(path: Path, rev: str, out: Path, files: list, repo: str) -> tuple:
     """(exit code, 結果, stderr)。変更前に無い `{repo}/…` は、repo 名を除いたパスで確かめ直す。"""
     code, res, err = xddp_vcs.git_export_files(path, rev, out, files)
@@ -213,10 +233,11 @@ def _export(path: Path, rev: str, out: Path, files: list, repo: str) -> tuple:
     if code or not again:
         return code, res, err
     _, res2, _ = xddp_vcs.git_export_files(path, rev, out, again)
-    found = {r["file"]: r for r in res2 if r["status"] == "exported"}
+    known = {r["file"]: r for r in res2 if r["status"] == "exported"}
+    known.update({r["file"]: r for r in res if r["status"] != "new"})
     merged = {}
     for r in res:
-        r = found.get(r["file"].removeprefix(prefix), r) if r["status"] == "new" else r
+        r = known.get(without_repo_prefix(r["file"], repo, known.__contains__), r)
         merged[r["file"]] = r
     return code, list(merged.values()), err
 
@@ -230,18 +251,14 @@ def base_source(t: Target):
         return {"status": "unavailable", "dir": None, "repo_dir": None, "reason": reason, "files": []}
 
     work = t.cr_path / "07_coding" / t.repo / "work"
-    record = work / "base-commit.json"
-    if not record.exists():
+    if not (t.cr_path / BASE_COMMIT_FILE.format(repo=t.repo)).exists():
         if not _coding_started(t.cr_path):
             return None
         return unavailable("工程7 の始めのコミットの記録（base-commit.json）が無い")
-    try:
-        head = json.loads(record.read_text(encoding="utf-8"))["head"]
-    except (OSError, ValueError, KeyError, TypeError) as e:
-        return unavailable(f"base-commit.json を読めない（{e!r}）")
-    if not isinstance(head, str) or not head:
-        return unavailable("base-commit.json にコミットが無い")
-    path, ignore, reason = _repo_dir(t.cr_path, t.repo)
+    head, reason = base_commit(t.cr_path, t.repo)
+    if head is None:
+        return unavailable(reason)
+    path, ignore, reason = repo_dir(t.cr_path, t.repo)
     if path is None:
         return unavailable(reason)
     out = work / "base-src"

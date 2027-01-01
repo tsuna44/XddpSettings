@@ -288,6 +288,7 @@ CHD（変更設計書）がインデックス + UR別内容ファイルに分割
 - `vcs-auto-commit.md` — VCS Auto-Commit: 指定ステップでの自動コミット制御
 - `load-lessons-context.md` — Load Lessons Context: 知見ログの読み込み
 - `run-verification-tools.md` — Run Verification Tools: lint/build/typecheck の実ツール実行
+- `check-chd-scope.md` — Check CHD Scope: 変更ファイルと CHD の照合・設計書に無い変更の一覧・人が選んだファイルの取り消し
 - `load-steering-context.md` — Load Steering Context: project-rulebook.md の読み込み
 - `load-domain-constraints.md` — Load Domain Constraints: ドメイン制約の読み込み
 - `detect-test-framework.md` — Detect Test Framework: テストフレームワーク自動検出

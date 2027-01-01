@@ -105,6 +105,10 @@ Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
 
 ## Step A: Static Verification (per repo)
 
+Read `~/.claude/skills/xddp-common/procedures/check-chd-scope.md`, apply "## Check CHD Scope" with:
+  REPOS: {IMPL_ORDER の全 repo}, CR_PATH: {CR_PATH}, CR: {CR}
+→ let `SCOPE_RESULTS_FILES`, `PENDING_ITEMS`, `SCOPE_NOTE`.
+
 For each `{repo}` in `IMPL_ORDER`:
 (RULEBOOK_CONTEXT はリポジトリごとにループ内でロードする。xddp-07-code Step B と同一スコープ。
 IMPL_ORDER を使用することで、クロスリポジトリ CHD がある場合にインタフェース提供リポジトリが先に検証される。)
@@ -138,6 +142,7 @@ REPO_NAME: {repo}
 CHD_FILES: {CHD_CONTENT_FILES}
 CRS_FILE: {CR_PATH}/03_change-requirements/CRS-{CR}.md
 CODING_MEMO: {CODING_MEMO} (omit if file does not exist)
+SCOPE_RESULTS_FILE: {SCOPE_RESULTS_FILES[repo]}（空文字列の場合は省略）
 TOOL_RESULTS_FILE: {TOOL_RESULTS_FILE}（空文字列の場合は省略）
 TOOL_USAGE_ERROR_DETAIL: {TOOL_USAGE_ERROR_DETAIL}（空文字列の場合は省略。`TOOL_RESULTS_FILE` とは
   相互排他のため両方が同時に渡ることはない。使用法エラー時に Section J が「➖ 未設定」という事実と
@@ -180,6 +185,11 @@ Read the verification report. If NG items exist:
 
 ## Step B: Handle Verification Result
 
+始めに、検証の報告（`VERIFY-{CR}-{repo}.md`）から、次の ⚠️ 要確認 を `SCOPE_NOTE` のその repo の分に足す:
+- 全 repo と cross: A・B・D・E の ⚠️（設計と違う実装）
+- `SCOPE_RESULTS_FILES[repo]` が空文字列の repo: F の ⚠️（設計書に無い変更）
+⚠️ 要確認 は NG に数えない。
+
 まず、対象 repo 全件（Step A が `For each {repo} in IMPL_ORDER` でループした repo 全件）について
 `TOOL_USAGE_ERROR_BY_REPO` を確認し終える（1件目で判定を打ち切らない）。`true` の repo が1件でも
 あれば、該当する repo **全件**分のエラー内容を1回のブロックにまとめて案内し、Step B 全体
@@ -214,9 +224,12 @@ stderr）を直接引用する）:
     CR_PATH: {CR_PATH}, STEP_NUM: 8, STATE: ✅ 完了, DETAIL_STEP: `-`,
     ARTIFACT_LINK: `[08_code-review/](08_code-review/)`
 - Report: `✅ 静的検証が完了しました。次のコマンド → /xddp-09-test {CR}`
+  続けて、`SCOPE_NOTE` が空でなければ、そのまま示す（「要確認」があれば「## Check CHD Scope」の案内を1回だけ添える）。
 
 **If ❌ NG (any repo):**
 - Read NG list and classify each:
+  - **`PENDING_ITEMS` の行の SP の NG**（未実施）: DO NOT fix code. 下の「Design error」と同じ Progress Update と再開の記録の削除を行い、行の一覧（ファイル・理由・SP）を添えて次を案内して止まる（CHD の誤りの案内と、変更を破棄する案内は出さない。ほかの NG があれば、その一覧も添える）:
+    > ❌ 静的検証NG：人の判断を待っていて、まだ実装していないものがあります。`/xddp-07-code {CR}` を再実行してください（どう実装するかを尋ねます）。
   - **Implementation bug** (coding mistake): Fix directly in source code, then re-run `/xddp-08-verify {CR}` for that repo.
   - **Design error** (CHD itself is incorrect): DO NOT fix code. Instruct the user:
     > ❌ 静的検証NG：設計書（CHD）に誤りが検出されました。

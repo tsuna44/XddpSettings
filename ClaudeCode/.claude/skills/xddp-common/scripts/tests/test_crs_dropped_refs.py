@@ -675,5 +675,29 @@ class HelperTestCase(unittest.TestCase):
         self.assertIsNone(mod.bump_version("x"))
 
 
+
+class NoReferenceTcTest(Base):
+    """対応確認項目が「—」の TC は、§4.1 の SP がすべて消えたときだけ消す。"""
+
+    def setUp(self):
+        super().setUp()
+        text = TSP.replace("CHD-CR-T-UR-001.md #9", "—").replace("CHD-CR-T-UR-001.md #8", "—")
+        self.w("09_test-spec/repoA/TSP-CR-T.md", text)
+
+    def test_deleted_only_when_all_sps_are_gone(self):
+        places = {a["location"]: a["kind"] for a in self.scan()["actions"]}
+        self.assertEqual(places.get("§3 TC-006"), "delete")     # SP2 だけ
+        self.assertEqual(places.get("§3 TC-007"), "mention")    # SP1 は残る
+        self.apply([SP2])
+        text = self.r("09_test-spec/repoA/TSP-CR-T.md")
+        self.assertNotIn("TC-006", text)
+        self.assertIn("| TC-007 | t7 | — |", text)
+
+    def test_kept_when_sp_is_not_covered_in_matrix(self):
+        self.w("09_test-spec/repoA/TSP-CR-T.md", self.r("09_test-spec/repoA/TSP-CR-T.md").replace(
+            "| TC-007 | t7", "| TC-008 | t8 | — | - | - | - | ○ | AI |\n| TC-007 | t7"))
+        self.assertNotIn("§3 TC-008", {a["location"] for a in self.scan()["actions"]})
+
+
 if __name__ == "__main__":
     unittest.main()

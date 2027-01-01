@@ -66,15 +66,17 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 GIT_NOT_FOUND_MESSAGE = "git コマンドが見つかりません"
 
 
-def _run_git(args: list, cwd: Path) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True)
+def _run_git(args: list, cwd: Path, env=None) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, env=env)
 
 
 # ---------------------------------------------------------------------------
@@ -319,6 +321,61 @@ def git_changed_files(repo: Path, since, ignore_paths: list) -> tuple:
     if d.returncode != 0 or u.returncode != 0:
         return 1, [], d.stderr or u.stderr
     return 0, sorted(set(_nul_names(d.stdout)) | set(_nul_names(u.stdout))), ""
+
+
+def git_changes_with_renames(repo: Path, since: str, ignore_paths: list) -> tuple:
+    """(exit_code, [{"file", "old"}], stderr)。since から今の作業ツリーまでの変更（未追跡を含む）。
+
+    old は名前を変えたファイルの元の名前（それ以外は None）。消したファイルは file に入れる。パスは repo からの相対パス
+    （`git_changed_files` と違い、repo が git のルートの下のフォルダでも repo から数える）。
+    未追跡のファイルも名前の変更の相手に数えるため、インデックスの写しに `add -N` で足して比べる（利用者のインデックスは変えない）。
+    """
+    if not _rev_exists(repo, since):
+        return 2, [], f"リビジョンが見つかりません: {since}"
+    spec = ["--", ".", *resolve_ignore_pathspecs(repo, ignore_paths)]
+    u = _run_git(["ls-files", "--others", "--exclude-standard", "-z", *spec], repo)
+    idx = _run_git(["rev-parse", "--git-path", "index"], repo)
+    if u.returncode or idx.returncode:
+        return 1, [], u.stderr or idx.stderr
+    untracked = _nul_names(u.stdout)
+    nested = [f for f in untracked if f.endswith("/")]   # 中にある別の git リポジトリ。add -N できない
+    plain = [f for f in untracked if not f.endswith("/")]
+    with tempfile.TemporaryDirectory() as tmp:
+        copy = Path(tmp) / "index"
+        src = repo / idx.stdout.rstrip("\n")
+        if src.exists():
+            shutil.copyfile(src, copy)
+        env = {**os.environ, "GIT_INDEX_FILE": str(copy)}
+        for k in range(0, len(plain), 500):
+            a = _run_git(["--literal-pathspecs", "add", "-N", "--", *plain[k:k + 500]], repo, env)
+            if a.returncode:
+                return 1, [], a.stderr
+        d = _run_git(["diff", "--name-status", "-M", "--relative", "-z", since, *spec], repo, env)
+    if d.returncode:
+        return 1, [], d.stderr
+    out = [{"file": f, "old": None} for f in nested]
+    items = iter(x for x in d.stdout.split("\0") if x)
+    for status in items:
+        first = next(items)
+        if status[0] in "RC":
+            out.append({"file": next(items), "old": first if status[0] == "R" else None})
+        else:
+            out.append({"file": first, "old": None})
+    return 0, sorted(out, key=lambda x: x["file"]), ""
+
+
+def git_tree_files(repo: Path, rev: str) -> tuple:
+    """(exit_code, REV にあるファイルの集合〔repo からの相対パス〕, stderr)。"""
+    r = _run_git(["ls-tree", "-r", "--name-only", "-z", rev], repo)
+    if r.returncode:
+        return 1, set(), r.stderr
+    return 0, {n for n in r.stdout.split("\0") if n}, ""
+
+
+def git_restore_worktree(repo: Path, rev: str, file: str) -> tuple:
+    """(exit_code, stderr)。作業ツリーの1ファイルを REV の内容に戻す（インデックスは変えない）。"""
+    r = _run_git(["--literal-pathspecs", "restore", f"--source={rev}", "--worktree", "--", file], repo)
+    return (1, r.stderr) if r.returncode else (0, "")
 
 
 def git_head(repo: Path, ancestor_rev=None) -> dict:

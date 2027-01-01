@@ -76,6 +76,7 @@ RECORD_DIR = Path("03_change-requirements") / "work" / "crs-deletions"
 CODE_TARGETS_FILE = "code-targets.json"
 KEPT_FILE = "kept.json"
 DEFERRED_FILE = "deferred.json"
+NO_REF = ("—", "-", "ー", "–")   # TSP の対応確認項目に、CHD §7 に対応する行が無いことを表す書き方
 
 
 class InputError(Exception):
@@ -622,8 +623,9 @@ class Analysis:
                         continue
                     tc = cells[0].strip()
                     refs = self._tc_refs(cells[c_ref])
-                    if not refs:
+                    if not refs and cells[c_ref].strip() not in NO_REF:
                         continue
+                    # 参照が無い（「—」。CHD §3 か設計書に無い変更から作った）TC は states が空になり、§4.1 の SP で決める
                     states = [(ref, *self._ref_state(d.repo, ref[0], ref[1])) for ref in refs]
                     dels = [x for x in states if x[1] == "deleted"]
                     exists = [x for x in states if x[1] in ("exists", "unknown")]

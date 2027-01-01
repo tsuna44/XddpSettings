@@ -231,7 +231,40 @@ Wait for completion. If the agent reports CHD Before/After discrepancies, relay 
 
 Update per-repo progress table: `| {repo} | ✅ 完了 | {TODAY} |`
 
+## Step A2: 「未実施」の確認
+
+全 repo のコーディングの後（`code:{repo}` が `done` で飛ばした repo も含む）、`IMPL_ORDER` の repo ごとに Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/chd_scope_check.py check --cr-path {CR_PATH} --cr {CR} --repo {repo}` → `pending`（コーディングメモの「未実施（人の判断が必要）」の行）。
+終了コードが 0 でない repo は、コーディングメモの「## 設計書に無い変更」を読んで、その行を拾う。
+全 repo で1件も無ければ、Step B へ進む。
+
+あれば、全 repo 分を1回にまとめて示し、答えを待つ:
+> ⚠️ 実装するには要求かリポジトリ間の約束を変える必要があると AI が判断し、実装していないものがあります。行ごとに選んでください。
+> | # | リポジトリ | ファイル | 理由 | 対応する SP |
+> 1. 要求・約束を変えずに実装する（どう実装するかを書いてください）
+> 2. 要求・約束を変える（工程7 を差し戻して止まります）
+
+先に `1` の行を実装する。その行がある repo ごとに、Step A のその repo の手順をもう一度行う（単位 `code:{repo}` は「取り消す範囲」の表のとおり取り消してから `begin` する）。coder には次を足す:
+```
+CONTINUE_PARTIAL: true
+HUMAN_DECISIONS: {その repo の行ごとの、ファイル・理由・SP・人が書いた方針}
+```
+終わったら、その repo の `check` をやり直す。`2` と答えた行のほかに `pending` が残っていれば、残った行をもう一度尋ねる。
+
+`2` の行が1件でもあれば:
+- Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Progress Update" with:
+    CR_PATH: {CR_PATH}, STEP_NUM: 7, STATE: 🔁 差し戻し
+- 再開の記録を消す。Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_resume.py clear --cr-path {CR_PATH} --step 7`（失敗したら stderr を ⚠️ で示して続ける）
+- `2` の行の一覧を添えて、次を案内して止まる:
+  > 🔁 要求か約束を変えてから、`/xddp-07-code {CR}` を再実行してください。
+  > - 要求を変える: `{CR_PATH}/03_change-requirements/review/03_change-requirements-review.md` の「2. 指摘事項と対応内容」に、変える内容を `⬜ 未対応` の行で足してから `/xddp-revise {CR} req` を実行する（未対応の行が無いと止まるため）
+  > - リポジトリ間の約束を変える: cross の DSN の「3. インタフェース設計」（順序が変わるなら「4. 実装依存順序」も）を直し、`/xddp-06-design {CR}` で cross の CHD を作り直す（CHD だけを直しても、工程6 が DSN から作り直すと元に戻るため）
+
 ## Step B: Static Verification (per repo)
+
+Read `~/.claude/skills/xddp-common/procedures/check-chd-scope.md`, apply "## Check CHD Scope" with:
+  REPOS: {IMPL_ORDER の全 repo。Step C からやり直すときは、その repo だけ}, CR_PATH: {CR_PATH}, CR: {CR}
+→ let `SCOPE_RESULTS_FILES`, `PENDING_ITEMS`, `SCOPE_NOTE`.
+（検証を飛ばす repo も照らす。報告の一覧に要るため）
 
 （全 repo を飛ばすときは、次の2つの Progress Update を行わない）
 
@@ -275,6 +308,7 @@ REPO_NAME: {repo}
 CHD_FILES: {CHD_CONTENT_FILES}
 CRS_FILE: {CR_PATH}/03_change-requirements/CRS-{CR}.md
 CODING_MEMO: {CR_PATH}/07_coding/CODING-{CR}-{repo}.md
+SCOPE_RESULTS_FILE: {SCOPE_RESULTS_FILES[repo]}（空文字列の場合は省略）
 TOOL_RESULTS_FILE: {TOOL_RESULTS_FILE}（空文字列の場合は省略）
 TOOL_USAGE_ERROR_DETAIL: {TOOL_USAGE_ERROR_DETAIL}（空文字列の場合は省略。`TOOL_RESULTS_FILE` とは
   相互排他のため両方が同時に渡ることはない。使用法エラー時に Section J が「➖ 未設定」という事実と
@@ -328,6 +362,11 @@ Update per-repo progress table: `| cross/検証 | ✅ 完了 | {TODAY} |` (even 
 
 ## Step C: Handle Verification Result
 
+始めに、検証の報告（`VERIFY-{CR}-{repo}.md`）から、次の ⚠️ 要確認 を `SCOPE_NOTE` のその repo の分に足す（検証を飛ばした repo は、前の報告から足す）:
+- 全 repo と cross: A・B・D・E の ⚠️（設計と違う実装）
+- `SCOPE_RESULTS_FILES[repo]` が空文字列の repo: F の ⚠️（設計書に無い変更）
+⚠️ 要確認 は NG に数えない。
+
 （検証を飛ばした repo・cross は合格として扱う。`TOOL_USAGE_ERROR_BY_REPO` = false、`TOOL_ALL_PASS_BY_REPO` = true とみなす）
 
 まず、対象 repo 全件（Step B が `For each {repo} in IMPL_ORDER` でループした repo 全件）について
@@ -380,7 +419,8 @@ stderr）を直接引用する）:
 
 **If ❌ NG (any repo):**
 - Read NG list and classify each:
-  - **Implementation bug** (coding mistake): Fix directly in source code, then re-run Step B for that repo（続けて、HAS_CROSS なら Step B-cross も行う。`verify:cross` が取り消されるため）.
+  - **`PENDING_ITEMS` の行の SP の NG**（未実施）: 下の2つに分類せず、コードを直さない。Step A2 に戻る。
+  - **Implementation bug** (coding mistake): Fix directly in source code（直すために CHD に無い変更をしたら、コーディングメモの「## 設計書に無い変更」に理由と SP を足す）, then re-run Step B for that repo（続けて、HAS_CROSS なら Step B-cross も行う。`verify:cross` が取り消されるため）.
   - **Design error** (CHD itself is incorrect): DO NOT fix code. Instruct the user:
     > ❌ 静的検証NG：設計書（CHD）に誤りが検出されました。
     > `{CR_PATH}/08_code-review/VERIFY-{CR}-{repo}.md` の NG 内容を確認し、
@@ -410,3 +450,4 @@ stderr）を直接引用する）:
 ## Step D: Report in Japanese
 
 Step -0.5 の `PROPAGATION_NOTE`（`propagation` に残した値。無ければ、この実行で得た値）が空でなければ、そのまま示す。
+`SCOPE_NOTE` が空でなければ、そのまま示す（「要確認」があれば「## Check CHD Scope」の案内を1回だけ添える）。
