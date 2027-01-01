@@ -54,3 +54,4 @@ Senior Software Developer: Verifies logical correctness of Before/After code in 
 2. 「変更種別」（`追加`／`変更`／`削除`）と「breaking」（`true`／`false`）が、すべての行で埋まっているか
 3. 「## 1. 実装依存関係」の提供リポジトリ・消費リポジトリが、`REPOS:` のキーか
 4. 次工程の受け取り: 各インタフェースの変更が、提供・消費のリポジトリの CHD とテスト仕様書（TSP）で確かめられる粒度で書かれているか
+5. cross の DSN の「### 3.1」で `扱う` の SP に関わるインタフェースが、「## 2. インタフェース変更サマリ」にすべてあり、内容が DSN の「3.」と合っているか

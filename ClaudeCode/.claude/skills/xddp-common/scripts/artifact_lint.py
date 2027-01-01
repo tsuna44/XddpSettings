@@ -55,6 +55,10 @@ xddp-reviewer（AIレビュアー）へ渡す前段の機械検査。検出の�
   0 件なら I3 は warning 1 件、CR のフォルダ（`03_change-requirements/` を持つ、いちばん近い親）が無ければ I3 は `checks_skipped`。
   見ないもの: Mermaid 以外のコードブロック、L13 が見る構造上の位置（I1）、「変更履歴」の節と CRS の変更履歴に出る ID（I3。消した ID は
   `crs_dropped_refs.py` が受け持つ）、要求書（`01_requirements/` 直下の `.md`）に出る ID（I1・I3）、他の CR の ID（I3）。
+- cross DSN の「### 3.1. SP との対応」（`cross_scope`）: `--doc-type DSN` で、親フォルダが `cross` のときのみ実施する。
+  X1＝CRS の SP の行が表に無い（節・表・列・SP の行が1つも無いときは1件にまとめる）。X2＝「扱い」が `扱う`・`及ぶと確認できず` の
+  どちらでもない、または同じ SP の行の扱いが食い違う。X3＝「インタフェース・理由」が空、またはセル全体が `{…}` のまま。
+  いずれも warning。CRS の SP を列挙できなければ X1 は `checks_skipped`。表の読み取りは `md_tables.cross_scope_rows`。
 
 完全な YAML パーサ・Mermaid パーサの再実装はしない（標準ライブラリのみという制約、および
 「構文が明白に壊れた図/フロントマターが人レビューまで流れる」大半のケースを止めることが目的のため）。
@@ -90,6 +94,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import crs_model  # noqa: E402
 import docs_layout  # noqa: E402
 import impact_hypotheses  # noqa: E402
+import md_tables  # noqa: E402
 
 EXIT_CROSS_MISSING = 3
 STEP4A_TABLE_HEADING = "## 工程4a スペックアウト進捗（リポジトリ別）"   # xddp-04-specout/SKILL.md Step 0.6 が書く
@@ -110,6 +115,9 @@ KEY_LINE_RE = re.compile(r"^([A-Za-z0-9_-]+):(.*)$")
 CRS_H7_MARKER_RE = re.compile(r"^####### ")            # H7 検出用（H1〜H6 だけを使うので不在であるべき。L12）
 CRS_GROUP_NAME_RE = re.compile(r"^＜.+＞$")
 CRS_NOISE_TERMS = ("等", "その他", "T.B.D.", "TBD", "etc")
+# ── cross DSN の「### 3.1. SP との対応」──
+CROSS_SCOPE_SP_RE = re.compile(r"[A-Za-z0-9_.-]*SP-\d+-\d+\.\d+")   # CR のフォルダの外の成果物で使う
+PLACEHOLDER_CELL_RE = re.compile(r"^\{[^{}]*\}$")
 CRS_SPLIT_AXES = {"時系列分割", "構成分割", "状態分割", "共通分割"}
 
 
@@ -1116,6 +1124,42 @@ def _lint_ids(lines: list, doc_type: str, path: Path) -> dict:
     return {"applicable": True, "issues": issues, "checks_skipped": skipped}
 
 
+def _lint_cross_scope(lines: list, doc_type: str, path: Path) -> dict:
+    """cross DSN の「### 3.1. SP との対応」の検査（X1〜X3）。cross DSN 以外では applicable=False。"""
+    path = path.resolve()
+    if doc_type != "DSN" or path.parent.name != "cross":
+        return {"applicable": False}
+    issues, skipped = [], []
+
+    def add(check, ident, message):
+        issues.append({"check": check, "level": "warning", "id": ident, "message": message})
+
+    ctx = _id_context(path)
+    rows = md_tables.cross_scope_rows(lines, ctx["full_re"] or CROSS_SCOPE_SP_RE)
+    sps = sorted(i for i in ctx["crs_ids"] if re.search(r"-SP-[\d.-]+$", i))
+    if not sps:
+        skipped.append({"check": "X1", "applicable": False, "reason": "CRS が無い、または SP を列挙できない"})
+    elif not rows:
+        add("X1", "", "「### 3.1. SP との対応」に SP の行が無い（節・表・列が無い場合を含む）。CRS の全 SP（"
+                      f"{len(sps)} 件）を1行ずつ書く")
+    else:
+        for sp in sorted(set(sps) - {r["sp_id"] for r in rows}):
+            add("X1", sp, f"CRS の SP「{sp}」が「### 3.1. SP との対応」に無い")
+    scopes = {}
+    for r in rows:
+        sp, at = r["sp_id"], f"（L{r['line'] + 1}）"
+        scopes.setdefault(sp, set()).add(r["scope"])
+        if r["scope"] not in (md_tables.SCOPE_HANDLED, md_tables.SCOPE_UNCONFIRMED):
+            add("X2", sp, f"「{sp}」の「扱い」が「{md_tables.SCOPE_HANDLED}」「{md_tables.SCOPE_UNCONFIRMED}」の"
+                          f"どちらでもない: 「{r['scope']}」{at}")
+        if not r["note"] or PLACEHOLDER_CELL_RE.match(r["note"]):
+            add("X3", sp, f"「{sp}」の「インタフェース・理由」が書かれていない{at}")
+    for sp, vals in scopes.items():
+        if len(vals) > 1:
+            add("X2", sp, f"「{sp}」の行が複数あり、「扱い」が食い違う")
+    return {"applicable": True, "issues": issues, "checks_skipped": skipped}
+
+
 def lint_file(path: Path, doc_type: str) -> dict:
     if not path.exists():
         _err(f"ファイルが見つかりません: {path}")
@@ -1130,6 +1174,7 @@ def lint_file(path: Path, doc_type: str) -> dict:
         "ana": _lint_ana(lines, doc_type),
         "spo": _lint_spo(lines, doc_type, path),
         "ids": _lint_ids(lines, doc_type, path),
+        "cross_scope": _lint_cross_scope(lines, doc_type, path),
     }
 
 

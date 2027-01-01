@@ -15,6 +15,10 @@ TM の行の作り直し（tm-sync）も行う。共通プロシージャ
   tsp:{repo}・tsp:cross  `09_test-spec/{repo}/TSP-{CR}.md`・`09_test-spec/cross/TSP-{CR}-cross.md` の §4.1 の SP の行
                          （その行で ○ の TC）と、ほかの ID を含む行
   code:{repo}            chd:{repo} の §4 の行のうち変更ファイルが `-` でないもの。code:{repo} の記録があるときだけ見る
+  cross DSN の「### 3.1. SP との対応」の表の扱いで、cross の場所が変わる:
+    `扱う`              chd:cross に ID の行が無ければ、表のその行（location は `DSN §3.1`）を場所にする
+    `及ぶと確認できず`  dsn:cross の場所に、表の行を数えない
+    表に無い・値が決まり以外・同じ SP の行の扱いが食い違うときは、表を使わない
 
 SP の本文: CRS「## 2.」の SP の行（`- **{SP-ID}**: タイトル`。コロンは半角・全角）から、次の SP の行・見出し・仕様グループの
 太字行（`**＜…＞**`）・水平線（`---`）の手前まで。備考・懸念・検討事項・ステータスの項目の行と、その続きの行を除く。
@@ -25,16 +29,23 @@ SP の本文: CRS「## 2.」の SP の行（`- **{SP-ID}**: タイトル`。コ�
   unrecorded_consumers  下流（ファイル）があって記録が1件も無い
   unrecorded            下流の記録はあるが、場所のある SP の記録が無い
   今の CRS に無い SP（消えた ID）は見ない。
+  cross_unconfirmed     人に尋ねず、知らせるだけの SP。表の扱いが `及ぶと確認できず` で、記録の sha が今の sha と違い、
+                        dsn:cross・chd:cross は場所が無いもの、tsp:cross は §4.1 に行があって ○ の TC が無いもの。
+                        rewritten には入れない。記録が無ければ、場所が無くても unrecorded に入れる
 
 歯止め: CRS が無い・「## 2.」が無い・CR プレフィクスを欠く ID がある・SP が0件のとき、終了コード 1 で止まる
 （`crs_dropped_refs.read_crs_ids` と同じ）。
 
 記録（`{CR_PATH}/03_change-requirements/work/crs-rewrites/`）:
-  records.json   {"consumers": {下流: {SP: {"sha", "step", "date"[, "no_change": true]}}}, "texts": {sha: [本文の生の行]}}
+  records.json   {"consumers": {下流: {SP: {"sha", "step", "date"[, "no_change": true]
+                 [, "unconfirmed_from": sha]}}}, "texts": {sha: [本文の生の行]}}
                  no_change は、人が「直す必要はない」と答えた印（record --no-change）か、上流のその印を写したもの
                  （record --from Y --carry-no-change。Y の記録に印があり、写した版が写し元の版と同じ SP だけ）。
                  どちらも付けない record は印を消す。
                  `review_context.py` が AI レビュアーに渡す。scan は見ない
+                 unconfirmed_from は、尋ねずに知らせて記録を進めた印（record --unconfirmed）。値は進める前の sha。
+                 表の扱いが `扱う` に変わると、scan は sha の代わりにこの版と今の CRS を比べる（人が表を直せば、もう一度
+                 挙がる）。record --from は、写した版の印も写す。ほかの record・origins は印を消す
   deferred.json  人が今は見送った [{"consumer", "sp_id", "sha", "step", "date"}]。sha が今の本文と違えば効かない
   origins.json   プロシージャが書く根拠（origins --origins に渡す）
   {TODAY}-{連番}/ 書き換える前のファイルの写し（backup・tm-sync。CR フォルダからの相対パスのまま）
@@ -47,7 +58,7 @@ SP の本文: CRS「## 2.」の SP の行（`- **{SP-ID}**: タイトル`。コ�
 Usage:
   python3 crs_rewritten_refs.py scan --cr-path C --cr CR --repos r1,r2[,cross]
   python3 crs_rewritten_refs.py record --cr-path C --cr CR --consumer X [--sp-ids SP1,SP2]
-      [--no-change | --from Y [--carry-no-change]] --step S --today D
+      [--no-change | --from Y [--carry-no-change] | --unconfirmed] --step S --today D
   python3 crs_rewritten_refs.py origins --cr-path C --cr CR --repos r1,r2 --origins FILE [--with-code] --step S --today D
   python3 crs_rewritten_refs.py defer --cr-path C --cr CR --consumer X --sp-ids SP1,SP2 --step S --today D
   python3 crs_rewritten_refs.py backup --cr-path C --files F1,F2 --today D
@@ -57,10 +68,14 @@ Usage:
 Output（stdout に JSON 1オブジェクト）:
   scan: {"ok": true, "rewritten": [{"sp_id", "title", "current_text", "versions": [{"recorded_text", "diff",
          "consumers": [{"consumer", "places", "deferred"}]}]}], "unrecorded": [{"consumer", "sp_ids"}],
-         "unrecorded_consumers": [...]}
+         "unrecorded_consumers": [...],
+         "cross_unconfirmed": [{"sp_id", "title", "note", "consumers": [{"consumer", "places", "diff"}]}]}
+    note は cross DSN の表の「インタフェース・理由」
   record: {"ok": true, "consumer", "recorded": [...], "from_missing": [...], "from_no_place": [...]}
     どちらも写さずに今の CRS の本文を記録した SP。from_missing は写し元に記録が無い SP、from_no_place は写し元が
     `chd:{repo}`（chd:cross を除く）で、記録はあるがその CHD に場所が無い SP（CHD の内容ファイルが無ければ写す）
+    --unconfirmed は、記録の sha が今の sha と違う SP だけを今の版に進め（recorded）、unconfirmed_from を付けて
+    no_change を消す。既に unconfirmed_from があれば値を変えない。sha が同じ SP・記録の無い SP は変えない
   origins: {"ok": true, "recorded": [{"consumer", "sp_id"}], "unparsed": [{"sp_id", "origin"}],
             "skipped_unrecorded": [{"consumer", "sp_id"}], "skipped_not_in_crs": [...]}
   defer: {"ok": true, "deferred": [{"consumer", "sp_id"}]}
@@ -245,9 +260,36 @@ def do_record(crs: Crs, records: dict, deferred: list, consumer: str, sp_ids: li
         up = src.get(sp, {})
         if no_change or (carry_no_change and up.get("no_change") is True and up.get("sha") == sha):
             cons[sp]["no_change"] = True
+        if up.get("unconfirmed_from") and up.get("sha") == sha:
+            cons[sp]["unconfirmed_from"] = up["unconfirmed_from"]
         recorded.append(sp)
-    deferred[:] = [d for d in deferred if not (d.get("consumer") == consumer and d.get("sp_id") in recorded)]
+    _clear_deferred(deferred, consumer, recorded)
     return {"recorded": recorded, "from_missing": from_missing, "from_no_place": from_no_place}
+
+
+def do_record_unconfirmed(crs: Crs, records: dict, deferred: list, consumer: str, sp_ids: list,
+                          step: str, today: str) -> dict:
+    """尋ねずに知らせた SP の記録を今の版に進め、進める前の版を unconfirmed_from に残す。"""
+    cons = records["consumers"].get(consumer, {})
+    recorded = []
+    for sp in sp_ids:
+        if sp not in crs.bodies or sp not in cons:
+            continue
+        sha = crs.sha(sp)
+        if cons[sp]["sha"] == sha:
+            continue
+        base = cons[sp].get("unconfirmed_from") or cons[sp]["sha"]
+        records["texts"].setdefault(sha, crs.bodies[sp]["text"])
+        cons[sp] = {"sha": sha, "step": step, "date": today}
+        if base != sha:      # 最初の版の本文に戻ったときは、印を残さない
+            cons[sp]["unconfirmed_from"] = base
+        recorded.append(sp)
+    _clear_deferred(deferred, consumer, recorded)
+    return {"recorded": recorded, "from_missing": [], "from_no_place": []}
+
+
+def _clear_deferred(deferred: list, consumer: str, sp_ids: list) -> None:
+    deferred[:] = [d for d in deferred if not (d.get("consumer") == consumer and d.get("sp_id") in sp_ids)]
 
 
 # ---------------------------------------------------------------------------
@@ -285,6 +327,10 @@ class Consumers:
         self.files = {}          # consumer -> [(Path, lines)]
         self.code_rows = {}      # repo -> [(rel, row)]
         cp = cr_path
+        self.scope_file = cp / "05_architecture" / "cross" / f"DSN-{cr}-cross.md"
+        self.scope_lines = _read_lines(self.scope_file) if self.scope_file.is_file() else []
+        self.scope = mt.cross_scope(self.scope_lines, self.rx)     # SP -> cross DSN の表の行
+        self.scope_row_nums = {r["line"] for r in mt.cross_scope_rows(self.scope_lines, self.rx)}
         design = cp / "06_design"
         for repo in repos:
             arch = cp / "05_architecture" / repo
@@ -325,9 +371,30 @@ class Consumers:
             elif kind == "tsp":
                 out.extend(self._tsp_places(rel, lines, sp))
             else:
+                skip = (self.scope_row_nums if consumer == "dsn:cross" and f == self.scope_file
+                        and self.scope_of(sp) == mt.SCOPE_UNCONFIRMED else frozenset())
                 out.extend({"file": rel, "location": "本文", "line": k + 1, "text": lines[k].strip()}
-                           for k in _lines_with(lines, sp))
+                           for k in _lines_with(lines, sp, skip=skip))
+        if not out and consumer == "chd:cross" and self.scope_of(sp) == mt.SCOPE_HANDLED:
+            k = self.scope[sp]["line"]
+            out.append({"file": _rel(self.cr_path, self.scope_file), "location": "DSN §3.1", "line": k + 1,
+                        "text": self.scope_lines[k].strip()})
         return out
+
+    def scope_of(self, sp: str):
+        """cross DSN の表の扱い（表に無い・使えない行なら None）。"""
+        return self.scope[sp]["scope"] if sp in self.scope else None
+
+    def notice_only(self, consumer: str, sp: str, places: list) -> bool:
+        """書き換わっても人に尋ねず、知らせるだけにする（下流, SP）か。"""
+        if self.scope_of(sp) != mt.SCOPE_UNCONFIRMED:
+            return False
+        if consumer in ("dsn:cross", "chd:cross"):
+            return not places
+        if consumer == "tsp:cross":
+            rows = [p for p in places if p["location"] == "§4.1"]
+            return bool(rows) and not any(p["tcs"] for p in rows)
+        return False
 
     def _chd_places(self, rel: str, lines: list, sp: str) -> list:
         out = []
@@ -397,6 +464,7 @@ def scan(cr_path: Path, cr: str, repos: list) -> dict:
     deferred = load_deferred(cr_path)
     cons = Consumers(cr_path, cr, repos, records)
     rewritten = {}
+    unconfirmed = {}
     unrecorded = []
     unrecorded_consumers = []
     for c in cons.names():
@@ -407,14 +475,23 @@ def scan(cr_path: Path, cr: str, repos: list) -> dict:
         missing = []
         for sp in crs.sps:
             places = cons.places(c, sp)
-            if not places:
+            notice = cons.notice_only(c, sp, places)
+            if not places and not notice:
                 continue
             if sp not in rec:
                 missing.append(sp)
                 continue
             old_sha = rec[sp]["sha"]
+            if c.endswith(":cross") and cons.scope_of(sp) == mt.SCOPE_HANDLED:
+                old_sha = rec[sp].get("unconfirmed_from") or old_sha
             cur_sha = crs.sha(sp)
             if old_sha == cur_sha:
+                continue
+            if notice:
+                item = unconfirmed.setdefault(sp, {"sp_id": sp, "title": crs.bodies[sp]["title"],
+                                                   "note": cons.scope[sp]["note"], "consumers": []})
+                item["consumers"].append({"consumer": c, "places": places,
+                                          "diff": _diff(records["texts"].get(old_sha, []), crs.bodies[sp]["text"])})
                 continue
             is_def = any(d.get("consumer") == c and d.get("sp_id") == sp and d.get("sha") == cur_sha
                          for d in deferred)
@@ -433,7 +510,8 @@ def scan(cr_path: Path, cr: str, repos: list) -> dict:
         item = rewritten[sp]
         item["versions"] = list(item["versions"].values())
         out.append(item)
-    return {"ok": True, "rewritten": out, "unrecorded": unrecorded, "unrecorded_consumers": unrecorded_consumers}
+    return {"ok": True, "rewritten": out, "unrecorded": unrecorded, "unrecorded_consumers": unrecorded_consumers,
+            "cross_unconfirmed": [unconfirmed[sp] for sp in sorted(unconfirmed)]}
 
 
 def cmd_scan(args) -> None:
@@ -462,9 +540,12 @@ def cmd_record(args) -> None:
     records = load_records(cr_path)
     deferred = load_deferred(cr_path)
     sp_ids = _split(args.sp_ids) if args.sp_ids else list(crs.sps)
-    res = do_record(crs, records, deferred, args.consumer, sp_ids, args.from_consumer,
-                    args.step, args.today, args.no_change, args.carry_no_change,
-                    _no_place_sps(cr_path, args.cr, crs, records, args.from_consumer))
+    if args.unconfirmed:
+        res = do_record_unconfirmed(crs, records, deferred, args.consumer, sp_ids, args.step, args.today)
+    else:
+        res = do_record(crs, records, deferred, args.consumer, sp_ids, args.from_consumer,
+                        args.step, args.today, args.no_change, args.carry_no_change,
+                        _no_place_sps(cr_path, args.cr, crs, records, args.from_consumer))
     save_records(cr_path, records)
     save_deferred(cr_path, deferred)
     _out({"ok": True, "consumer": args.consumer, **res})
@@ -864,6 +945,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--from", dest="from_consumer", default=None)
     p.add_argument("--no-change", action="store_true")
     p.add_argument("--carry-no-change", action="store_true")
+    p.add_argument("--unconfirmed", action="store_true")
     p.add_argument("--step", required=True)
     p.add_argument("--today", required=True)
     p.set_defaults(func=cmd_record)
@@ -919,6 +1001,8 @@ def main(argv=None) -> int:
             parser.error("--no-change と --from は同時に使えません")
         if args.carry_no_change and not args.from_consumer:
             parser.error("--carry-no-change には --from が要ります")
+        if args.unconfirmed and (args.no_change or args.from_consumer):
+            parser.error("--unconfirmed は --no-change・--from と同時に使えません")
     try:
         args.func(args)
     except InputError as e:

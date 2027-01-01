@@ -184,6 +184,7 @@ Generate `{CR_PATH}/06_design/cross/CHD-{CR}-cross.md` (write directly, not via 
 - Read `~/.claude/skills/xddp-06-design/templates/06_change-design-document-cross-template.md` and write
   every section of the template（節の構成・表の列・「変更種別」の値〔`追加`／`変更`／`削除`〕はテンプレートのとおりにする）.
   「## 1. 実装依存関係」「## 2. インタフェース変更サマリ」は、cross/DSN の「## 3. インタフェース設計」「## 4. 実装依存順序」から作る.
+  cross/DSN の「### 3.1. SP との対応」で `扱う` の SP に関わるインタフェースを、漏れなく入れる。内容は cross/DSN の「3.」から取り、CRS から補わない（SP の表は CHD に写さない）.
 - If `CROSS_RULEBOOK_CONTEXT` is non-empty: apply its interface change conventions
   （project-rulebook-cross.md「API バージョニング規約」・「インタフェース変更手順」）
   when filling in「## 2. インタフェース変更サマリ」（breaking 判定含む）.

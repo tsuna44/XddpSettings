@@ -539,6 +539,190 @@ class OriginsTest(Base):
         self.assertEqual(self.scan()["unrecorded_consumers"], ["chd:repo-a"])
 
 
+DSN_CROSS = "05_architecture/cross/DSN-CR-T-cross.md"
+CHD_CROSS = "06_design/cross/CHD-CR-T-cross.md"
+TSP_CROSS = "09_test-spec/cross/TSP-CR-T-cross.md"
+
+
+class CrossScopeTest(Base):
+    """cross DSN の「### 3.1. SP との対応」の扱いによる場所・知らせ・記録。"""
+
+    def dsn(self, *rows, body="本文"):
+        table = "\n".join(f"| {sp} | {scope} | 理由 {sp[-3:]} |" for sp, scope in rows)
+        self.write(DSN_CROSS, f"# DSN\n\n## 3. インタフェース設計\n\n{body}\n\n### 3.1. SP との対応\n\n"
+                              f"| SP ID | 扱い | インタフェース・理由 |\n|---|---|---|\n{table}\n\n## 4. 順序\n")
+
+    def setup_cross(self, scope, body="本文", chd_body="本文", tsp=None):
+        self.dsn((SP1, scope), body=body)
+        self.write(CHD_CROSS, f"# CHD\n\n{chd_body}\n")
+        names = ["dsn:cross", "chd:cross"]
+        if tsp is not None:
+            self.write(TSP_CROSS, tsp)
+            names.append("tsp:cross")
+        for c in names:
+            self.record(c)
+
+    def tsp(self, mark):
+        return (f"# TSP\n\n{SP1} は対象外\n\n### 4.1 SP網羅マトリックス\n\n| SP番号 | SP概要 | TC-001 | 網羅状況 |\n"
+                f"|---|---|---|---|\n| {SP1} | a | {mark} | - |\n")
+
+    def change(self, value="20"):
+        self.set_crs(sp1_after=f"値を {value} にする")
+
+    def rew(self, out=None):
+        return sorted(c for c, sp in self.rewritten(out or self.scan("cross")) if sp == SP1)
+
+    def notices(self, out=None):
+        return [(u["sp_id"], sorted(c["consumer"] for c in u["consumers"]))
+                for u in (out or self.scan("cross"))["cross_unconfirmed"]]
+
+    def advance(self, *consumers):
+        for c in consumers:
+            self.record(c, "--sp-ids", SP1, "--unconfirmed")
+
+    def entry(self, consumer, sp=SP1):
+        return mod.load_records(self.cp)["consumers"][consumer].get(sp)
+
+    def test_handled_without_id_in_chd(self):
+        self.setup_cross("扱う")
+        self.change()
+        out = self.scan("cross")
+        self.assertEqual(self.rew(out), ["chd:cross", "dsn:cross"])
+        self.assertEqual(out["cross_unconfirmed"], [])
+        place, = self.rewritten(out)[("chd:cross", SP1)]["places"]
+        self.assertEqual((place["file"], place["location"]), (DSN_CROSS, "DSN §3.1"))
+        self.assertIn(SP1, (self.cp / DSN_CROSS).read_text(encoding="utf-8").split("\n")[place["line"] - 1])
+
+    def test_handled_with_id_in_chd_uses_own_place(self):
+        self.setup_cross("扱う", chd_body=f"{SP1} を変える")
+        self.change()
+        place, = self.rewritten(self.scan("cross"))[("chd:cross", SP1)]["places"]
+        self.assertEqual((place["file"], place["location"]), (CHD_CROSS, "本文"))
+
+    def test_unconfirmed_is_noticed_not_asked(self):
+        self.setup_cross("及ぶと確認できず")
+        self.assertEqual(self.notices(), [])
+        self.change()
+        out = self.scan("cross")
+        self.assertEqual((self.rew(out), self.notices(out)), ([], [(SP1, ["chd:cross", "dsn:cross"])]))
+        u, = out["cross_unconfirmed"]
+        self.assertEqual((u["title"], u["note"]), ("一つめの仕様", "理由 010"))
+        self.assertTrue(any("20" in d and d.startswith("+") for d in u["consumers"][0]["diff"]))
+        self.advance("dsn:cross", "chd:cross")
+        out = self.scan("cross")
+        self.assertEqual((self.rew(out), self.notices(out)), ([], []))
+
+    def test_unconfirmed_with_id_in_body_is_asked(self):
+        self.setup_cross("及ぶと確認できず", body=f"{SP1} の値", chd_body=f"{SP1} の値")
+        self.change()
+        out = self.scan("cross")
+        self.assertEqual((self.rew(out), self.notices(out)), (["chd:cross", "dsn:cross"], []))
+        place, = self.rewritten(out)[("dsn:cross", SP1)]["places"]      # 表の行は数えない
+        self.assertEqual(place["text"], f"{SP1} の値")
+
+    def test_tsp_cross(self):
+        for mark, asked in (("", False), ("○", True)):
+            with self.subTest(mark=mark):
+                self.set_crs()
+                self.setup_cross("及ぶと確認できず", tsp=self.tsp(mark))
+                self.change()
+                out = self.scan("cross")
+                self.assertEqual("tsp:cross" in self.rew(out), asked)
+                self.assertEqual("tsp:cross" in self.notices(out)[0][1], not asked)
+
+    def test_tsp_cross_without_matrix_row_is_asked(self):
+        self.setup_cross("及ぶと確認できず", tsp=f"# TSP\n\n{SP1} は対象外\n")
+        self.change()
+        self.assertEqual(self.rew(), ["tsp:cross"])
+
+    def test_unusable_rows_keep_old_behavior(self):
+        for rows in ([(SP2, "扱う")], [(SP1, "影響なし")], [(SP1, "扱う"), (SP1, "及ぶと確認できず")]):
+            with self.subTest(rows=rows):
+                self.set_crs()
+                self.setup_cross("扱う")
+                self.dsn(*rows)
+                self.change()
+                out = self.scan("cross")
+                self.assertEqual(self.rew(out), ["dsn:cross"] if rows[0][0] == SP1 else [])
+                self.assertEqual(out["cross_unconfirmed"], [])
+
+    def test_repo_consumers_are_not_affected(self):
+        self.setup_cross("及ぶと確認できず")
+        self.add_chd("repo-a")
+        self.record("chd:repo-a")
+        self.change()
+        self.assertEqual(self.rew(self.scan("repo-a,cross")), ["chd:repo-a"])
+
+    def test_unconfirmed_without_record_is_unrecorded(self):
+        self.setup_cross("及ぶと確認できず")
+        data = mod.load_records(self.cp)
+        for c in ("dsn:cross", "chd:cross"):
+            del data["consumers"][c][SP1]
+        mod.save_records(self.cp, data)
+        out = self.scan("cross")
+        self.assertEqual(out["unrecorded"], [{"consumer": "chd:cross", "sp_ids": [SP1]},
+                                             {"consumer": "dsn:cross", "sp_ids": [SP1]}])
+        self.assertEqual(out["cross_unconfirmed"], [])
+
+    def test_table_changed_to_handled_is_asked_from_first_version(self):
+        self.setup_cross("及ぶと確認できず")
+        for v in ("20", "30"):
+            self.change(v)
+            self.advance("dsn:cross", "chd:cross")
+        self.dsn((SP1, "扱う"))
+        out = self.scan("cross")
+        self.assertEqual(self.rew(out), ["chd:cross", "dsn:cross"])
+        diff = "\n".join(out["rewritten"][0]["versions"][0]["diff"])
+        self.assertIn("10", diff)
+        self.assertIn("30", diff)
+        self.record("dsn:cross", "--sp-ids", SP1)
+        self.record("chd:cross", "--sp-ids", SP1, "--no-change")
+        self.assertNotIn("unconfirmed_from", self.entry("dsn:cross"))
+        self.assertNotIn("unconfirmed_from", self.entry("chd:cross"))
+        self.assertEqual(self.rew(), [])
+
+    def test_record_unconfirmed_changes_only_old_records(self):
+        self.setup_cross("及ぶと確認できず")
+        before = mod.load_records(self.cp)["consumers"]["dsn:cross"]
+        self.assertEqual(self.record("dsn:cross", "--unconfirmed")["recorded"], [])
+        self.assertEqual(mod.load_records(self.cp)["consumers"]["dsn:cross"], before)
+        self.assertEqual(self.record("tsp:cross", "--unconfirmed")["recorded"], [])
+        self.assertNotIn("tsp:cross", mod.load_records(self.cp)["consumers"])
+        self.change()
+        self.assertEqual(self.record("dsn:cross", "--unconfirmed")["recorded"], [SP1])
+
+    def test_record_unconfirmed_clears_no_change(self):
+        self.setup_cross("及ぶと確認できず")
+        self.record("dsn:cross", "--sp-ids", SP1, "--no-change")
+        self.change()
+        self.advance("dsn:cross")
+        self.assertNotIn("no_change", self.entry("dsn:cross"))
+
+    def test_back_to_first_version_leaves_no_mark(self):
+        self.setup_cross("及ぶと確認できず")
+        self.change()
+        self.advance("dsn:cross")
+        self.set_crs()
+        self.advance("dsn:cross")
+        self.assertNotIn("unconfirmed_from", self.entry("dsn:cross"))
+
+    def test_from_copies_mark(self):
+        self.setup_cross("及ぶと確認できず")
+        first = self.entry("chd:cross")["sha"]
+        self.change()
+        self.advance("chd:cross")
+        self.record("tsp:cross", "--from", "chd:cross", "--carry-no-change")
+        self.assertEqual(self.entry("tsp:cross")["unconfirmed_from"], first)
+        self.assertNotIn("unconfirmed_from", self.entry("tsp:cross", SP2))
+
+    def test_unconfirmed_option_conflicts(self):
+        for extra in (["--no-change"], ["--from", "dsn:cross"]):
+            with self.assertRaises(SystemExit) as e:
+                run("record", "--cr-path", self.cp, "--cr", CR, "--consumer", "chd:cross", "--unconfirmed",
+                    "--step", "6", "--today", "2026-12-20", *extra)
+            self.assertEqual(e.exception.code, 2)
+
+
 if __name__ == "__main__":
     unittest.main()
 

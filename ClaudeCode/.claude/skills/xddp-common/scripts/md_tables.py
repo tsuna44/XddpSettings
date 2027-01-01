@@ -8,6 +8,7 @@ CLI は持たない。表の行の分割は `chd_files.split_row` を使う（�
   - `xddp-common/scripts/crs_added_refs.py`
   - `xddp-common/scripts/crs_rewritten_refs.py`
   - `xddp-common/scripts/review_context.py`
+  - `xddp-common/scripts/artifact_lint.py`
   - `xddp-common/scripts/xddp_progress.py`
   - `xddp-10-test-run/scripts/tm_tests.py`
 """
@@ -28,6 +29,8 @@ H3_NUM_RE = re.compile(r"^### (\d+\.\d+)")
 SEP_ROW_RE = re.compile(r"^\|?[\s:|\-]+\|?$")
 INT_RE = re.compile(r"\d+")
 HISTORY_HEADING_RE = re.compile(r"^## \d+\. 変更履歴")
+SCOPE_HANDLED = "扱う"                  # cross DSN の「### 3.1. SP との対応」の「扱い」の値
+SCOPE_UNCONFIRMED = "及ぶと確認できず"
 VERSION_LINE_RE = re.compile(r"^(\*\*版数[：:]\*\*\s*)(\S+)(.*)$")
 
 
@@ -151,6 +154,40 @@ def chd_sec4_rows(lines: list, id_rx) -> list:
         if sp:
             out.append({"sp_id": sp, "file": cell(c_file) or "-", "symbol": cell(c_sym) or "-", "line": r})
     return out
+
+
+def cross_scope_rows(lines: list, id_rx) -> list:
+    """cross DSN の「### 3.1. SP との対応」の表の行: [{"sp_id", "scope", "note", "line"}]（line は 0 始まり）。
+
+    scope は書かれた値のまま返す（決まりの値かは見ない）。節・表・列が無ければ空。
+    """
+    sec = find_section(lines, H3_NUM_RE, 3, "3.1")
+    t = sec and table_in(lines, *sec)
+    if not t:
+        return []
+    cols = [col(t[1], name) for name in ("SP ID", "扱い", "インタフェース・理由")]
+    if None in cols:
+        return []
+    out = []
+    for r in t[2]:
+        cells = split_row(lines[r])
+        c_id, scope, note = (cells[c].strip() if c < len(cells) else "" for c in cols)
+        sp = _first_id(c_id, id_rx)
+        if sp:
+            out.append({"sp_id": sp, "scope": scope.strip("`").strip(), "note": note, "line": r})
+    return out
+
+
+def cross_scope(lines: list, id_rx) -> dict:
+    """SP-ID → その SP の最初の行（cross_scope_rows の要素）。
+
+    扱いが決まりの値でない SP と、同じ SP の行の扱いが食い違う SP は入れない（呼び出し元は、表に無い SP と同じに扱う）。
+    """
+    by_sp = {}
+    for row in cross_scope_rows(lines, id_rx):
+        by_sp.setdefault(row["sp_id"], []).append(row)
+    return {sp: rows[0] for sp, rows in by_sp.items()
+            if rows[0]["scope"] in (SCOPE_HANDLED, SCOPE_UNCONFIRMED) and len({r["scope"] for r in rows}) == 1}
 
 
 def bump_version(v: str):

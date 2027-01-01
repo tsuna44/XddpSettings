@@ -137,6 +137,19 @@ class OtherRepoSpsTest(Base):
         self.record("chd:cross", "--sp-ids", SP1)
         self.assertEqual(self.others(CROSS_TSP), [{"sp_id": SP2, "repos": ["repo-b"]}])
 
+    def test_cross_tsp_gets_unconfirmed_sps_even_if_recorded(self):
+        self.write(CROSS_TSP, "# x\n")
+        self.add_chd("repo-a", sps=(SP1,), sec4=[(SP1, "a.c", "foo")])
+        self.record("chd:cross")
+        self.assertEqual(self.others(CROSS_TSP), [])              # cross DSN が無い
+        head = "### 3.1. SP との対応\n\n| SP ID | 扱い | インタフェース・理由 |\n|---|---|---|\n"
+        rows = {sp: f"| {sp} | 及ぶと確認できず | r |\n" for sp in (SP1, SP2)}
+        self.write(CROSS_DSN, head + rows[SP1] + rows[SP2])       # SP2 はどの CHD にも無い
+        self.assertEqual(self.others(CROSS_TSP), [{"sp_id": SP1, "repos": ["repo-a"]}])
+        self.assertEqual(self.others(), [])                       # repo の TSP は変わらない
+        self.write(CROSS_DSN, head + rows[SP1] + f"| {SP1} | 扱う | r |\n")
+        self.assertEqual(self.others(CROSS_TSP), [])              # 扱いが食い違う
+
     def test_chd_gets_none(self):
         self.add_chd("repo-a", sps=(SP1,), sec4=[])
         self.add_chd("repo-b")

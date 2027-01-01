@@ -220,6 +220,7 @@ Generate `{CR_PATH}/05_architecture/cross/DSN-{CR}-cross.md` (write directly, no
   constraints (project-rulebook.md「命名規約」/ project-rulebook-cross.md「API バージョニング
   規約」・「インタフェース命名規則」) when designing the interface in「## 3. インタフェース設計」.
 - `REQ_CONSTRAINTS` が空でなければ、その中でインタフェースを決める（外れる決め方が要るときは、理由を書いて人の判断を求める）。
+- Read `{CR_PATH}/03_change-requirements/CRS-{CR}.md` Section 2 し、全 SP を「### 3.1. SP との対応」に1行ずつ書く。扱いを決められない SP は `扱う` にする。
 
 If cross/SPO does not exist → skip this step.
 

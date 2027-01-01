@@ -1843,6 +1843,56 @@ class IdsTestCase(unittest.TestCase):
                 self.assertEqual(mod._id_form_issues(mod._read_lines(path), ctx, skip_quotes=quotes), [])
 
 
+class CrossScopeLintTest(unittest.TestCase):
+    """cross DSN の「### 3.1. SP との対応」の検査（X1〜X3）。"""
+
+    CR = IdsTestCase.CR
+    setUp, tearDown = IdsTestCase.setUp, IdsTestCase.tearDown
+    _cr_dir, _write = IdsTestCase._cr_dir, IdsTestCase._write
+
+    def _dsn(self, *rows, repo="cross"):
+        table = "### 3.1. SP との対応\n\n| SP ID | 扱い | インタフェース・理由 |\n|---|---|---|\n" + "\n".join(rows)
+        return self._write(self.cr / "05_architecture" / repo / f"DSN-{self.CR}-cross.md",
+                           "# DSN\n\n" + (table if rows else "") + "\n")
+
+    def _x(self, path, doc_type="DSN"):
+        r = mod.lint_file(path, doc_type)["cross_scope"]
+        self.assertTrue(r["applicable"])
+        self.assertTrue(all(i["level"] == "warning" for i in r["issues"]))
+        return [(i["check"], i["id"]) for i in r["issues"]]
+
+    def _sps(self):
+        return sorted(mod.crs_model.crs_ids(CRS_CLEAN.split("\n"))["sp"])
+
+    def test_x_clean_and_missing(self):
+        sps = self._sps()
+        rows = [f"| {sp} | 扱う | `GET /x/{{id}}` |" for sp in sps]
+        self.assertEqual(self._x(self._dsn(*rows)), [])
+        self.assertEqual(self._x(self._dsn()), [("X1", "")])
+        other = f"| {self.CR}-SP-009-009.010 | 扱う | a |"
+        self.assertEqual(self._x(self._dsn(other, *rows[1:])), [("X1", sps[0])])
+
+    def test_x2_x3(self):
+        sps = self._sps()
+        rest = [f"| {sp} | 扱う | a |" for sp in sps[1:]]
+        for row, want in ((f"| {sps[0]} | 影響なし | a |", "X2"), (f"| {sps[0]} | 扱う | |", "X3"),
+                          (f"| {sps[0]} | 扱う | {{インタフェース名、または理由}} |", "X3")):
+            self.assertEqual(self._x(self._dsn(row, *rest)), [(want, sps[0])])
+        both = [f"| {sps[0]} | 扱う | a |", f"| {sps[0]} | 及ぶと確認できず | a |"]
+        self.assertEqual(self._x(self._dsn(*both, *rest)), [("X2", sps[0])])
+
+    def test_x1_skipped_without_crs(self):
+        d = self._cr_dir("CR-2026-971", crs=None)
+        r = mod.lint_file(self._write(d / "05_architecture" / "cross" / "DSN.md", "# x\n"), "DSN")["cross_scope"]
+        self.assertEqual(r["issues"], [])
+        self.assertEqual([s["check"] for s in r["checks_skipped"]], ["X1"])
+
+    def test_not_applicable(self):
+        self.assertEqual(mod.lint_file(self._dsn(repo="repoA"), "DSN")["cross_scope"], {"applicable": False})
+        self.assertEqual(mod.lint_file(self._dsn(), "CHD")["cross_scope"], {"applicable": False})
+
+
+
 class CrossGateTestCase(unittest.TestCase):
     CR = "CR-2026-970"
 

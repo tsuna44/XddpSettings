@@ -80,6 +80,7 @@ R1. Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.cla
    - `REW_SCAN.unrecorded` の下流ごとに Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/crs_rewritten_refs.py record --cr-path {CR_PATH} --cr {CR} --consumer {その下流} --sp-ids {sp_ids をカンマ区切り} --step {STEP_NUM} --today {TODAY}`。`PROPAGATION_NOTE` に「記録の無かった SP を今の本文で記録した: {下流}: {SP}」と書く（⚠️ を付けない）
    - 上の2つの `record` には、上流の成果物から作る下流だけ ` --from {写す元}` を付ける: `chd:cross` は `dsn:cross`、`code:{repo}`・`tsp:{repo}` は `chd:{repo}`、`tsp:cross` は `chd:cross`
    - `REW_ASK` = `REW_SCAN.rewritten` の (SP, 下流) の組（`ASK_DEFERRED` が `false` かつ `CAN_DEFER` が `true` なら、`deferred: true` の組を除く）
+   - `REW_SCAN.cross_unconfirmed` は `REW_ASK` に入れず、尋ねない。記録と知らせは手順7 で行う
 A1. `INCLUDE_ADDITIONS` が `true` なら:
    - `ADDITION_HINTS` を `{ADD_WORK}/hints.json` に Write する（空なら `{}`）
    - Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/crs_added_refs.py scan --cr-path {CR_PATH} --cr {CR} --repos {ADD_REPOS} --max-sp-per-file {DESIGN_MAX_SP_PER_FILE} --hints {ADD_WORK}/hints.json` → `ADD_SCAN`
@@ -106,7 +107,7 @@ A1. `INCLUDE_ADDITIONS` が `true` なら:
    - コードが未実装の SP（`ADD_SCAN.code`。`code:{repo}` を工程が作り直す repo は示さない）: repo ごとの SP
 
    **書き換えた SP**（`REW_ASK` が空でないとき）:
-   - SP ごとにまとめて示す（下流ごとに繰り返さない）: ID・タイトル、記録の本文 → 今の本文（`versions` の `diff`。下流によって記録の本文が違えば、本文ごとに下流を並べる）、下流ごとの場所（`places`。例: `chd:repo-b` のファイルの §3・§4 の行、`tsp:repo-a` の §4.1 の行と TC、`code:repo-b` の変更ファイル・シンボル）
+   - SP ごとにまとめて示す（下流ごとに繰り返さない）: ID・タイトル、記録の本文 → 今の本文（`versions` の `diff`。下流によって記録の本文が違えば、本文ごとに下流を並べる）、下流ごとの場所（`places`。例: `chd:repo-b` のファイルの §3・§4 の行、`tsp:repo-a` の §4.1 の行と TC、`code:repo-b` の変更ファイル・シンボル）。`cross_unconfirmed` にもある SP には「cross DSN では『及ぶと確認できず』（{note}）」と添える
    - 「AI に直させる」を選ぶと、CHD・TSP・工程7 より後のコード（cross の CHD・TSP を含む）を AI が直し、AI レビューにかけると伝える（人のレビューはやり直さない）。リポジトリ間の構成（`IS_MULTI` で cross DSN がある）なら、リポジトリ間のインタフェースに及ぶかを AI がまとめ、cross DSN を直すかを先に尋ねると伝える。repo の DSN は AI では直さないので、repo の DSN の下流は直接直すか、工程5 をやり直すよう伝える（`/xddp-revise {CR} {arch|design|test}` は、その成果物のレビューファイルに未対応の指摘があるとそれだけを反映するので、レビューファイルが無いときに直す内容を伝えて使えます）
    - 答えは SP ごとに1つ（下流ごとに分けて答えてもよい）: 「AI に直させる」（その SP の下流に AI が直せる下流があるか、`IS_MULTI` で `{CR_PATH}/05_architecture/cross/DSN-{CR}-cross.md` があるときだけ。AI が直せる下流は `dsn:cross`・`chd:*`・`tsp:*`・`code:*` で、工程が作り直す下流を除く。repo の DSN の下流には効かない）、「直した（記録を今の本文にする）」、「直す必要はない（記録を今の本文にし、AI レビュアーに人の決定として伝える）」、`CAN_DEFER` が `true` なら「今は見送る」、`false` なら「工程を止める」。
      その SP に `dsn:{repo}` の下流があり「AI に直させる」を選んだときは、repo の DSN の下流の答えを別に尋ねる。`REVISE` = 「AI に直させる」を選んだ (下流, SP) の組（`dsn:{repo}` を除く）。`REV_SPS` = 「AI に直させる」を選んだ SP（AI が直せる下流が無い SP も入る）
@@ -246,15 +247,16 @@ A5. コード: `code:{repo}` を工程が作り直す repo では、`ADD_SCAN.co
    各 `R` が失敗したら ⚠️ とその stderr を `PROPAGATION_NOTE` に残して続ける（その下流は記録しない）。`backup` が失敗したときは、各手順の 1. のとおり書き換えをしない（退避の無い書き換えをしない）。
 W1. リポジトリ間の約束への影響（`IS_MULTI` で `{CR_PATH}/05_architecture/cross/DSN-{CR}-cross.md` があるとき。無ければ手順 W3 へ。そのとき `REVISE` に `dsn:cross`・`chd:cross`・`tsp:cross` の組があれば、それらを `REV_FAILED` に入れ、`PROPAGATION_NOTE` に「cross DSN が無いので cross の下流は直していません」と書く）:
    1. `REV_SPS` の SP ごとに、次を読んで、その SP の書き換えがリポジトリ間のインタフェース（cross DSN の「3. インタフェース設計」の行、または新しく要るインタフェース）に及ぶかを判断する:
-      記録の本文 → 今の本文の差分（`REW_SCAN` の `versions`）、`SP_ORIGINS` にあればその根拠、cross DSN の「3.」「4.」、（あれば）`{CR_PATH}/06_design/cross/CHD-{CR}-cross.md` の「1. 実装依存関係」「2. インタフェース変更サマリ」、（あれば）`{CR_PATH}/04_specout/cross/SPO-{CR}-cross.md`、その SP の repo の CHD の場所（`places` の §3 の節・§4 の行）と、そのファイルの §6（インタフェース設計）
+      記録の本文 → 今の本文の差分（`REW_SCAN` の `versions`）、`SP_ORIGINS` にあればその根拠、cross DSN の「3.」（「3.1」のその SP の扱いを含む。`及ぶと確認できず` でも、今の本文で判断し直す）「4.」、（あれば）`{CR_PATH}/06_design/cross/CHD-{CR}-cross.md` の「1. 実装依存関係」「2. インタフェース変更サマリ」、（あれば）`{CR_PATH}/04_specout/cross/SPO-{CR}-cross.md`、その SP の repo の CHD の場所（`places` の §3 の節・§4 の行）と、そのファイルの §6（インタフェース設計）
    2. SP ごとに次のどれかにまとめる: 「及ぶ」（変えるインタフェースごとに、追加・変更・削除、定義、提供・消費リポジトリ、実装順序の変化）、「及ぶと確認できなかった」（理由）、「判断できない」（理由と、人に確かめてほしいこと）。「及ばない」「影響なし」とは書かない
    3. まとめを示し、SP ごとに尋ねる: 「この内容で cross を直す」（「及ぶ」のときだけ）、「内容を書いて cross を直す」（人がインタフェースの変化を書く）、「cross は直さない」。`REV_CROSS_PLAN` = 直すと答えた SP とそのインタフェースの変化
    4. 「cross は直さない」と答えた SP は `R record --consumer dsn:cross --sp-ids {…} --no-change` し、cross の CHD があれば `R record --consumer chd:cross --sp-ids {…} --no-change`、`{CR_PATH}/09_test-spec/cross/TSP-{CR}-cross.md` があり `tsp:cross` を工程が作り直さなければ `R record --consumer tsp:cross --sp-ids {…} --no-change` もする（人が確かめたため。cross の TSP は cross の CHD のインタフェースから作るので、約束が変わらなければ直さない。`REVISE` に `dsn:cross`・`chd:cross`・`tsp:cross` があっても直さない）。`PROPAGATION_NOTE` に SP と AI のまとめを書く
 W2. cross DSN と cross の CHD（`REV_CROSS_PLAN` が空でないとき）:
    1. `R backup --files 05_architecture/cross/DSN-{CR}-cross.md`（cross の CHD があれば `,06_design/cross/CHD-{CR}-cross.md` も）。
-      失敗したら cross は直さず（2.〜5. を行わない）、`REV_CROSS_PLAN` の SP を (`dsn:cross`, SP)・（cross の CHD があれば）(`chd:cross`, SP)・（cross の TSP があり `tsp:cross` を工程が作り直さなければ）(`tsp:cross`, SP) として `REV_FAILED` に入れ、`PROPAGATION_NOTE` に「⚠️ cross DSN・cross の CHD・cross の TSP を直せなかった。人が直す内容: {REV_CROSS_PLAN}」と書いて手順 W3 へ
+      失敗したら cross は直さず（2.〜5. を行わない）、`REV_CROSS_PLAN` の SP を (`dsn:cross`, SP)・（cross の CHD があれば）(`chd:cross`, SP)・（cross の TSP があり `tsp:cross` を工程が作り直さなければ）(`tsp:cross`, SP) として `REV_FAILED` に入れ、`PROPAGATION_NOTE` に「⚠️ cross DSN・cross の CHD・cross の TSP を直せなかった。人が直す内容: {REV_CROSS_PLAN}。cross DSN の「3.1」で、その SP の行を「扱う」に直してください（直さないと、次からは知らせるだけになることがあります）」と書いて手順 W3 へ
    2. cross DSN を直接直す（エージェントを使わない）:
       - 「3. インタフェース設計」の行を `REV_CROSS_PLAN` のとおり足す・直す・消す
+      - 「3.1. SP との対応」の、`REV_CROSS_PLAN` の SP の行を `扱う` にし、関わるインタフェースを書く（行が無ければ足す。直さなかった変化があっても `扱う` にする）。CRS にあって表に無いほかの SP の行も足し、CRS に無い SP の行は消す。扱いを決められない SP は `扱う` にする
       - 提供・消費リポジトリが変われば「4. 実装依存順序」を直す。循環になるなら 4. は直さず、「6. 気づき・提案メモ」に書く
       - 「1. 概要」の検討の要旨・「5. リスクと軽減策」は変化が及ぶときだけ直す
       - `CROSS_RULEBOOK_CONTEXT` が空でなければ、そのインタフェース変更の規約に従う。`REV_REQ_CONSTRAINTS` が空でなければ、その中でインタフェースを決める（外れる変化は直さず、人の判断を求める）
@@ -378,7 +380,7 @@ W7. コード（`CODE_STARTED` が true のとき。`code:{repo}` を工程が�
    - コミットはしない（人が確かめてからコミットする）
 W8. 直せなかった下流（`REV_FAILED` が空でなく `CAN_DEFER` が `false` のとき）: `REV_FAILED` を示し、(下流, SP) ごとに「人が直した（記録を今の本文にする）」「直す必要はない（記録を今の本文にし、AI レビュアーに人の決定として伝える）」「工程を止める」のどれかを尋ねる。
    「人が直した」は `R record --consumer {下流} --sp-ids {…}`、「直す必要はない」は `R record --consumer {下流} --sp-ids {…} --no-change`。「工程を止める」なら、`PROPAGATION_NOTE` に「CRS で書き換えた {SP} の下流（{下流}）を直せなかったので工程を止めた」と書き、手順7 の残りを書いて返す（呼び出し元はそこで停止する）。
-   `CAN_DEFER` が `true` なら尋ねない（次の呼び出しでまた挙がる。cross の下流は場所が無いと挙がらないので、手順 W2 の 1.・2.、W5 の 1.・4. の ⚠️ で直す内容を示す）
+   `CAN_DEFER` が `true` なら尋ねない（次の呼び出しでまた挙がる。cross の下流は、cross DSN の「3.1」で「扱う」でない SP だと挙がらないことがあるので、手順 W2 の 1.・2.、W5 の 1.・4. の ⚠️ で直す内容を示す）
 7. `PROPAGATION_NOTE` に次を書く（空の項目は書かない）:
    - 消した ID（`APPLY.applied_ids`）、退避先（`APPLY.backup`）、直したファイル（`APPLY.changed_files`）、消したファイル（`APPLY.deleted_files`）
    - 人が直す場所（`APPLY.kept` と `SCAN` の `kept`）、本文の言及（`mention`）
@@ -390,6 +392,7 @@ W8. 直せなかった下流（`REV_FAILED` が空でなく `CAN_DEFER` が `fal
    - 足した SP のコードを書いたときは「`/xddp-08-verify {CR}` で静的検証をやり直してください。工程10 を行っていれば `/xddp-10-test-run {CR}` でテストをやり直してください」
    - 工程9 の後に TSP を変えたときは「TSP の人のレビューはやり直していません」
    - 書き換えた SP: 出どころとして記録を進めた (下流, SP)（`REW_ORIGIN_DONE`）、人が確かめて記録を進めた (下流, SP)、見送った (下流, SP) と「次の呼び出しでまた示す」
+   - `REW_SCAN.cross_unconfirmed` の (下流, SP) のうち、SP が `REV_SPS` に無いもの: 下流ごとに Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/crs_rewritten_refs.py record --cr-path {CR_PATH} --cr {CR} --consumer {その下流} --sp-ids {SP をカンマ区切り} --unconfirmed --step {STEP_NUM} --today {TODAY}`。SP ごとに「CRS で書き換わったが、cross DSN の「3.1」で「及ぶと確認できず」としているので、{下流} を直すかは尋ねていない: {SP}（理由: {note}。変わった所: {diff}）。及ぶなら、cross DSN の「3.1」のその行を「扱う」に直してください。次の工程の始めか `/xddp-feedback {CR} design` で、cross の成果物を直すかを尋ねます」と書く
    - `crs_rewritten_refs.py` の `record`・`defer`・`origins` が失敗したときは ⚠️ とその stderr（工程は止めない）
    - AI に直させた SP と、下流ごとの結果（直した・直す必要がないとされた〔理由〕・直せなかった）、退避先、レビューの結果
    - 手順 W1 の AI のまとめと人の答え（cross を直さないとした SP を含む）

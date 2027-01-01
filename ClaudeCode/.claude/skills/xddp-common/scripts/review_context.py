@@ -14,7 +14,8 @@ CR フォルダから上に探した xddp.config.md から求める。`{CHD}.pen
   not_in_design    repo の CHD・TSP（cross の TSP を含む）。`crs-additions/not-needed.json` の SP のうち、今の CRS にあるもの
   other_repo_sps   TSP だけ。repo の TSP: その repo の CHD のどこにも ID が無く、別の repo の CHD の §3 か §4 にある SP
                    （その repo の CHD が無ければ空）。cross の TSP: chd:cross の記録に無く、どれかの repo の CHD の §3 か §4 に
-                   ある SP（chd:cross の記録が無ければ空）。どの CHD にも無い SP は入れない（本当の漏れとして指摘させる）
+                   ある SP（chd:cross の記録が無ければ空）。cross DSN の「### 3.1. SP との対応」で `及ぶと確認できず` の SP は、
+                   chd:cross の記録があっても入れる（どれかの repo の CHD の §3 か §4 にあるときだけ）。どの CHD にも無い SP は入れない（本当の漏れとして指摘させる）
   base_source      repo の CHD だけ。CHD の §2・§4 の変更ファイルと、`07_coding/{repo}/work/base-commit.json` の head から
                    今の作業ツリーまでに変わったファイル（未追跡を含む。CHD に無いものも）を、head の内容で
                    `07_coding/{repo}/work/base-src/`（毎回消して作り直す）に書き出した結果。
@@ -121,8 +122,13 @@ class Chds:
 
 def other_repo_sps(crs, records: dict, t: Target) -> list:
     chds = Chds(t.cr_path, t.cr)
+    unconfirmed = set()
     if t.is_cross:
         own = records["consumers"].get("chd:cross")
+        dsn = t.cr_path / AREAS["DSN"] / "cross" / f"DSN-{t.cr}-cross.md"
+        if dsn.is_file():
+            unconfirmed = {sp for sp, row in mt.cross_scope(_read_lines(dsn), id_re(t.cr)).items()
+                           if row["scope"] == mt.SCOPE_UNCONFIRMED}
     else:
         own = chds.mentioned.get(t.repo)
     if not own:
@@ -130,7 +136,7 @@ def other_repo_sps(crs, records: dict, t: Target) -> list:
     out = []
     for sp in crs.sps:
         repos = [r for r, sps in chds.designed.items() if sp in sps]
-        if sp not in own and repos:
+        if (sp not in own or sp in unconfirmed) and repos:
             out.append({"sp_id": sp, "repos": repos})
     return out
 
