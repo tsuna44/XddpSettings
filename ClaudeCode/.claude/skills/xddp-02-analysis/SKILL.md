@@ -63,19 +63,35 @@ Read `~/.claude/skills/xddp-common/procedures/resume-units.md`（以降の各手
    `DOMAIN_REF_MODE` 判定は `domain_refs.py` が決定的に行い、絞り込んで確定した**既存知識の参照先ファイルは Read しない**
    （実体の読解は Step A で xddp-analyst-agent が行う）。
 
+   `resume-units.md` の決まり1・2 により単位 `ana` を終わったものとして扱うときで、かつ `{CR_PATH}/.step0-domain-refs.json` があれば、
+   `REFS_REUSED` = true とし、3-0・3-1 を行わず、このファイルで 3-2 を行う（ANA を作ったときの参照先をそのまま使う。
+   決まり1 の「参照先の解決は続きからでも行う」は、このファイルを読むことで満たす）。それ以外は `REFS_REUSED` = false。
+
    3-0. `{CR_PATH}/01_requirements/` 直下の `.md` を Read し、以降の照合に使う
         **キーワード集合**（UR の対象語・モジュール名・機能名等）を抽出する。
         これは絞り込みの入力であり、既存知識の読解ではない（変更要求書は CR 固有の小さな文書であり、
         Step A で子エージェントも読むが、親側でも絞り込みのために必要なため重複を許容する）。
         抽出結果を改行区切りで一時ファイル `{CR_PATH}/.step0-keywords.txt` へ書き出す。
+        続けて、次を Bash 実行する:
+        `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-02-analysis/scripts/domain_refs.py list --workspace-root {WORKSPACE_ROOT} --xddp-dir {XDDP_DIR} --docs {DOCS} --affected-repos {AFFECTED_REPOS をカンマ区切りにした文字列} {IS_MULTI の場合のみ}--is-multi`
+        出力の一覧から、変更要求書の内容に関係しうる名前を選んで、一覧のとおりの綴りで
+        `{CR_PATH}/.step0-names.txt` に1行1件で書き出す（無ければ空のファイル）。
+        - 言葉が違っても、指しているものが同じ可能性があれば選ぶ（例: 「A から B へ送るデータ」と、
+          提供が A・影響先が B のインタフェース）。迷うものは選ぶ。
+        - 名前・目的・リポジトリだけで判断し、仕様書の中身は Read しない。
+        終了コードが 0 以外なら、空の `.step0-names.txt` を書き、「⚠️ 仕様の一覧を出せなかったため、キーワードだけで
+        参照先を選びます: {stderr}」と人に伝えて 3-1 へ進む。
 
    3-1. 次を Bash 実行する:
-        `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-02-analysis/scripts/domain_refs.py resolve --workspace-root {WORKSPACE_ROOT} --xddp-dir {XDDP_DIR} --docs {DOCS} --affected-repos {AFFECTED_REPOS をカンマ区切りにした文字列} {IS_MULTI の場合のみ}--is-multi --keywords-file {CR_PATH}/.step0-keywords.txt --out {CR_PATH}/.step0-domain-refs.json`
+        `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-02-analysis/scripts/domain_refs.py resolve --workspace-root {WORKSPACE_ROOT} --xddp-dir {XDDP_DIR} --docs {DOCS} --affected-repos {AFFECTED_REPOS をカンマ区切りにした文字列} {IS_MULTI の場合のみ}--is-multi --keywords-file {CR_PATH}/.step0-keywords.txt --names-file {CR_PATH}/.step0-names.txt --out {CR_PATH}/.step0-domain-refs.json`
 
    3-2. 終了コード 0 の場合、`--out` で指定した JSON を Read し、
         `domain_ref_paths` を `DOMAIN_REF_PATHS`、`domain_ref_mode` を `DOMAIN_REF_MODE`、
         `stats.unresolved_related_modules` を `UNRESOLVED_RELATED_MODULES` として得る
         （`UNRESOLVED_RELATED_MODULES` は analyst には渡さず、完了の報告で人に示す）。
+        `REFS_REUSED` = false で `stats.unknown_names` が空でなければ、一覧の綴りで `.step0-names.txt` を直し、3-1 を1回だけやり直す。
+        `unselected_note` を `UNSELECTED_NOTE` として得る（analyst には渡さない）。
+        空でなく、`REFS_REUSED` = false なら、そのまま人に示して進む（止めない）。
         終了コードが 0 以外の場合は人に報告して停止する（参照知識の欠落は ANA の品質に直結するため
         フォールバックしない）。
 
@@ -232,6 +248,7 @@ If `STEP_MERGE_CRS` = `true`:
      `UNANSWERED_COUNT` が 1 以上なら、「確認が必要な点のうち未回答: {UNANSWERED_COUNT} 件（CRS で ❓ 未決になっています。テスト要求を要求にするかの行は「5. 未決事項」にだけ載ります）」を1行添える。
      `UNANSWERED_COUNT` が 1 以上で `DEVELOPMENT_MODE` が `new` 以外なら、「既存の処理に左右される未決は、工程4 で母体を調べた後に決めて、`/xddp-revise {CR} req` で反映できます」も1行添える。
      `UNRESOLVED_RELATED_MODULES` が空でなければ、Step D と同じ ⚠️ の警告を添える。
+     `UNSELECTED_NOTE` が空でなければ、そのまま添える。
   14. Stop（実ファイルの Step A・Step B・Step B2・Step C・Step D には到達しない。Step B3 のみ上記
      手順10としてこの経路からも実行する）。
 
@@ -383,6 +400,7 @@ Read `~/.claude/skills/xddp-common/procedures/human-review-gate.md`, apply "## H
   STEP_NUM: 2
   STEP_LABEL: `Step B2`
   （単位 `reflect2` の値の `nos` が空でない場合のみ追加）INTRO_NOTE: `⚠️ §3 {nos を「#3・#7」の形で並べる} の回答の反映は、AI レビューを通っていません。関係する記述を確かめてください。`
+  （`UNSELECTED_NOTE` が空でない場合のみ）INTRO_NOTE に `{UNSELECTED_NOTE}` を入れる（上の文もあれば、空行を挟んでその後に続ける）
   ARTIFACTS_TEXT: |
     - 成果物: `{CR_PATH}/02_analysis/ANA-{CR}.md`
     - AIレビュー結果: `{CR_PATH}/02_analysis/review/02_analysis-review.md`

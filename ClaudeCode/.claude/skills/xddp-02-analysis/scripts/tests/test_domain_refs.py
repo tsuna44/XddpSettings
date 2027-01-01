@@ -1,3 +1,6 @@
+import contextlib
+import io
+import json
 import os
 import sys
 import tempfile
@@ -367,6 +370,125 @@ class FallbackTestCase(unittest.TestCase):
         result = self._resolve(["nomatch-keyword-xyz"])
         self.assertEqual(result["stats"]["fallback_applied"], [])
         self.assertNotIn("other", result["domain_ref_paths"])
+
+
+class SelectedNamesTestCase(unittest.TestCase):
+    """名前の一覧（list）と、選ばれた名前（--names-file）・選ばれなかった名前。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.workspace = Path(self.tmp.name).resolve() / "workspace"
+        self.docs = self.workspace / "baseline_docs"
+        self.latest = self.workspace / "xddp" / "latest-specs"
+        self.workspace.mkdir()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _places(self, repos=("repo-a", "repo-b"), is_multi=True):
+        return {"workspace_root": self.workspace, "xddp_dir": "xddp", "docs": self.docs,
+                "affected_repos": list(repos), "is_multi": is_multi}
+
+    def _resolve(self, keywords=("nomatch",), names=(), **kw):
+        return mod.resolve(**self._places(**kw), keywords=list(keywords), selected_names=list(names))
+
+    def _module(self, name, repo="repo-a", root=None):
+        path = (mod.layout.docs_specs_root(self.docs, repo) if root is None
+                else mod.layout.latest_specs_root(root, repo)) / name / mod.layout.MODULE_SPEC_FILE
+        write(path)
+        return path
+
+    def _interface(self, name, front="", latest=False):
+        base = mod.layout.latest_interfaces_dir(self.latest) if latest else mod.layout.docs_interfaces_dir(self.docs)
+        write(base / name / mod.layout.INTERFACE_SPEC_FILE, front)
+
+    def test_list_empty_workspace(self):
+        self.assertEqual(mod.list_candidates(**self._places()),
+                         {"ok": True, "usecases": [], "modules": {"repo-a": [], "repo-b": []}, "interfaces": []})
+
+    def test_list_merges_docs_and_latest(self):
+        write_usecase(mod.layout.docs_usecases_dir(self.docs), "uc-1", "目的の文")
+        self._module("both")
+        self._module("both", root=self.latest)
+        self._module("only-latest", root=self.latest)
+        self._interface("if-1", '---\nprovider: "repo-a"\naffected-repos:\n  - "repo-b"\n---\n')
+        self._interface("if-2", "フロントマター無し", latest=True)
+        got = mod.list_candidates(**self._places())
+        self.assertEqual([u["name"] for u in got["usecases"]], ["uc-1"])
+        self.assertIn("目的の文", got["usecases"][0]["purpose"])
+        self.assertEqual(got["modules"], {"repo-a": ["both", "only-latest"], "repo-b": []})
+        self.assertEqual(got["interfaces"], [{"name": "if-1", "provider": "repo-a", "affected_repos": ["repo-b"]},
+                                             {"name": "if-2", "provider": "", "affected_repos": []}])
+        self.assertEqual(mod.list_candidates(**self._places(is_multi=False))["interfaces"], [])
+
+    def test_selected_added_without_losing_partial_match(self):
+        self._module("auth-service")
+        self._module("billing")
+        self._module("billing", repo="repo-b")
+        self._interface("device-alert")
+        paths = self._resolve(["auth"], ["billing", "device-alert"])["domain_ref_paths"]
+        self.assertIn("auth-service/", paths)
+        self.assertEqual(paths.count("/billing/"), 2)
+        self.assertIn("device-alert/", paths)
+
+    def test_selected_name_is_exact_spelling(self):
+        self._module("a.core")
+        self._module("a.net")
+        result = self._resolve(names=["a.core", "A.Net", "nothing"])
+        self.assertIn("a.core/", result["domain_ref_paths"])
+        self.assertNotIn("a.net/", result["domain_ref_paths"])
+        self.assertEqual(result["stats"]["unknown_names"], ["A.Net", "nothing"])
+        self.assertEqual(result["stats"]["unselected"]["modules"]["repo-a"], ["a.net"])
+        self.assertIn("仕様の一覧に無いもの: A.Net、nothing", result["unselected_note"])
+
+    def test_selected_brings_constraints_and_related_modules(self):
+        self._module("mod-x")
+        self._module("mod-y")
+        write_usecase(mod.layout.docs_usecases_dir(self.docs), "uc-1", "目的", ["mod-y"])
+        write(mod.layout.code_knowledge_dir(self.docs, "repo-a") / "mod-x" / mod.layout.CONSTRAINTS_FILE)
+        result = self._resolve(names=["mod-x", "uc-1"])
+        self.assertIn(f"mod-x/{mod.layout.CONSTRAINTS_FILE} | 制約", result["domain_ref_paths"])
+        self.assertIn(f"mod-y/{mod.layout.MODULE_SPEC_FILE} | 仕様", result["domain_ref_paths"])
+        self.assertEqual(result["unselected_note"], "")
+
+    def test_fallback_files_are_not_unselected(self):
+        for i in range(4):
+            self._module(f"m{i}", root=self.latest)
+        result = self._resolve()
+        self.assertEqual(len(result["stats"]["unselected"]["modules"]["repo-a"]), 1)
+        self.assertTrue(result["unselected_note"].startswith("ℹ️"))
+
+    def test_note_mark_and_limit(self):
+        for i in range(20):
+            self._module(f"mod{i:02}")
+        note = self._resolve()["unselected_note"]
+        self.assertTrue(note.startswith("⚠️"))
+        self.assertIn("モジュール（repo-a）: mod00、mod01", note)
+        self._module("mod20")
+        note = self._resolve()["unselected_note"]
+        self.assertIn("モジュール（repo-a）: 21 件", note)
+        self.assertNotIn("mod00", note)
+        self.assertTrue(self._resolve(names=["mod00"])["unselected_note"].startswith("ℹ️"))
+
+    def _main(self, names_file):
+        write(self.workspace / "kw.txt", "nomatch")
+        return mod.main(["resolve", "--workspace-root", str(self.workspace), "--xddp-dir", "xddp",
+                         "--docs", str(self.docs), "--affected-repos", "repo-a",
+                         "--keywords-file", str(self.workspace / "kw.txt"),
+                         "--names-file", str(names_file), "--out", str(self.workspace / "out.json")])
+
+    def test_cli_names_file(self):
+        self._module("mod-x")
+        names = self.workspace / "names.txt"
+        write(names, "\n  mod-x  \n")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self._main(names)
+        out = json.loads((self.workspace / "out.json").read_text(encoding="utf-8"))
+        self.assertIn("mod-x/", out["domain_ref_paths"])
+        with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit) as e:
+            self._main(self.workspace / "none.txt")
+        self.assertEqual(e.exception.code, 1)
+        self.assertIn("names-file", err.getvalue())
 
 
 class DelimiterGuardTestCase(unittest.TestCase):

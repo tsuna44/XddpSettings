@@ -2,17 +2,24 @@
 domain_refs.py — xddp-02-analysis Step 0 の決定的処理（既存知識の参照先解決）
 
 `{DOCS}` と latest-specs を直接列挙して、工程2 の参照先（DOMAIN_REF_PATHS）を決める。
-AI_INDEX.md は読まない。意味判定（変更要求書からのキーワード抽出）は呼び出し元（LLM）が行い、
-その結果を --keywords-file（1行1キーワード）として本スクリプトへ渡す。
+AI_INDEX.md は読まない。意味判定（変更要求書からのキーワード抽出と、仕様の名前の選択）は呼び出し元（LLM）が行い、
+その結果を --keywords-file（1行1キーワード）・--names-file（1行1件）として本スクリプトへ渡す。
 
 - 名前が決まったら、`{DOCS}` 側のファイルがあればそれ、無ければ latest-specs 側のファイルを渡す
   （latest-specs から1件でも入れば DOMAIN_REF_MODE は degraded）。
 - ユースケース・モジュール・cross のインタフェースは `{DOCS}` と latest-specs のディレクトリ名の和集合から
-  キーワードで選ぶ。共有の知見（`_structures/`・`_constants/`）は直下の `*.md` をすべて渡す。
+  キーワードで選び、--names-file の名前（`list` の出力のとおりの綴り。完全一致だけ）を足す。共有の知見（`_structures/`・`_constants/`）は直下の `*.md` をすべて渡す。
+
+- 参照先に入らなかった名前は stats.unselected に、人に示す文は unselected_note に出す（無ければ空文字列）。
+  どれにも一致しない --names-file の名前は stats.unknown_names に出す。
 
 Usage:
+  python3 domain_refs.py list --workspace-root PATH --xddp-dir REL --docs PATH \
+      --affected-repos csv [--is-multi]
+      選べる仕様の名前の一覧を出す: {"ok", "usecases": [{"name", "purpose"}], "modules": {repo: [name]},
+      "interfaces": [{"name", "provider", "affected_repos"}]}（interfaces は --is-multi のときだけ中身が入る）
   python3 domain_refs.py resolve --workspace-root PATH --xddp-dir REL --docs PATH \
-      --affected-repos csv [--is-multi] --keywords-file PATH --out OUT_JSON
+      --affected-repos csv [--is-multi] --keywords-file PATH [--names-file PATH] --out OUT_JSON
 
 Output: 成功時は stdout に JSON 1オブジェクト（{"ok": true, ...}）。
         失敗時は exit code 非0 + stderr にメッセージ。
@@ -33,6 +40,9 @@ EXTENSION_RE = re.compile(r"\.[A-Za-z0-9]+$")
 
 # キーワードに当たらず {DOCS} 側に1つも無いときに、latest-specs から更新日時の新しい順に読む件数
 FALLBACK_TOP_N = 3
+
+# unselected_note に名前を並べる上限。超えたら種類ごとの件数だけを出す
+NOTE_MAX_NAMES = 20
 
 # 工程2 で集める共有の知見のディレクトリ（種別名は docs_layout.SHARED_KNOWLEDGE_DIRS）
 COLLECTED_SHARED_DIRS = ("_structures", "_constants")
@@ -87,11 +97,12 @@ def text_contains_keyword(text: str, keywords: list[str]) -> bool:
     return False
 
 
-def read_keywords(path: Path) -> list[str]:
+def read_list_file(path: Path, option: str) -> list[str]:
+    """1行1件のファイルを読む。前後の空白と空行は除く。"""
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
-    except OSError as e:
-        _err(f"keywords-file の読み込みに失敗しました: {path} ({e})")
+    except (OSError, UnicodeDecodeError) as e:
+        _err(f"{option} の読み込みに失敗しました: {path} ({e})")
     return [l.strip() for l in lines if l.strip()]
 
 
@@ -169,12 +180,32 @@ class _Names:
         return sorted(self.files)
 
 
-def _related_values(path: Path) -> list[str]:
+def _usecase_names(docs: Path, latest_specs: Path) -> _Names:
+    return _Names(layout.docs_usecases_dir(docs), layout.latest_usecases_dir(latest_specs), layout.USECASE_FILE)
+
+
+def _module_names(docs: Path, latest_specs: Path, repos: list[str]) -> dict[str, _Names]:
+    return {
+        repo: _Names(layout.docs_specs_root(docs, repo), layout.latest_specs_root(latest_specs, repo),
+                     layout.MODULE_SPEC_FILE, layout.module_names)
+        for repo in repos
+    }
+
+
+def _interface_names(docs: Path, latest_specs: Path) -> _Names:
+    return _Names(layout.docs_interfaces_dir(docs), layout.latest_interfaces_dir(latest_specs),
+                  layout.INTERFACE_SPEC_FILE)
+
+
+def _frontmatter(path: Path) -> dict:
     try:
-        fm = layout.parse_frontmatter(path.read_text(encoding="utf-8"))
+        return layout.parse_frontmatter(path.read_text(encoding="utf-8"))
     except OSError:
-        return []
-    return layout.usecase_related_modules(fm)
+        return {}
+
+
+def _related_values(path: Path) -> list[str]:
+    return layout.usecase_related_modules(_frontmatter(path))
 
 
 def _purpose(path: Path) -> str:
@@ -184,9 +215,53 @@ def _purpose(path: Path) -> str:
         return ""
 
 
+def list_candidates(workspace_root: Path, xddp_dir: str, docs: Path,
+                    affected_repos: list[str], is_multi: bool) -> dict:
+    """選べる仕様の名前の一覧。名前の集め方は resolve と同じ。"""
+    latest_specs = workspace_root / xddp_dir / "latest-specs"
+    usecases = _usecase_names(docs, latest_specs)
+    interfaces = []
+    if is_multi:
+        found = _interface_names(docs, latest_specs)
+        for name in found.names:
+            fm = _frontmatter(found.files[name][0])
+            repos = fm.get("affected-repos") or []
+            interfaces.append({"name": name, "provider": fm.get("provider") or "",
+                               "affected_repos": repos if isinstance(repos, list) else [repos]})
+    return {
+        "ok": True,
+        "usecases": [{"name": n, "purpose": _purpose(usecases.files[n][0])} for n in usecases.names],
+        "modules": {repo: names.names for repo, names in _module_names(docs, latest_specs, affected_repos).items()},
+        "interfaces": interfaces,
+    }
+
+
+def unselected_note(unselected: dict, unknown: list[str], has_spec: bool) -> str:
+    """参照しなかった仕様の名前を人に示す文。示すものが無ければ空文字列。"""
+    groups = [("ユースケース", unselected["usecases"])]
+    groups += [(f"モジュール（{repo}）", names) for repo, names in unselected["modules"].items()]
+    groups.append(("インタフェース", unselected["interfaces"]))
+    groups = [(label, names) for label, names in groups if names]
+    lines = []
+    if groups:
+        if sum(len(names) for _, names in groups) > NOTE_MAX_NAMES:
+            body = (" ／".join(f"{label}: {len(names)} 件" for label, names in groups)
+                    + "（一覧は `.step0-domain-refs.json` の `stats.unselected`）")
+        else:
+            body = " ／".join(f"{label}: {'、'.join(names)}" for label, names in groups)
+        lines += [
+            f"{'ℹ️' if has_spec else '⚠️'} 変更要求書との関係を確認できず、参照しなかった既存の仕様があります: {body}",
+            "関係するものがあれば、その名前を変更要求書に書き、`/xddp-02-analysis` を再実行して「作り直す」を選ぶと参照します"
+            "（確認が必要な点への回答と、人の修正は引き継がれません）。",
+        ]
+    if unknown:
+        lines.append(f"⚠️ 選んだ名前のうち、仕様の一覧に無いもの: {'、'.join(unknown)}")
+    return "\n".join(lines)
+
+
 def resolve(workspace_root: Path, xddp_dir: str, docs: Path,
             affected_repos: list[str], is_multi: bool,
-            keywords: list[str]) -> dict:
+            keywords: list[str], selected_names: list[str] = ()) -> dict:
     col = Collector()
     stats = {
         "docs_sourced": 0,
@@ -194,7 +269,10 @@ def resolve(workspace_root: Path, xddp_dir: str, docs: Path,
         "excluded_by_delimiter": 0,
         "fallback_applied": [],
         "unresolved_related_modules": [],
+        "unknown_names": [],
+        "unselected": {"usecases": [], "modules": {}, "interfaces": []},
     }
+    selected = set(selected_names)
     latest_specs = workspace_root / xddp_dir / "latest-specs"
     areas = list(affected_repos) + ([layout.CROSS_AREA] if is_multi else [])
 
@@ -209,12 +287,11 @@ def resolve(workspace_root: Path, xddp_dir: str, docs: Path,
         stats["latest_specs_sourced" if from_latest else "docs_sourced"] += 1
 
     # --- ユースケース ---
-    usecases = _Names(layout.docs_usecases_dir(docs), layout.latest_usecases_dir(latest_specs),
-                      layout.USECASE_FILE)
+    usecases = _usecase_names(docs, latest_specs)
     by_name = set(resolve_matches(usecases.names, keywords))
     by_purpose = {n for n in usecases.names
                   if text_contains_keyword(_purpose(usecases.files[n][0]), keywords)}
-    matched_usecases = sorted(by_name | by_purpose)
+    matched_usecases = sorted(by_name | by_purpose | (selected & set(usecases.names)))
     if matched_usecases:
         uc_entries = [usecases.files[n] for n in matched_usecases]
     elif not usecases.docs_names:
@@ -225,14 +302,11 @@ def resolve(workspace_root: Path, xddp_dir: str, docs: Path,
     else:
         uc_entries = []
 
-    # --- モジュールの仕様（キーワード・当たったユースケースの関連モジュール） ---
-    modules = {
-        repo: _Names(layout.docs_specs_root(docs, repo), layout.latest_specs_root(latest_specs, repo),
-                     layout.MODULE_SPEC_FILE, layout.module_names)
-        for repo in affected_repos
-    }
+    # --- モジュールの仕様（キーワード・選ばれた名前・当たったユースケースの関連モジュール） ---
+    modules = _module_names(docs, latest_specs, affected_repos)
     matched_modules: dict[str, set[str]] = {
-        repo: set(resolve_matches(modules[repo].names, keywords)) for repo in affected_repos
+        repo: set(resolve_matches(modules[repo].names, keywords)) | (selected & set(modules[repo].names))
+        for repo in affected_repos
     }
     for uc in matched_usecases:
         for value in _related_values(usecases.files[uc][0]):
@@ -262,10 +336,9 @@ def resolve(workspace_root: Path, xddp_dir: str, docs: Path,
                 add_entry((p, True), "仕様")
 
     # --- cross のインタフェース仕様 ---
-    if is_multi:
-        interfaces = _Names(layout.docs_interfaces_dir(docs), layout.latest_interfaces_dir(latest_specs),
-                            layout.INTERFACE_SPEC_FILE)
-        for name in resolve_matches(interfaces.names, keywords):
+    interfaces = _interface_names(docs, latest_specs) if is_multi else None
+    if interfaces:
+        for name in sorted(set(resolve_matches(interfaces.names, keywords)) | (selected & set(interfaces.names))):
             add_entry(interfaces.files[name], "仕様")
 
     # --- 共有の知見（_structures・_constants の直下の *.md をファイル単位で） ---
@@ -296,6 +369,20 @@ def resolve(workspace_root: Path, xddp_dir: str, docs: Path,
 
     stats["excluded_by_delimiter"] = col.excluded_by_delimiter
 
+    # --- 参照先に入らなかった名前 ---
+    used = {p for p, _ in col.items}
+
+    def left_out(names: _Names) -> list[str]:
+        return [n for n in names.names if str(names.files[n][0].resolve()) not in used]
+
+    stats["unselected"] = {
+        "usecases": left_out(usecases),
+        "modules": {repo: left_out(modules[repo]) for repo in affected_repos},
+        "interfaces": left_out(interfaces) if interfaces else [],
+    }
+    known = set(usecases.names).union(*(m.names for m in modules.values()), interfaces.names if interfaces else ())
+    stats["unknown_names"] = sorted(selected - known)
+
     # --- DOMAIN_REF_PATHS / DOMAIN_REF_MODE ---
     domain_ref_paths = " ; ".join(f"{p} | {t}" for p, t in col.items)
     if not col.items:
@@ -309,6 +396,8 @@ def resolve(workspace_root: Path, xddp_dir: str, docs: Path,
         "ok": True,
         "domain_ref_paths": domain_ref_paths,
         "domain_ref_mode": domain_ref_mode,
+        "unselected_note": unselected_note(stats["unselected"], stats["unknown_names"],
+                                           any(type_ in ("仕様", "ユースケース") for _, type_ in col.items)),
         "stats": stats,
     }
 
@@ -317,22 +406,28 @@ def resolve(workspace_root: Path, xddp_dir: str, docs: Path,
 # CLI
 # ---------------------------------------------------------------------------
 
-def cmd_resolve(args) -> None:
+def _place_args(args) -> dict:
     workspace_root = Path(args.workspace_root)
     if not workspace_root.is_dir():
         _err(f"workspace-root ディレクトリが見つかりません: {workspace_root}")
-    docs = Path(args.docs)
-    affected_repos = [r.strip() for r in args.affected_repos.split(",") if r.strip()]
-    keywords = read_keywords(Path(args.keywords_file))
+    return {
+        "workspace_root": workspace_root,
+        "xddp_dir": args.xddp_dir,
+        "docs": Path(args.docs),
+        "affected_repos": [r.strip() for r in args.affected_repos.split(",") if r.strip()],
+        "is_multi": args.is_multi,
+    }
 
-    result = resolve(
-        workspace_root=workspace_root,
-        xddp_dir=args.xddp_dir,
-        docs=docs,
-        affected_repos=affected_repos,
-        is_multi=args.is_multi,
-        keywords=keywords,
-    )
+
+def cmd_list(args) -> None:
+    print(json.dumps(list_candidates(**_place_args(args)), ensure_ascii=False))
+
+
+def cmd_resolve(args) -> None:
+    places = _place_args(args)
+    keywords = read_list_file(Path(args.keywords_file), "keywords-file")
+    names = read_list_file(Path(args.names_file), "names-file") if args.names_file else []
+    result = resolve(**places, keywords=keywords, selected_names=names)
 
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -346,13 +441,19 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="xddp-02-analysis Step 0 決定的処理")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_resolve = sub.add_parser("resolve", help="既存知識の参照先を解決する")
-    p_resolve.add_argument("--workspace-root", required=True)
-    p_resolve.add_argument("--xddp-dir", required=True)
-    p_resolve.add_argument("--docs", required=True)
-    p_resolve.add_argument("--affected-repos", required=True, help="カンマ区切りのリポジトリ名一覧")
-    p_resolve.add_argument("--is-multi", action="store_true")
+    places = argparse.ArgumentParser(add_help=False)
+    places.add_argument("--workspace-root", required=True)
+    places.add_argument("--xddp-dir", required=True)
+    places.add_argument("--docs", required=True)
+    places.add_argument("--affected-repos", required=True, help="カンマ区切りのリポジトリ名一覧")
+    places.add_argument("--is-multi", action="store_true")
+
+    p_list = sub.add_parser("list", parents=[places], help="選べる仕様の名前の一覧を出す")
+    p_list.set_defaults(func=cmd_list)
+
+    p_resolve = sub.add_parser("resolve", parents=[places], help="既存知識の参照先を解決する")
     p_resolve.add_argument("--keywords-file", required=True)
+    p_resolve.add_argument("--names-file", help="キーワードで当たったものに足す仕様の名前（1行1件。list の綴りのとおり）")
     p_resolve.add_argument("--out", required=True)
     p_resolve.set_defaults(func=cmd_resolve)
     return parser
