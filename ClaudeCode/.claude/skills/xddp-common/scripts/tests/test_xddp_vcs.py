@@ -2,6 +2,7 @@ import argparse
 import contextlib
 import io
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -719,6 +720,50 @@ class CliDispatchTestCase(unittest.TestCase):
             )
             self.assertEqual(proc.returncode, 0, msg=f"{sub} --help failed: {proc.stderr}")
             self.assertIn("--repo", proc.stdout)
+
+
+class ExportFilesTest(RepoTestCaseBase):
+    def export(self, files, rev="HEAD", vcs="auto", repo=None):
+        self.out = Path(self.tmp.name + "-out")
+        self.addCleanup(shutil.rmtree, self.out, True)
+        self.out.mkdir(exist_ok=True)
+        lst = self.out / "list.json"
+        lst.write_text(json.dumps(files, ensure_ascii=False), encoding="utf-8")
+        proc = subprocess.run([sys.executable, str(SCRIPT_PATH), "export-files", "--repo", str(repo or self.repo),
+                               "--vcs-type", vcs, "--rev", rev, "--out", str(self.out / "o"),
+                               "--files-json", str(lst)], capture_output=True, text=True)
+        return proc.returncode, (json.loads(proc.stdout) if proc.stdout.strip() else None)
+
+    def test_exports_old_content_without_touching_worktree(self):
+        _write(self.repo, "src/日本語 [1].txt", "旧\r\n")
+        _commit_all(self.repo)
+        base = _git(self.repo, "rev-parse", "HEAD").stdout.strip()
+        _write(self.repo, "src/日本語 [1].txt", "新")
+        _write(self.repo, "new.txt")
+        _commit_all(self.repo)
+        _write(self.repo, "a.txt", "作業中")
+        _git(self.repo, "add", "a.txt")
+        before = _git(self.repo, "status", "--porcelain").stdout
+        code, out = self.export(["src/日本語 [1].txt", "new.txt", "a.txt"], rev=base)
+        self.assertEqual(code, 0)
+        self.assertTrue(out["known"])
+        self.assertEqual([f["status"] for f in out["files"]], ["exported", "new", "exported"])
+        self.assertEqual((self.out / "o/src/日本語 [1].txt").read_bytes(), "旧\r\n".encode())
+        self.assertEqual((self.out / "o/a.txt").read_text(), "1")
+        self.assertEqual(_git(self.repo, "status", "--porcelain").stdout, before)
+
+    def test_rejects_paths_outside_repo_and_directories(self):
+        _write(self.repo, "src/x.txt")
+        _commit_all(self.repo)
+        bad = ["/etc/hosts", "../a.txt", "src/../../a.txt", "src", "", "."]
+        code, out = self.export(bad)
+        self.assertEqual(code, 0)
+        self.assertEqual({f["status"] for f in out["files"]}, {"failed"})
+        self.assertFalse((self.out / "o").exists())
+
+    def test_missing_rev_and_not_git(self):
+        self.assertEqual(self.export(["a.txt"], rev="0" * 40)[0], 2)
+        self.assertEqual(self.export(["a.txt"], vcs="none"), (0, {"known": False, "files": []}))
 
 
 if __name__ == "__main__":

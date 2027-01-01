@@ -391,6 +391,42 @@ class RecordTest(Base):
         self.assertIn(("code:repo-a", SP1), rw)
 
 
+class NoChangeTest(Base):
+    def marks(self, consumer):
+        rec = json.loads((self.cp / mod.RECORD_DIR / mod.RECORDS_FILE).read_text(encoding="utf-8"))
+        return sorted(sp for sp, r in rec["consumers"][consumer].items() if r.get("no_change"))
+
+    def test_mark_and_unmark(self):
+        self.record("chd:repo-a")
+        self.assertEqual(self.marks("chd:repo-a"), [])
+        self.record("chd:repo-a", "--sp-ids", SP1, "--no-change")
+        self.assertEqual(self.marks("chd:repo-a"), [SP1])
+        self.record("chd:repo-a", "--sp-ids", SP1)
+        self.assertEqual(self.marks("chd:repo-a"), [])
+
+    def test_from_copies_mark_only_with_carry(self):
+        self.record("chd:repo-a")
+        self.record("chd:repo-a", "--sp-ids", SP1, "--no-change")
+        self.record("tsp:repo-a", "--from", "chd:repo-a")
+        self.assertEqual(self.marks("tsp:repo-a"), [])
+        self.record("tsp:repo-a", "--from", "chd:repo-a", "--carry-no-change")
+        self.assertEqual(self.marks("tsp:repo-a"), [SP1])
+
+    def test_usage_errors(self):
+        for extra in (["--no-change", "--from", "chd:repo-a"], ["--carry-no-change"]):
+            with self.assertRaises(SystemExit) as cm:
+                run("record", "--cr-path", self.cp, "--cr", CR, "--consumer", "tsp:repo-a",
+                    "--step", "9", "--today", "2026-12-20", *extra)
+            self.assertEqual(cm.exception.code, 2)
+        self.assertFalse((self.cp / mod.RECORD_DIR / mod.RECORDS_FILE).exists())
+
+    def test_scan_ignores_mark(self):
+        self.add_chd("repo-a")
+        self.record("chd:repo-a", "--no-change")
+        self.set_crs(sp1_after="値を 20 にする")
+        self.assertIn(("chd:repo-a", SP1), self.rewritten(self.scan()))
+
+
 class OriginsTest(Base):
     def origins(self, data, *extra, repos="repo-a,repo-b"):
         f = self.write("03_change-requirements/work/crs-rewrites/origins.json", json.dumps(data, ensure_ascii=False))

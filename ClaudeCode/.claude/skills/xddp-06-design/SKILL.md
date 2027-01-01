@@ -178,7 +178,7 @@ Read `~/.claude/skills/xddp-common/procedures/load-steering-context.md`, apply "
   XDDP_DIR: {XDDP_DIR}, INCLUDE_CROSS: true（`REPO_NAME` は渡さない）
 → let `CROSS_RULEBOOK_CONTEXT`.
 
-cross/DSN があれば、cross/CHD を書く前に Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/crs_rewritten_refs.py record --cr-path {CR_PATH} --cr {CR} --consumer chd:cross --from dsn:cross --step 6a --today {TODAY}`（cross/CHD は cross/DSN から作るので、cross/DSN を作った時点の SP の本文を写す。失敗したら stderr を ⚠️ で Step F の報告に出して続ける）。
+cross/DSN があれば、cross/CHD を書く前に Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/crs_rewritten_refs.py record --cr-path {CR_PATH} --cr {CR} --consumer chd:cross --from dsn:cross --carry-no-change --step 6a --today {TODAY}`（cross/CHD は cross/DSN から作るので、cross/DSN を作った時点の SP の本文を写す。失敗したら stderr を ⚠️ で Step F の報告に出して続ける）。
 
 Generate `{CR_PATH}/06_design/cross/CHD-{CR}-cross.md` (write directly, not via agent):
 - Read `~/.claude/skills/xddp-06-design/templates/06_change-design-document-cross-template.md` and write

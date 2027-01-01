@@ -44,6 +44,9 @@
    `status` が `stale` の場合は、「⚠️ cross SPO はありますが、今回の実行で更新された記録がありません（progress.md の cross 行: {cross_gate.cross_row}）。
    前回の内容のままの可能性があります。Step A-cross を実行したか確認してください」と表示して、手順 2 へ進む。
    （`cross_row` が null のときは「なし」と表示する）
+1.5. `DOCUMENT_TYPE` が DSN・CHD・TSP で `TARGET_FILE` が指定されているとき、Run via Bash:
+   `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/review_context.py --target {TARGET_FILE} --doc-type {DOCUMENT_TYPE}`
+   → `empty` が false なら、結果の JSON を `REVIEW_CONTEXT` とする。失敗したら stderr を ⚠️ で示し、`REVIEW_CONTEXT` を渡さずに手順2 へ進む。
 2. **Agent tool** `subagent_type=xddp-reviewer`（`run_in_background: false`）:
    ```
    DOCUMENT_TYPE: {DOCUMENT_TYPE}
@@ -53,6 +56,7 @@
    REVIEW_ROUND: {REVIEW_ROUND}
    OUTPUT_FILE: {OUTPUT_FILE}
    LINT_RESULTS: {LINT_RESULTS}
+   （REVIEW_CONTEXT がある場合のみ追加）REVIEW_CONTEXT: {REVIEW_CONTEXT}
    （NEXT_DOCUMENT_TYPE が指定されている場合のみ追加）NEXT_DOCUMENT_TYPE: {NEXT_DOCUMENT_TYPE}
    （EXTRA_REVIEWER_PARAMS が指定されている場合のみ追加）{EXTRA_REVIEWER_PARAMS を展開}
    ```

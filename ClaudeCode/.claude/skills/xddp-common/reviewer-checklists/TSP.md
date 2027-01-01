@@ -28,7 +28,7 @@ QA Engineer (test design specialist): Expert in test coverage, reproducibility, 
    unless `MIN_COVERAGE` is explicitly set to 100
 6. Every TC has specific, reproducible preconditions and expected results
 7. TC → SP/SR/UR traceability is complete in Section 4（§3.5 の TC は 4.1 の対象外。REQ との対応は 11. で見る）
-8. Section 4.1 SP網羅マトリックス: ❌ 未カバーSPがないこと。除外する場合はSection 2に理由が明記されていること（未記載は 🔴）
+8. Section 4.1 SP網羅マトリックス: ❌ 未カバーSPがないこと。除外する場合はSection 2に理由が明記されていること（未記載は 🔴）。`REVIEW_CONTEXT` の `human_decisions`・`not_in_design`・`other_repo_sps` の SP は、その扱いに従う（`human_decisions` の SP も、TC が1件も無ければ 🔴）
 9. Section 4.2 状態遷移マトリックス（状態遷移が存在する場合）: マトリックスが作成されていること。❌ 未テスト遷移がないこと（未記載は 🔴）
 10. Section 4.3 組み合わせテストマトリックス（複数変数の組み合わせが存在する場合）: マトリックスが作成されていること。❌ 未作成行がないこと。4変数以上でペアワイズ未適用の場合は 🟡
 11. REFERENCE_FILES に REQ が含まれる場合: REQ の「4.2 結合テスト」のテスト要求（節の中の最も浅い段の見出し。見出しが無ければ、プレースホルダー〔`{…}`〕・引用・空行・水平線・HTML コメント・コードフェンスの行・「なし」以外の本文がある場合に 4.2 全体）のうち、この TSP の §3.5 に TC があるものについて、TC が要求の意味を確かめているか。

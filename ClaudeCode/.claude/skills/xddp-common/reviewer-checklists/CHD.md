@@ -12,9 +12,9 @@ Senior Software Developer: Verifies logical correctness of Before/After code in 
 
 ## Primary Checklist
 
-1. Every SP in CRS has a corresponding design entry
+1. Every SP in CRS has a corresponding design entry（`REVIEW_CONTEXT` の `not_in_design` の SP は、その扱いに従う）
 2. Before code matches actual source (or SPO findings, or "（新規実装のため対象外）" when REFERENCE_FILES
-   に SPO-{CR}.md が含まれない場合 — 新規開発モード)
+   に SPO-{CR}.md が含まれない場合 — 新規開発モード)。`REVIEW_CONTEXT` に `base_source` があれば、actual source は作業ツリーでなく `base_source` のコードとし、その扱いに従う
 3. After code has no logic errors, null dereferences, or missing edge cases
 4. 確認項目 covers: normal paths, error paths, boundary values, and — REFERENCE_FILES に回帰の候補の要約（regression-digest-*.md）が含まれる場合は、
    要約の確認対象の候補がすべて §7 の確認種別「回帰」の行（「回帰の候補」列）か §7.1 にあり、§7.1 の理由がコードで確かめた具体的な内容であること

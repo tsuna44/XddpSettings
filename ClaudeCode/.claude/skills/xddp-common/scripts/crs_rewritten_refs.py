@@ -30,7 +30,10 @@ SP の本文: CRS「## 2.」の SP の行（`- **{SP-ID}**: タイトル`。コ�
 （`crs_dropped_refs.read_crs_ids` と同じ）。
 
 記録（`{CR_PATH}/03_change-requirements/work/crs-rewrites/`）:
-  records.json   {"consumers": {下流: {SP: {"sha", "step", "date"}}}, "texts": {sha: [本文の生の行]}}
+  records.json   {"consumers": {下流: {SP: {"sha", "step", "date"[, "no_change": true]}}}, "texts": {sha: [本文の生の行]}}
+                 no_change は、人が「直す必要はない」と答えた印（record --no-change）か、上流のその印を写したもの
+                 （record --from Y --carry-no-change。Y の記録に印がある SP だけ）。どちらも付けない record は印を消す。
+                 `review_context.py` が AI レビュアーに渡す。scan は見ない
   deferred.json  人が今は見送った [{"consumer", "sp_id", "sha", "step", "date"}]。sha が今の本文と違えば効かない
   origins.json   プロシージャが書く根拠（origins --origins に渡す）
   {TODAY}-{連番}/ 書き換える前のファイルの写し（backup・tm-sync。CR フォルダからの相対パスのまま）
@@ -42,7 +45,8 @@ SP の本文: CRS「## 2.」の SP の行（`- **{SP-ID}**: タイトル`。コ�
 
 Usage:
   python3 crs_rewritten_refs.py scan --cr-path C --cr CR --repos r1,r2[,cross]
-  python3 crs_rewritten_refs.py record --cr-path C --cr CR --consumer X [--sp-ids SP1,SP2] [--from Y] --step S --today D
+  python3 crs_rewritten_refs.py record --cr-path C --cr CR --consumer X [--sp-ids SP1,SP2]
+      [--no-change | --from Y [--carry-no-change]] --step S --today D
   python3 crs_rewritten_refs.py origins --cr-path C --cr CR --repos r1,r2 --origins FILE [--with-code] --step S --today D
   python3 crs_rewritten_refs.py defer --cr-path C --cr CR --consumer X --sp-ids SP1,SP2 --step S --today D
   python3 crs_rewritten_refs.py backup --cr-path C --files F1,F2 --today D
@@ -218,7 +222,7 @@ def check_consumer(name: str) -> None:
 
 
 def do_record(crs: Crs, records: dict, deferred: list, consumer: str, sp_ids: list,
-              from_consumer, step: str, today: str) -> dict:
+              from_consumer, step: str, today: str, no_change=False, carry_no_change=False) -> dict:
     cons = records["consumers"].setdefault(consumer, {})
     src = records["consumers"].get(from_consumer, {}) if from_consumer else {}
     recorded, from_missing = [], []
@@ -233,6 +237,8 @@ def do_record(crs: Crs, records: dict, deferred: list, consumer: str, sp_ids: li
             sha = crs.sha(sp)
             records["texts"].setdefault(sha, crs.bodies[sp]["text"])
         cons[sp] = {"sha": sha, "step": step, "date": today}
+        if no_change or (carry_no_change and src.get(sp, {}).get("no_change") is True):
+            cons[sp]["no_change"] = True
         recorded.append(sp)
     deferred[:] = [d for d in deferred if not (d.get("consumer") == consumer and d.get("sp_id") in recorded)]
     return {"recorded": recorded, "from_missing": from_missing}
@@ -438,7 +444,7 @@ def cmd_record(args) -> None:
     deferred = load_deferred(cr_path)
     sp_ids = _split(args.sp_ids) if args.sp_ids else list(crs.sps)
     res = do_record(crs, records, deferred, args.consumer, sp_ids, args.from_consumer,
-                    args.step, args.today)
+                    args.step, args.today, args.no_change, args.carry_no_change)
     save_records(cr_path, records)
     save_deferred(cr_path, deferred)
     _out({"ok": True, "consumer": args.consumer, **res})
@@ -836,6 +842,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--consumer", required=True)
     p.add_argument("--sp-ids", default=None)
     p.add_argument("--from", dest="from_consumer", default=None)
+    p.add_argument("--no-change", action="store_true")
+    p.add_argument("--carry-no-change", action="store_true")
     p.add_argument("--step", required=True)
     p.add_argument("--today", required=True)
     p.set_defaults(func=cmd_record)
@@ -884,7 +892,13 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv=None) -> int:
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.command == "record":
+        if args.no_change and args.from_consumer:
+            parser.error("--no-change と --from は同時に使えません")
+        if args.carry_no_change and not args.from_consumer:
+            parser.error("--carry-no-change には --from が要ります")
     try:
         args.func(args)
     except InputError as e:

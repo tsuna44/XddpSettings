@@ -24,6 +24,8 @@ Usage:
   python3 xddp_vcs.py other-ref-files --repo REPO [--vcs-type {auto,git,none}]
       --since REV [--ignore-path PATH ...]
   python3 xddp_vcs.py merge-base --repo REPO [--vcs-type {auto,git,none}] --base-ref BASE_REF
+  python3 xddp_vcs.py export-files --repo REPO [--vcs-type {auto,git,none}]
+      --rev REV --out DIR --files-json FILE
 
 Output:
   detect: VCS 種別文字列（`git`/`none`）を stdout に出力。
@@ -46,6 +48,11 @@ Output:
       今の HEAD の分岐点（`git merge-base`）。`is_head` は分岐点が今の HEAD と同じか。`none`・解けない・
       コミットが無いときは `{"base": null, "is_head": false}`。CRS から消えた SP のコードの戻し
       （共通プロシージャ Propagate CRS Changes）で、工程7 の始めのコミットの記録が無いときに使う。
+  export-files: REV の時点のファイルを DIR に書き出す。FILE は repo からの相対パスの JSON の配列。DIR の下に
+      同じ相対パスで置く（DIR は空にしない）。JSON `{"known": true, "files": [{"file", "status"}]}`。status は
+      `exported`（書き出した）・`new`（REV に無い）・`failed`（絶対パス・repo の外・フォルダ・シンボリックリンク・
+      git か書き込みの失敗）。作業ツリー・インデックスは変えない。`none` は `{"known": false, "files": []}`。
+      REV が無いときは終了コード 2、FILE が読めないときは終了コード 1（stderr）。`review_context.py` は関数を import して使う。
   revert: 追跡されているファイルを HEAD に戻す。`--untracked` を付けると、追跡されていないファイルも消す。
       `--keep PATH`（repo からの相対パス。複数回指定できる）は、追跡されていないファイルのうち残すもの。
       追跡されているファイルは `--keep` に書いても戻る。無いパスは無視する。絶対パス・repo の外のパスは、
@@ -356,6 +363,43 @@ def git_other_ref_files(repo: Path, since: str, ignore_paths: list) -> tuple:
     return 0, sorted(set(_nul_names(r.stdout))), ""
 
 
+def _export_one(repo: Path, commit: str, out: Path, raw) -> str:
+    if not isinstance(raw, str) or not raw.strip() or os.path.isabs(raw):
+        return "failed"
+    rel = os.path.normpath(raw).replace(os.sep, "/")
+    if rel in (".", "..") or rel.startswith("../"):
+        return "failed"
+    # `--literal-pathspecs`: 名前の中の記号をパターンとして読ませない。ls-tree のパスは cwd（repo）からの相対
+    tree = _run_git(["--literal-pathspecs", "ls-tree", "-z", commit, "--", rel], repo)
+    if tree.returncode != 0:
+        return "failed"
+    entry = tree.stdout.split("\0")[0]
+    if not entry:
+        return "new"
+    mode, kind, sha = entry.split("\t", 1)[0].split()
+    if kind != "blob" or mode == "120000":
+        return "failed"
+    blob = subprocess.run(["git", "cat-file", "blob", sha], cwd=repo, capture_output=True)
+    if blob.returncode != 0:
+        return "failed"
+    try:
+        dest = out / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(blob.stdout)
+    except OSError:
+        return "failed"
+    return "exported"
+
+
+def git_export_files(repo: Path, rev: str, out: Path, files: list) -> tuple:
+    """(exit_code, [{"file", "status"}], stderr)。"""
+    r = _run_git(["rev-parse", "--verify", "-q", f"{rev}^{{commit}}"], repo)
+    if r.returncode != 0:
+        return 2, [], f"リビジョンが見つかりません: {rev}"
+    commit = r.stdout.strip()
+    return 0, [{"file": f, "status": _export_one(repo, commit, out, f)} for f in files], ""
+
+
 # ---------------------------------------------------------------------------
 # ディスパッチ
 # ---------------------------------------------------------------------------
@@ -461,6 +505,27 @@ def cmd_other_ref_files(args: argparse.Namespace) -> None:
     _print_json({"files": files})
 
 
+def cmd_export_files(args: argparse.Namespace) -> None:
+    if resolve_vcs_type(args) != "git":
+        _print_json({"known": False, "files": []})
+        return
+    try:
+        wanted = json.loads(Path(args.files_json).read_text(encoding="utf-8"))
+        if not isinstance(wanted, list):
+            raise ValueError("JSON の配列ではありません")
+    except (OSError, ValueError) as e:
+        print(f"--files-json を読めません: {args.files_json}: {e}", file=sys.stderr)
+        sys.exit(1)
+    try:
+        code, files, err = git_export_files(Path(args.repo), args.rev, Path(args.out), wanted)
+    except FileNotFoundError:
+        code, files, err = 1, [], GIT_NOT_FOUND_MESSAGE
+    if code:
+        print(err, file=sys.stderr)
+        sys.exit(code)
+    _print_json({"known": True, "files": files})
+
+
 def build_parser() -> argparse.ArgumentParser:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--repo", required=True)
@@ -508,6 +573,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_merge_base = sub.add_parser("merge-base", parents=[common])
     p_merge_base.add_argument("--base-ref", required=True)
     p_merge_base.set_defaults(func=cmd_merge_base)
+
+    p_export = sub.add_parser("export-files", parents=[common])
+    p_export.add_argument("--rev", required=True)
+    p_export.add_argument("--out", required=True)
+    p_export.add_argument("--files-json", required=True)
+    p_export.set_defaults(func=cmd_export_files)
 
     return parser
 

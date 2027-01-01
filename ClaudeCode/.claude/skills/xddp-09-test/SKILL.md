@@ -174,7 +174,7 @@ Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Discover CHD Files" with
   CR_PATH: {CR_PATH}, REPO_NAME: {repo}, CR: {CR}
 → let `CHD_CONTENT_FILES`.
 
-test-writer を呼ぶ前に Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/crs_rewritten_refs.py record --cr-path {CR_PATH} --cr {CR} --consumer tsp:{repo} --from chd:{repo} --step 9 --today {TODAY}`（TSP は CHD から書くので、CHD を作った時点の SP の本文を写す。失敗したら stderr を ⚠️ で Step D の報告に出して続ける）。
+test-writer を呼ぶ前に Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/crs_rewritten_refs.py record --cr-path {CR_PATH} --cr {CR} --consumer tsp:{repo} --from chd:{repo} --carry-no-change --step 9 --today {TODAY}`（TSP は CHD から書くので、CHD を作った時点の SP の本文を写す。失敗したら stderr を ⚠️ で Step D の報告に出して続ける）。
 
 **Agent tool** `subagent_type=xddp-test-writer-agent`:
 ```
@@ -205,7 +205,7 @@ Read `~/.claude/skills/xddp-common/procedures/load-steering-context.md`, apply "
   XDDP_DIR: {XDDP_DIR}, INCLUDE_CROSS: true（`REPO_NAME` は渡さない）
 → let `CROSS_RULEBOOK_CONTEXT`.
 
-test-writer を呼ぶ前に Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/crs_rewritten_refs.py record --cr-path {CR_PATH} --cr {CR} --consumer tsp:cross --from chd:cross --step 9 --today {TODAY}`（失敗したら stderr を ⚠️ で Step D の報告に出して続ける）。
+test-writer を呼ぶ前に Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/crs_rewritten_refs.py record --cr-path {CR_PATH} --cr {CR} --consumer tsp:cross --from chd:cross --carry-no-change --step 9 --today {TODAY}`（失敗したら stderr を ⚠️ で Step D の報告に出して続ける）。
 
 **Agent tool** `subagent_type=xddp-test-writer-agent`:
 ```

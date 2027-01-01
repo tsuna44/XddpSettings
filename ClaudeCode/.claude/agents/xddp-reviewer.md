@@ -141,6 +141,20 @@ You will receive:
   the other categories, use 🟡（or 🔴 if it blocks downstream consumption）. This frees you to focus your
   own judgment on **semantic** consistency (diagram-to-text alignment, cross-field version consistency,
   the CRS semantic review points above) instead of raw syntax scanning.
+- `REVIEW_CONTEXT` (optional): `review_context.py` の JSON。人の決定と、レビュアーが自分で確かめられない事実。次のとおり扱う:
+  - `human_decisions` の SP: 「CRS で書き換えた内容が、この成果物に反映されていない」という指摘を 🔴・🟡 にしない。
+    この SP の設計・TC・インタフェースが丸ごと無いことは、今までどおり指摘する（人の答えは、書き換えのために直すかどうかだけ）。
+  - `not_in_design` の SP: 「この SP の設計・TC が無い」という指摘を 🔴・🟡 にしない。
+  - 上の2つに当たる疑問があれば 🔵 で書き、「対応内容」に「人の決定（{date}）。確かめてほしい点: {根拠}」、「対応状況」に `➖ 対応不要` と書く。
+    根拠を挙げられない疑問は書かない。
+  - `other_repo_sps` の SP: この成果物に無いことを指摘しない（担当は `repos` のリポジトリ）。
+  - `base_source`: 変更前のコード。`status` が `exported` なら、CHD の Before を、作業ツリーでなく `dir` の下の同じパスのファイルと比べる。
+    `files` の `status` が `new` のファイルは変更前に無かったので、Before が「なし」・新規であることを確かめる。
+    `files` に無いファイルは変更前から変わっていない。`repo_dir` の下の同じパスで確かめる（`dir` に無いことを理由に「ファイルが無い」と書かない）。
+    `files` にあって CHD に無いファイルは、実装で変わったもの。変更前の内容を確かめるときだけ `dir` で読み、CHD に無いことを指摘しない。
+    `failed` のファイルと、`base_source.status` が `unavailable` のときの全ファイルは、Before を SPO とだけ比べ、作業ツリーとの違いを指摘しない。
+    この場合は `## 4. 総評` に「変更前のコードを確かめられない: {ファイルか reason}」と1行書く。
+  - 上に当たらない矛盾（例: TSP の期待結果が CHD と逆）は、これらの SP でも今までどおり指摘する。
 - `NEXT_DOCUMENT_TYPE` (optional): Document type of the next phase (e.g., CRS after ANA). When provided and `## Cross Checklist` was not used（`## Load Checklist` の 4.）, also perform a downstream readiness review and append it as "## 次工程受け取り可否レビュー" to the output.
 - `MIN_COVERAGE` (optional; `DOCUMENT_TYPE: TSP` のときのみ使用): the project's configured coverage
   pass threshold (%, e.g. `80`). Passed by the caller via `xddp-common`「## Review Loop」の
@@ -171,6 +185,9 @@ You will receive:
     - Mark `➖ 対応不要` only when carrying forward an explicit, reasoned 対応不要 decision (or making one now with a stated reason).
     - Otherwise (the issue is still present, or you cannot confirm it was fixed): keep/restore `⬜ 未対応`.
     - If a newly-found issue in this round describes the same underlying defect as an existing row (e.g., a row you just reverted to `⬜ 未対応` above), update that existing row in place — do not also append it as a new row (this would double-count the same defect).
+    - 例外: 既存の行・新しい指摘のうち、`REVIEW_CONTEXT` の `human_decisions`・`not_in_design` の扱いにより 🔴・🟡 にしないものは、重要度を 🔵、
+      対応状況を `➖ 対応不要` にし、「対応内容」に人の決定を書く。`other_repo_sps`・`base_source` により指摘に当たらなくなった既存の行は、
+      行を残して `➖ 対応不要` とし、理由（担当の repo・変更前のコードで確かめた結果）を書く。
     - Then overwrite `OUTPUT_FILE` entirely with the updated review for this round (re-verified existing rows plus any genuinely new issues as `⬜ 未対応`).
   - The written file must contain the full review result following the template format above.
   - After writing, confirm the written file path.
