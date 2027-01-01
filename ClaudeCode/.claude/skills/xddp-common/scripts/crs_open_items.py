@@ -76,14 +76,10 @@ import crs_model  # noqa: E402
 import xddp_config  # noqa: E402
 import xddp_progress  # noqa: E402
 
-STATUS_WORDS = ("未決", "要検討", "懸念あり", "確定")
-EMPTY_VALUES = {"", "-", "—", "なし", "（なし）", "該当なし"}
-COUNTED_CLASSES = ("open", "review", "unfilled")
+EMPTY_VALUES = crs_model.EMPTY_VALUES
 CRS_DIR = "03_change-requirements"
 PROGRESS_LINE_PREFIX = "❓ 未決の項目:"
 VERSION_RE = re.compile(r"^\*\*版数[：:]\*\*\s*(\S+)", re.MULTILINE)
-# 「項目」が「なし」を表す文だけの行（例: （未決事項なし）・特になし）
-NONE_TITLE_RE = re.compile(r"^[（(]?\s*(未決(事項)?\s*[は：:]?\s*)?(特に)?(なし|無し|ありません|該当なし)\s*[）)]?$")
 
 
 class _UsageError(Exception):
@@ -94,24 +90,6 @@ class _Parser(argparse.ArgumentParser):
     def error(self, message):
         self.print_usage(sys.stderr)
         raise _UsageError(message)
-
-
-def classify_status(status: str) -> str:
-    s = (status or "").strip()
-    if not s:
-        return "unset"
-    hits = [w for w in STATUS_WORDS if w in s]
-    if len(hits) >= 2:
-        return "unfilled"
-    if "未決" in s:
-        return "open"
-    if "要検討" in s:
-        return "review"
-    if "懸念あり" in s:
-        return "concern"
-    if "確定" in s:
-        return "fixed"
-    return "unknown"
 
 
 def _iter_items(urs):
@@ -126,23 +104,12 @@ def _iter_items(urs):
                 yield "SP", sp.sp_id, sp.title, sp.status, sp.kenen
 
 
-def _is_real_pending_row(row) -> bool:
-    cells = [str(c) for c in row]
-    if any("{" in c for c in cells):
-        return False
-    if all(c.strip() in EMPTY_VALUES for c in cells):
-        return False
-    if cells[0].strip() in EMPTY_VALUES and NONE_TITLE_RE.match(cells[1].strip()):
-        return False
-    return True
-
-
 def collect(crs_path: str) -> dict:
     data = crs_model.parse_crs_md(crs_path)
     items, concerns, unset = [], [], []
     for level, item_id, title, status, kenen in _iter_items(data["urs"]):
-        cls = classify_status(status)
-        if cls in COUNTED_CLASSES:
+        cls = crs_model.classify_status(status)
+        if cls in crs_model.COUNTED_CLASSES:
             items.append({"id": item_id, "level": level, "title": title,
                           "class": cls, "status": status, "kenen": kenen})
         elif cls == "concern":
@@ -152,7 +119,7 @@ def collect(crs_path: str) -> dict:
             unset.append(item_id)
     section5 = [
         {"no": r[0], "title": r[1], "content": r[2], "deadline": r[3]}
-        for r in data["pending"] if _is_real_pending_row(r)
+        for r in data["pending"] if crs_model.is_real_pending_row(r)
     ]
     return {
         "ok": True,

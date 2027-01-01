@@ -3741,9 +3741,15 @@ def _parse_ledger(path, repo_path: str = "") -> list:
 def _check_ledger(entries: list, path) -> dict:
     """台帳の組の矛盾と行ごとの整合を検査し、{モジュール名: モジュールディレクトリ} を返す。
     違反は exit 1（stderr に台帳のパスと該当行・矛盾する組）。seed-preview と doc-targets が共有する。
+    - モジュールディレクトリが台帳のファイルのパス（1件でもあれば、これだけを報告して止まる）
     - 同じモジュール名に異なるディレクトリ／同じディレクトリに異なるモジュール名
     - 行のファイルがモジュールディレクトリの下に無い／台帳の組だけで作った対応表での最長前方一致の結果と行のモジュールが異なる"""
-    errors = []
+    files = {e["file"] for e in entries}
+    errors = [f"{e['line']}行目: モジュールディレクトリにファイルのパスが書かれています。ディレクトリ "
+              f"`{posixpath.dirname(e['module_dir']) or '.'}` を書き、同じディレクトリのファイルは1つのモジュールに"
+              f"まとめてください: {e['raw']}" for e in entries if e["module_dir"] in files]
+    if errors:
+        _err(f"文書化済みファイル台帳の整合違反: {path}\n" + "\n".join(errors))
     by_name, by_dir = {}, {}
     for e in entries:
         by_name.setdefault(e["module"], {}).setdefault(e["module_dir"], []).append(e["line"])

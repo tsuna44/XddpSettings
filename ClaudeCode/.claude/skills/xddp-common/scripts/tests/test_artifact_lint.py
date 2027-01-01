@@ -412,7 +412,7 @@ graph TD
             args.func(args)
 
 
-# ── CRS 構造チェック（L1〜L15）用フィクスチャ ──────────────────────────────────
+# ── CRS 構造チェック（L1〜L16）用フィクスチャ ──────────────────────────────────
 # ID 形式は形式 B（CR 名前空間先頭。例 CR-2026-970-UR-001）。
 
 CRS_CLEAN = """## 2. 要求と仕様（USDM）
@@ -701,6 +701,39 @@ class CrsLintTestCase(unittest.TestCase):
         self.assertEqual([(i["check"], i["id"]) for i in issues], [("L15", "対象外の宣言")])   # ID の空の L2 も出ない
         fixed = text.replace("対象外の宣言", "CR-T-UR-009 x を今回の CR の対象外にしたい\n\n- **理由：** r")
         self.assertEqual(self._run_crs(fixed)["crs"]["issues"], [])
+
+    # ── L16（未決事項が空なのに本文に残る未決）──
+    PENDING_HEAD = "\n## 5. 未決事項\n\n| # | 項目 | 内容 | 対応期限 |\n|---|---|---|---|\n"
+
+    def _l16(self, body="", pending="\n（なし）\n", status="確定", kenen="", tail=""):
+        sp = (f"  - **ステータス：** {status}\n" + (f"  - **懸念・検討事項：** {kenen}\n" if kenen else ""))
+        text = ("## 1. 変更概要\n\n概要\n\n" + CRS_CLEAN + sp + "\n## 4. 影響範囲（暫定）\n\n" + body
+                + (self.PENDING_HEAD + pending if pending is not None else "") + tail)
+        lines = text.split("\n")
+        return [lines[int(i["id"][:-2]) - 1].strip() for i in self._of(text, "L16")]
+
+    def test_l16_body_left(self):
+        row = "| a.c | 未決（工程5で決める） |"
+        self.assertEqual(self._l16(row + "\n| b.c | 値は未定 |\n"), [row, "| b.c | 値は未定 |"])
+        self.assertEqual(self._l16("| a.c | 変更 |\n"), [])
+        for empty in ("| Q1 | {項目名} | {確認が必要な内容} | {YYYY-MM-DD} |\n", "| - | 特になし | - | - |\n"):
+            self.assertEqual(self._l16(row + "\n", pending=empty), [row])
+        self.assertEqual(self._l16(row + "\n", pending="| Q1 | 値 | 未決 | - |\n"), [])
+        self.assertEqual(self._l16(row + "\n", pending=None), [])
+        self.assertEqual({i["level"] for i in self._of("## 4. 影響\n\n未決\n" + self.PENDING_HEAD, "L16")}, {"warning"})
+
+    def test_l16_excluded_lines(self):
+        self.assertEqual(self._l16("> 未決\n\n```\n未決\n```\n"), [])
+        self.assertEqual(self._l16(tail="\n## 6. 気づき・提案メモ\n\n未決\n\n## 7. 変更履歴\n\n未決を決めた\n"), [])
+        for status in ("❓ 未決", "🔍 要検討", "確定 / 🔍 要検討 / ⚠️ 懸念あり / ❓ 未決"):
+            with self.subTest(status):
+                self.assertEqual(self._l16(status=status, kenen="値は未決\n    - 型も未決"), [])
+        self.assertEqual(self._l16(kenen="値は未決\n    - 型も未決"), ["- **懸念・検討事項：** 値は未決", "- 型も未決"])
+        self.assertEqual(self._l16(status="❓ 未決", kenen="値は未決\n  - **備考：** 型は未定"), ["- **備考：** 型は未定"])
+
+    def test_l16_works_with_orphans(self):
+        text = "## 2. 要求と仕様（USDM）\n\n" + self.ORPHANS + "\n## 4. 影響\n\n未決\n" + self.PENDING_HEAD
+        self.assertEqual(len(self._of(text, "L16")), 1)
 
     def test_ur_without_cr_prefix_is_l13_only(self):
         issues = self._run_crs("### ＜機能要求＞\n\n#### UR-001 一つめ\n")["crs"]["issues"]

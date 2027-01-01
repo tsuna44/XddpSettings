@@ -21,6 +21,9 @@ Output: 成功時は stdout に JSON 1オブジェクト（{"ok": true, ...}）�
         elements・record・status は、関係する repo（--repo と、--repo に採用した `cross-{repo}-*` の調査がある repo）の
         CHD §4 の書式の誤りで終了コード 1（stderr に1行1件 `{バッチファイルの絶対パス}\\t{行番号}\\t{理由}`）。
         check は CHD §7・§7.1 の表の書式の誤りで終了コード 1（照合の結果によらず、それ以外は終了コード 0）。
+        elements の stdout の `no_symbol_rows` は、変更ファイルがあって変更シンボルが `-` の行（関係する repo の全部。
+        [{"repo", "batch_name", "sp", "file"}]）。変える要素が未決の行か、識別子の無いファイルの行で、どちらかは区別しない。
+        --out のファイルと、record・status の指紋には入れない。
         status は入力の記録が無ければ {"stale": false, "recorded": false}。
 """
 
@@ -51,6 +54,12 @@ CANDIDATE_COLUMN = "回帰の候補"
 NO_VALUE = ("", "-", "—")
 DIGEST_GLOB = "regression-digest-*.md"
 INPUTS_FILE = "regression-inputs.json"
+# 「未決」「未定」だけか、その後に括弧が続くだけの値（`未決フラグ` のような識別子は当たらない）
+UNDECIDED_RE = re.compile(r"(?:未決|未定)\s*(?:[（(].*)?")
+# 型などの修飾の後ろだけが未決の変更シンボル（`AlertEvent::未決（Q2）`）
+UNDECIDED_MEMBER_RE = re.compile(r".+(?:::|\.)\s*" + UNDECIDED_RE.pattern)
+UNDECIDED_HINT = "に未決と書かれている。決まっていなければ `-` とし（型だけ決まっていれば型名だけを書く）、未決は第8章に書く"
+UNDECIDED_VALUE_HINT = "。未決なら、第3章の After に最も近い値を書き、未決は第8章に書く"
 STALE_NOTE = "> ⚠️ 最新の回帰の範囲の算出に失敗した。この表は前回の算出の結果で、今の CHD §4 と合わない。"
 NAME_RULE = ("識別子は1行に1つ。型のメンバー（メソッド・フィールド）は言語によらず `{型名}::{名前}`、グローバル変数のフィールドは"
              "`{変数名}.{フィールド名}`。名前の中の空白・`<…>`・`(…)` はそのまま書いてよい。`<…>`・`(…)` の外の `,`・`、` は区切り")
@@ -136,7 +145,8 @@ def _col(header: list, name: str, prefix: bool = False):
     return None
 
 
-def _section4_rows(path: Path, repo: str, batch: str, errors: list) -> list:
+def _section4_rows(path: Path, repo: str, batch: str, errors: list, no_symbol: list = None) -> list:
+    """§4 の変更シンボルの行。`no_symbol` を渡すと、変更ファイルがあって変更シンボルが `-` の行を足す。"""
     if not path.exists():
         return []
     lines = path.read_text(encoding="utf-8").split("\n")
@@ -162,25 +172,35 @@ def _section4_rows(path: Path, repo: str, batch: str, errors: list) -> list:
         if len(cells) < len(header):
             errors.append(f"{path.resolve()}\t{line_no}\t列が足りない（{len(cells)} 列。表は {len(header)} 列）")
             continue
-        raw_file = cells[cols["file"]]
+        raw_file, raw_symbol = cells[cols["file"]], cells[cols["symbol"]]
+        undecided = [name for name, raw in (("変更ファイル", raw_file), ("変更シンボル", raw_symbol))
+                     if UNDECIDED_RE.fullmatch(_strip_code(raw))]
+        if undecided:
+            errors.append(f"{path.resolve()}\t{line_no}\t{'・'.join(undecided)}{UNDECIDED_HINT}")
+            continue
         if _strip_code(raw_file) in NO_VALUE:
             continue
-        raw_symbol = cells[cols["symbol"]]
         if _strip_code(raw_symbol) in NO_VALUE:
+            if no_symbol is not None:
+                no_symbol.append({"repo": repo, "batch_name": batch, "sp": _strip_code(cells[cols["sp"]]),
+                                  "file": norm_file(raw_file)})
             continue
         kind, change = _strip_code(cells[cols["kind"]]), _strip_code(cells[cols["change"]])
         bad = False
+        if UNDECIDED_MEMBER_RE.fullmatch(_strip_code(raw_symbol)):
+            errors.append(f"{path.resolve()}\t{line_no}\t変更シンボル{UNDECIDED_HINT}")
+            bad = True
         if not _is_relative(raw_file):
             errors.append(f"{path.resolve()}\t{line_no}\t変更ファイルがリポジトリのルートからの相対パスでない"
                           f"（{_strip_code(raw_file)}。先頭の `./`・絶対パス・`..` を使わない）")
             bad = True
         if kind not in KINDS:
             errors.append(f"{path.resolve()}\t{line_no}\t種別が許可された値でない（{kind or '空'}。"
-                          f"値は {'／'.join(KINDS)}）")
+                          f"値は {'／'.join(KINDS)}）{UNDECIDED_VALUE_HINT}")
             bad = True
         if change not in CHANGES:
             errors.append(f"{path.resolve()}\t{line_no}\t変更の内容が許可された値でない（{change or '空'}。"
-                          f"値は {'／'.join(CHANGES)}）")
+                          f"値は {'／'.join(CHANGES)}）{UNDECIDED_VALUE_HINT}")
             bad = True
         names = [_strip_code(raw_symbol)] if kind == KIND_INTERFACE else split_names(raw_symbol)
         if len(names) != 1:
@@ -213,23 +233,25 @@ def relevant_repos(repos: list, repo: str, specout_dir: Path) -> list:
     return [repo] + others
 
 
-def collect_elements(design_dir: Path, specout_dir: Path, repos: list, repo: str, cr: str) -> tuple:
-    """(関係する repo, 変更シンボルの一覧)。関係する repo の §4 の書式の誤りは _FormatErrors。"""
+def collect_elements(design_dir: Path, specout_dir: Path, repos: list, repo: str, cr: str,
+                     no_symbol: list = None) -> tuple:
+    """(関係する repo, 変更シンボルの一覧)。関係する repo の §4 の書式の誤りは _FormatErrors。
+    `no_symbol` を渡すと、変更シンボルが `-` の行を足す（_section4_rows）。"""
     rel = relevant_repos(repos, repo, specout_dir)
     errors, elements = [], []
     for r in rel:
         _index, content = resolve_chd_content_files(design_dir, r, cr)
         for f in content:
-            elements += _section4_rows(Path(f), r, Path(f).name, errors)
+            elements += _section4_rows(Path(f), r, Path(f).name, errors, no_symbol)
     if errors:
         raise _FormatErrors(errors)
     return rel, elements
 
 
-def _elements_or_exit(args) -> tuple:
+def _elements_or_exit(args, no_symbol: list = None) -> tuple:
     try:
         return collect_elements(Path(args.design_dir), Path(args.specout_dir), _split_csv(args.repos), args.repo,
-                                args.cr)
+                                args.cr, no_symbol)
     except _FormatErrors as e:
         print("\n".join(e.lines), file=sys.stderr)
         sys.exit(1)
@@ -242,10 +264,11 @@ def _write_json(path: Path, obj) -> None:
 
 
 def cmd_elements(args) -> None:
-    rel, elements = _elements_or_exit(args)
+    no_symbol = []
+    rel, elements = _elements_or_exit(args, no_symbol)
     _write_json(Path(args.out), {"cr": args.cr, "repo": args.repo, "relevant_repos": rel, "elements": elements})
-    print(json.dumps({"ok": True, "relevant_repos": rel, "element_count": len(elements), "out": args.out},
-                     ensure_ascii=False))
+    print(json.dumps({"ok": True, "relevant_repos": rel, "element_count": len(elements),
+                      "no_symbol_rows": no_symbol, "out": args.out}, ensure_ascii=False))
 
 
 def _keys_in_section(path: Path, heading: str, need_kind: bool) -> list:

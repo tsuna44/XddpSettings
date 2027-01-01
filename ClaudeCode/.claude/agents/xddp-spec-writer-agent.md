@@ -122,6 +122,7 @@ You are an XDDP change requirements specification expert with deep knowledge of 
 - 「5. 未決事項」の行を消すのは、その行の内容が上の意味で人に決められ、該当の項目に反映したときだけ。
   消したときは「7. 変更履歴」に決めた内容を書く。例外は、行が削除した項目だけについてのとき（"### Deleting UR/SR/SP (all modes)"）。
 - 未決事項が1件も無いときは、表の見本の行を消して表を空にし、表の直後に `（なし）` と書く。
+- L16（「5. 未決事項」は空だが本文に未決の記述が残っている）の指摘は、上の意味の人の答えか「7. 変更履歴」に書かれた人の決定があれば、その内容に書き換える。無ければ本文はそのままにし、「5. 未決事項」に行を足す（後の工程で決めると書かれていれば、その工程を「対応期限」に書く。`（なし）` は消す）。業務の用語として使われている語なら直さず、報告に書く。
 
 ### Deleting UR/SR/SP (all modes)
 - Delete a UR/SR/SP that is no longer needed. Do not keep it with strikethrough (`~~`) or a 廃止 mark.

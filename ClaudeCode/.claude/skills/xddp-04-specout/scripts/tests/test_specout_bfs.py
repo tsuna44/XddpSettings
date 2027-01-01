@@ -3356,6 +3356,24 @@ class SeedPreviewTest(_PrelimTestBase):
                 self.assertEqual(code, 1)
                 self.assertIn(str(self.ledger_path), err)
 
+    def test_ledger_module_dir_is_file_path_exit_1(self):
+        self._setup_repo()
+        self._write_candidates([("☑", "foo", "CRS SP項目", "", "", "", "")])
+        cases = (([("src/a.py", "a", "src/a.py", "下調べ")], ["`src`"]),
+                 ([("src/a.py", "m", "src/a.py", "下調べ"), ("src/b.py", "m", "src/b.py", "下調べ")], ["`src`", "`src`"]),
+                 ([("main.c", "main", "main.c", "下調べ")], ["`.`"]))
+        for rows, parents in cases:
+            with self.subTest(rows=rows):
+                self._write_ledger(rows)
+                code, err = self._preview_fail(["--ledger", str(self.ledger_path)])
+                self.assertEqual(code, 1)
+                self.assertIn(str(self.ledger_path), err)
+                got = [l for l in err.split("\n") if "ファイルのパスが書かれています" in l]
+                self.assertEqual(len(got), len(parents))
+                for line, parent in zip(got, parents):
+                    self.assertIn(f"ディレクトリ {parent} を書き", line)
+                self.assertNotIn("異なるモジュールディレクトリ", err)
+
     def test_ledger_root_dot_row_with_nested_file_exit_1(self):
         self._setup_repo()
         self._write_candidates([("☑", "foo", "CRS SP項目", "", "", "", "")])

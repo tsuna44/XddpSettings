@@ -85,6 +85,8 @@ Output（stdout に JSON 1オブジェクト）:
     退避（DIR の下の、その repo の CHD の内容ファイル）と同じ名前の今のファイルを比べる（退避に無いファイルは比べない）。
     before_rows・after_rows は §4 の行（{"chd", "change_file", "symbol", "kind", "content"}）。added・removed は
     [変更ファイル, 変更シンボル]。dropped は removed のうち、今のその repo のどの §4 の行にも無いもの（種別・変更の内容付き）。
+    未決だった行を書き換えたときの次の2つは dropped に入れない（戻すコードが無いため）: 変更シンボルが `-` で、その SP の
+    今の §4 に同じファイルの識別子の行がある／変更シンボルが型名で、その SP の §4 に同じファイルの `{型名}::…` の行が足された。
     sec6 は §6 の行を名称で突き合わせた足した・消した・変わった
   tm-sync: {"ok": true, "changed": bool, "backup": 退避先|null, "synced": [SP]}
     TM が無ければ何もしない。§1 のその SP の行を CHD §4（全 repo）と CRS のタイトル・SR・UR から作り直す（§4 に変更の行が
@@ -645,6 +647,9 @@ def cmd_backup(args) -> None:
     _out({"ok": True, "backup": backup, "missing": missing})
 
 
+NO_SYMBOL = ("", "-", "—")
+
+
 def _sec4_full_rows(lines: list, rx) -> list:
     """CHD の §4 の行: [{"sp_id", "change_file", "symbol", "kind", "content"}]。"""
     sec = mt.find_section(lines, mt.H2_NUM_RE, 2, "4")
@@ -687,6 +692,14 @@ def _without_sp(row: dict) -> dict:
     return {k: v for k, v in row.items() if k != "sp_id"}
 
 
+def _undecided_resolved(pair: tuple, before: set, now: set) -> bool:
+    """消えた組が、未決だった行（`-`・型名だけ）を識別子・メンバーに書き換えたものか。before・now は同じ SP の組。"""
+    file, symbol = pair
+    if symbol in NO_SYMBOL:
+        return any(f == file and s not in NO_SYMBOL for f, s in now)
+    return any(f == file and s.startswith(symbol + "::") for f, s in now - before)
+
+
 def chd_diff(cr_path: Path, cr: str, repo: str, backup: str, sp_ids: list) -> dict:
     rx = id_re(cr)
     bdir = cr_path / backup
@@ -723,9 +736,10 @@ def chd_diff(cr_path: Path, cr: str, repo: str, backup: str, sp_ids: list) -> di
         bp = {(r["change_file"], r["symbol"]) for r in b}
         ap = {(r["change_file"], r["symbol"]) for r in a}
         removed = sorted(bp - ap)
+        now_sp = {(r["change_file"], r["symbol"]) for r in all_now if r["sp_id"] == sp}
         dropped = []
         for pair in removed:
-            if pair in now_pairs or pair[0] in ("", "-"):
+            if pair in now_pairs or pair[0] in ("", "-") or _undecided_resolved(pair, bp, now_sp):
                 continue
             src = next(r for r in b if (r["change_file"], r["symbol"]) == pair)
             dropped.append({"change_file": pair[0], "symbol": pair[1], "kind": src["kind"], "content": src["content"]})

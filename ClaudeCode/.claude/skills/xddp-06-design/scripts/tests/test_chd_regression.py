@@ -121,6 +121,39 @@ class ChdRegressionTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("列が足りない", err)
 
+    def test_elements_undecided(self):
+        self._s4(self.batch, [("a.c", "未決", "関数", "振る舞い"), ("a.c", "未決（Q1）", "未決（Q1）", "未決（Q1）"),
+                              ("a.c", "T::未決（Q2）", "データ構造", "シグネチャ"), ("未決（Q1）", "f", "関数", "追加"),
+                              ("a.c", "f", "未決（Q1）", "振る舞い"), ("a.c", "f", "関数", "未決（Q1）")])
+        code, _d, err = self._elements()
+        self.assertEqual(code, 1)
+        reasons = [l.split("\t")[2] for l in err.strip().split("\n")]
+        self.assertEqual(len(reasons), 6)
+        for r in reasons[:3]:
+            self.assertTrue(r.startswith("変更シンボルに未決と書かれている"), r)
+        self.assertTrue(reasons[3].startswith("変更ファイルに未決と書かれている"))
+        self.assertTrue(reasons[4].startswith("種別が") and reasons[5].startswith("変更の内容が"))
+        for r in reasons:
+            self.assertIn("未決は第8章に書く", r)
+        self._s4(self.batch, [("a.c", "未決フラグ", "変数", "追加"), ("a.c", "T::未決フラグ", "データ構造", "シグネチャ")])
+        code, data, err = self._elements()
+        self.assertEqual(code, 0, err)
+        self.assertEqual([e["symbol"] for e in data["elements"]], ["未決フラグ", "T::未決フラグ"])
+
+    def test_elements_no_symbol_rows(self):
+        self._runs("svc", ["initial", "cross-lib-1"])
+        before = self._elements()[1]
+        rec = self._record()
+        self._s4(self.batch, [("a.c", "f", "関数", "振る舞い"), ("./x.c", "-", "-", "-"), ("-", "-", "-", "-")])
+        self._s4(self.lib_batch, [("lib.c", "g", "関数", "振る舞い"), ("README.md", "-", "-", "-")])
+        code, out, err = self._call(["elements", *self._common(), "--out", str(self.root / "el.json")])
+        self.assertEqual(code, 0, err)
+        row = {"batch_name": "CHD-CR-1-UR-001.md", "sp": "CR-1-SP-001-001.001"}
+        self.assertEqual(out["no_symbol_rows"], [{"repo": "svc", "file": "x.c", **row},
+                                                 {"repo": "lib", "file": "README.md", **row}])
+        self.assertEqual(json.loads((self.root / "el.json").read_text(encoding="utf-8")), before)
+        self.assertFalse(self._status(rec)[1]["stale"])
+
     def test_elements_relevant_repos_only(self):
         self._s4(self.lib_batch, [("lib.c", "g, h", "関数", "振る舞い")])
         code, data, _e = self._elements()

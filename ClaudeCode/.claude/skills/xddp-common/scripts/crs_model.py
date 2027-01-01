@@ -8,6 +8,9 @@ SP-ID の照合・未決の確認・CRS の変更の派生（`crs_*_refs.py`）�
   crs_ids(lines)        UR・SR・SP の ID と CR プレフィクスを欠く ID の一覧
   crs_sp_ids(lines)     SP の ID の一覧
   parse_crs_md(path)    「## 2.」の木と、未決事項・付記・変更履歴の表。親の無い UR・SR・SP があれば ValueError
+  read_tables(lines)    未決事項・付記・変更履歴の表だけ。親の無い UR・SR・SP があっても読む
+  classify_status(s)・COUNTED_CLASSES・is_real_pending_row(row)
+                        未決として数える項目・行の判定（`crs_open_items.py` の件数と `artifact_lint.py` の L16 が共有する）
 
 読み方の約束:
   1. 範囲は最初の `## 2.` の見出しから次の `## ` まで（見出しの文字は見ない）。`## 2.` が無ければ全文
@@ -428,6 +431,65 @@ def _table_section(heading: str) -> str:
     return ""
 
 
+# ── 未決の判定 ────────────────────────────────────────────────────────────────
+STATUS_WORDS = ("未決", "要検討", "懸念あり", "確定")
+EMPTY_VALUES = {"", "-", "—", "なし", "（なし）", "該当なし"}
+COUNTED_CLASSES = ("open", "review", "unfilled")
+# 「項目」が「なし」を表す文だけの行（例: （未決事項なし）・特になし）
+NONE_TITLE_RE = re.compile(r"^[（(]?\s*(未決(事項)?\s*[は：:]?\s*)?(特に)?(なし|無し|ありません|該当なし)\s*[）)]?$")
+
+
+def classify_status(status: str) -> str:
+    s = (status or "").strip()
+    if not s:
+        return "unset"
+    hits = [w for w in STATUS_WORDS if w in s]
+    if len(hits) >= 2:
+        return "unfilled"
+    if "未決" in s:
+        return "open"
+    if "要検討" in s:
+        return "review"
+    if "懸念あり" in s:
+        return "concern"
+    if "確定" in s:
+        return "fixed"
+    return "unknown"
+
+
+def is_real_pending_row(row) -> bool:
+    """「5. 未決事項」の行が項目か。見本の行・空の行・「なし」を表すだけの行は項目でない。"""
+    cells = [str(c) for c in row]
+    if any("{" in c for c in cells):
+        return False
+    if all(c.strip() in EMPTY_VALUES for c in cells):
+        return False
+    if cells[0].strip() in EMPTY_VALUES and NONE_TITLE_RE.match(cells[1].strip()):
+        return False
+    return True
+
+
+def read_tables(lines: list) -> dict:
+    """付記・未決事項・気づき・変更履歴の表を読む（キーは _TABLE_COLUMNS）。無い節は空リスト。"""
+    lines = [ln.rstrip("\n") for ln in lines]
+    tables = {name: [] for name in _TABLE_COLUMNS}
+    section = ""
+    i = 0
+    while i < len(lines):
+        if lines[i].startswith("## "):
+            section = _table_section(lines[i])
+        elif section and lines[i].strip().startswith("|"):
+            j = i
+            while j < len(lines) and lines[j].strip().startswith("|"):
+                j += 1
+            n = _TABLE_COLUMNS[section]
+            tables[section] += [tuple(row[:n]) for row in _parse_table(lines[i:j]) if len(row) >= n]
+            i = j
+            continue
+        i += 1
+    return tables
+
+
 def parse_crs_md(md_path: str) -> dict:
     """CRS Markdown を読み込み、カテゴリ〜UR/SR/SP 階層と付記セクションを構造化して返す。
 
@@ -456,20 +518,4 @@ def parse_crs_md(md_path: str) -> dict:
             + [f"直し方: CRS を直接編集するか、/xddp-review {cr} req → /xddp-revise {cr} req を実行してください。"
                f"その後 /xddp-md2excel {cr} で Excel を作り直してください。"]))
 
-    tables = {name: [] for name in _TABLE_COLUMNS}
-    section = ""
-    i = 0
-    while i < len(lines):
-        if lines[i].startswith("## "):
-            section = _table_section(lines[i])
-        elif section and lines[i].strip().startswith("|"):
-            j = i
-            while j < len(lines) and lines[j].strip().startswith("|"):
-                j += 1
-            n = _TABLE_COLUMNS[section]
-            tables[section] += [tuple(row[:n]) for row in _parse_table(lines[i:j]) if len(row) >= n]
-            i = j
-            continue
-        i += 1
-
-    return {"urs": doc.urs, "categories": doc.categories, **tables}
+    return {"urs": doc.urs, "categories": doc.categories, **read_tables(lines)}

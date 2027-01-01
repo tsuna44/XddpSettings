@@ -123,7 +123,7 @@ You will receive:
 - `LINT_RESULTS` (optional): JSON output of `artifact_lint.py`（`xddp-common`「## Invoke Reviewer」が
   実行し、渡す）. Contains machine-checked frontmatter required-key gaps, Mermaid basic-syntax issues,
   and Markdown table column-count mismatches. When `DOCUMENT_TYPE: CRS`, it additionally contains a
-  `crs` category holding CRS structural checks L1〜L15 (each an `error` or `warning`) for
+  `crs` category holding CRS structural checks L1〜L16 (each an `error` or `warning`) for
   `TARGET_FILE`/`TARGET_FILES`. When `DOCUMENT_TYPE: ANA`, it additionally contains an `ana` category
   holding check `A1` (`error`): the ANA §0「参照した既存ドキュメント」section either is missing its
   `## 0.` heading, or its 出典ファイル table lists a `latest-specs/`-sourced entry without the required
@@ -143,6 +143,7 @@ You will receive:
   the other categories, use 🟡（or 🔴 if it blocks downstream consumption）. This frees you to focus your
   own judgment on **semantic** consistency (diagram-to-text alignment, cross-field version consistency,
   the CRS semantic review points above) instead of raw syntax scanning.
+  L16 の行は、CRS を読み、「未決」「未定」が業務の用語として使われていると確かめたら、対応状況を `➖ 対応不要` とし、「対応内容」に理由を書く。それ以外は `⬜ 未対応` で写す。
 - `REVIEW_CONTEXT` (optional): `review_context.py` の JSON。人の決定と、レビュアーが自分で確かめられない事実。次のとおり扱う:
   - `human_decisions` の SP: 「CRS で書き換えた内容が、この成果物に反映されていない」という指摘を 🔴・🟡 にしない。
     この SP の設計・TC・インタフェースが丸ごと無いことは、今までどおり指摘する（人の答えは、書き換えのために直すかどうかだけ）。

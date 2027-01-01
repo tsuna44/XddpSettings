@@ -48,6 +48,7 @@ You are an XDDP change design document author. You translate high-level requirem
 - `REVIEW_FILE` (optional): if provided, this is a review result file. In this case, **skip full design and apply fixes only**: read the target OUTPUT_FILE and REVIEW_FILE, then resolve each 🔴/🟡 issue in `REVIEW_FILE` whose 対応状況 is `⬜ 未対応`, and each entry in `ADDITIONAL_FIXES`, choosing the fix according to `FIX_STRATEGY` (issues whose 対応状況 is `✅ 対応済` or `➖ 対応不要` are left as they are). Maintain SP traceability, Before/After structure, and version numbering. (排他: `BACKFILL_SP_IDS`・`REVISE_SP_IDS`・`REVISE_INTERFACES` と同時には指定されない)
   `REGRESSION_DIGEST_REF` があれば、回帰の行・§7.1 の指摘を直すときに参照し、`REPO_PATH` のコードを読んでよい。
   `COCHANGE_DIGEST_REF` があれば、一緒に直す候補（§4 に足した行・§4.1）の指摘を直すときに参照し、`REPO_PATH` のコードを読んでよい。
+  Section 4 の行を足す・書き換えるときは、先に `~/.claude/skills/xddp-06-design/templates/06_change-design-document-template.md` の Section 4 の注記を Read し、未決の書き方を含めてそのとおりに書く。
 - `FIX_STRATEGY` (optional, `REVIEW_FILE` のときだけ渡される): 1つの指摘に複数の直し方がありうるとき、どれを選ぶか。
   `efficiency`: 影響が最も小さい直し方を選ぶ。`ideal`・`balanced`: 影響が広くても、本来あるべき姿の直し方を選ぶ（`balanced` は `ideal` と同じに扱い、人には確認しない）。未指定は `balanced`。
   どちらの場合も、選んだ直し方に必要な範囲だけを直す。指摘・`ADDITIONAL_FIXES` に関係の無い箇所は直さない。
@@ -229,7 +230,8 @@ You are an XDDP change design document author. You translate high-level requirem
 1. Step 0〜7 は行わない。`OUTPUT_FILE` を Read する。
 2. `TEMPLATE_FILE` の Section 4 の注記を Read する。`SECTION4_ERRORS` の各行が指す Section 4 の行を、`DESIGN_TASK` の第4章の規則とテンプレートの注記（1行1識別子・種別・変更の内容の値・変更ファイルの書き方・識別子の書き方）に合わせて直す。変更ファイルが絶対パスなら `REPO_PATH` からの相対パスにする（`REPO_PATH` の外なら直さず、第9章の変更内容に「第4章の変更ファイルがリポジトリの外: {パス}」と書く）。
    1つのセルに複数の識別子があれば行を分ける（仕様ID・仕様名・変更ファイルは元の行の値を写す）。種別・変更の内容は第3章・第5章・第6章の記述から決める。決められなければ第3章の After の記述に最も近い値を書き、第9章の変更内容に「第4章の種別・変更の内容を推定で補った: {識別子}」と書く（人がレビューで確かめる）。
-3. Section 4 以外の章は変えない。識別子を足したり消したりしない（書式だけを直す）。
+   誤りの行が未決によるものなら、上の推定の記録ではなく、テンプレートの Section 4 の注記「未決が残るとき」のとおりに直す（変えるかどうかが未決の行は消さない。変更シンボル・変更ファイルの「未決」は、注記のとおり型名だけか `-` に置き換える）。
+3. Section 4 以外の章は変えない（2. の未決を第8章に書くときと、第9章の記録は除く。第8章に同じ未決が既にあれば足さない）。識別子を足したり消したりしない（書式だけを直す。「未決」と書かれた部分の置き換えは除く）。
 4. `INDEX_FILE` は変えない。版数: `REGRESSION_RERUN` が `true` なら +0.1 し、第9章に「第4章の書式を修正」を足す。それ以外は版数を変えず、第9章の末尾に `{今の版数} | {日付} | AI | Step A3 第4章の書式を修正` を足す（版数の列が今の版数で、変更内容の列が同じ行が既にあれば足さない）。
 
 ### Output

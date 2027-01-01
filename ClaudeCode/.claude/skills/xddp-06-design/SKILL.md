@@ -474,10 +474,11 @@ For each `{repo}` in 対象の repo:
       REGRESSION_RERUN: {REGRESSION_RERUN}
       ```
       Append そのバッチファイル to `A3_CHANGED_FILES` and `A3_FIXED_FILES`.
-   b. 3. のコマンドをもう一度実行する。exit 0 なら 4. へ進む。
+   b. 3. のコマンドをもう一度実行する。exit 0 なら下の `NO_SYMBOL_ROWS` を決めて 4. へ進む。
    c. なお exit 1 なら: Run via Bash: `"$PY" ~/.claude/skills/xddp-06-design/scripts/chd_regression.py invalidate --work-dir {CR_PATH}/06_design/{repo}/work/regression --human-out {CR_PATH}/06_design/{repo}/regression-candidates.md`。`{repo, kind: section4, stderr}` を `A3_FAILED_REPOS` に足し、`REGRESSION_NOTES[repo]` = `"⚠️ {repo}: CHD §4 の書式の誤りで回帰の範囲を算出できなかった（回帰の行は書いていない。誤りのあるファイル: {stderr のバッチファイルの一覧〔他の repo のファイルを含みうる〕}）: {stderr}。/xddp-revise {CR} design で §4 を直すと、Step B2 で回帰の範囲を算出し直す（工程6 の後なら /xddp-06-design {CR} regression --repo {repo}）"` とし、この repo の残り（4.〜9.）を行わない（`invalidate` が入力の記録を消すので、Step A3-refresh と /xddp-09-test の Step 0.3 が `RECORDED: false` として拾う）。
+   exit 0 なら（b で直した後を含む）: let `NO_SYMBOL_ROWS` = stdout の JSON の `no_symbol_rows`。空でなければ let `NO_SYMBOL_NOTE` = `"⚠️ 変更シンボルが「-」の行は、回帰の候補・一緒に直す候補を出せない（未決なら、決まったら §4 を直す。識別子の無いファイルなら、このままでよい）: {repo・SP-ID・変更ファイルの一覧}"`、空なら空文字列。
 4. Run via Bash: `"$PY" ~/.claude/skills/xddp-04-specout/scripts/specout_bfs.py regression-candidates --repo-dir {CR_PATH}/04_specout/{repo} --repo {repo} --repo-path {REPOS_MAP[repo]} --elements-file {CR_PATH}/06_design/{repo}/work/regression/regression-elements.json --design-dir {CR_PATH}/06_design （STEP_REGRESSION_MAX_DISTANCE が空でない場合のみ）--max-distance {STEP_REGRESSION_MAX_DISTANCE} --backend {REGRESSION_BACKEND} --exclude '{EXCLUDE_PATTERNS}' --include-ext '{INCLUDE_EXTENSIONS}' --hit-filter {SPECOUT_HIT_FILTER} --slice-h-as {SPECOUT_SLICE_H_AS} {CODE_CHANGED_FLAG} --out-dir {CR_PATH}/06_design/{repo}/work/regression --human-out {CR_PATH}/06_design/{repo}/regression-candidates.md`
-   → let `RC_RESULT`。exit 1・2 なら: 3. の c と同じく `invalidate` を実行し、`{repo, kind: candidates, stderr}` を `A3_FAILED_REPOS` に足し、`REGRESSION_NOTES[repo]` = `"⚠️ {repo}: 回帰の候補を算出できなかった（回帰の行は書いていない）: {stderr}"` とし、この repo の残り（5.〜9.）を行わない。
+   → let `RC_RESULT`。exit 1・2 なら: 3. の c と同じく `invalidate` を実行し、`{repo, kind: candidates, stderr}` を `A3_FAILED_REPOS` に足し、`REGRESSION_NOTES[repo]` = `"⚠️ {repo}: 回帰の候補を算出できなかった（回帰の行は書いていない）: {stderr}"`（`NO_SYMBOL_NOTE` が空でなければ続けて書く）とし、この repo の残り（5.〜9.）を行わない。
 5. Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Discover CHD Files"（CR_PATH: {CR_PATH}, REPO_NAME: {repo}, CR: {CR}）→ `CHD_INDEX_FILE`。
    Read `~/.claude/skills/xddp-common/procedures/load-steering-context.md`, apply "## Load Steering Context" with:
      XDDP_DIR: {XDDP_DIR}, REPO_NAME: {repo}
@@ -507,6 +508,7 @@ For each `{repo}` in 対象の repo:
    - `missing_files` があれば `"⚠️ CHD §4 の変更ファイルがリポジトリに見つからない変更シンボル（素の名前で検索した。§4 のパスを確認する）: {一覧}"`
    - `truncated_elements` があれば `"下流が打ち切られた変更シンボル: {シンボルと理由}"`
    - `after_coding_elements` があれば `"工程7 の後のコードで直接の参照元を検索した変更シンボル（変更前の参照元は含まない。人が確認する）: {一覧}"`
+   - `NO_SYMBOL_NOTE`
 9. Run via Bash: `"$PY" ~/.claude/skills/xddp-06-design/scripts/chd_regression.py record --design-dir {CR_PATH}/06_design --specout-dir {CR_PATH}/04_specout --repos {REPOS_KEYS をカンマ区切り} --repo {repo} --cr {CR} --params-key '{REGRESSION_PARAMS_KEY}' --out {CR_PATH}/06_design/{repo}/work/regression/regression-inputs.json`
 
 Let `REGRESSION_NOTE` = AFFECTED_REPOS の順に、`REGRESSION_NOTES` の空でない値を改行でつないだもの（今回やり直さなかった repo の分も含む。Step B2 の `INTRO_NOTE` はこれを使う）。

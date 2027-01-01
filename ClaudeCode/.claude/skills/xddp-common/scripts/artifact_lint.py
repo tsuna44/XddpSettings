@@ -18,11 +18,12 @@ xddp-reviewer（AIレビュアー）へ渡す前段の機械検査。検出の�
 - Mermaid ブロック基本構文: 図種別キーワードの有無・空ブロック検出・括弧/引用符の対応・
   `-->` 系エッジ記法の明白な破損（全 DOCUMENT_TYPE 共通）。
 - Markdown テーブル: ヘッダ行と本体行の列数一致（全 DOCUMENT_TYPE 共通）。
-- CRS 構造チェック: `--doc-type CRS` のときのみ実施する USDM 構造の決定的検査（L1〜L15）。読み取りは `crs_model.read_usdm`。
+- CRS 構造チェック: `--doc-type CRS` のときのみ実施する USDM 構造の決定的検査（L1〜L16）。読み取りは `crs_model.read_usdm`。
   理由の必須性・ID一意性・仕様グループ配下のSP存在・グループ名 `＜＞` 表記・「等」等の曖昧表現・
   SP本文の重複・否定表現候補・分割軸の列挙値・要求3階層の兆候（SR-a-b-c）・H7見出しの不在（L12）・
   CR プレフィクスを欠く要求 ID の検出（L13 fail-loud）・「2.」の節の取り消し線の残り（L14 warning）・
-  親の無い UR・SR・SP（L15。UR の ID の無い `####` 見出しを含む）を検出する。ID 形式は形式 B（CR 名前空間先頭。
+  親の無い UR・SR・SP（L15。UR の ID の無い `####` 見出しを含む）・「5. 未決事項」が空なのに「1.」〜「4.」に残る
+  未決の記述（L16 warning）を検出する。ID 形式は形式 B（CR 名前空間先頭。
   例 `CR-2026-970-UR-001`・`CR-2026-970-SR-001-001`・`CR-2026-970-SP-001-001.010`）。
   見出し体系は USDM Canonical（カテゴリ=H3 ＜＞・UR=H4・要求グループ=H5 ＜＞・SR=H6・仕様グループ=太字行・SP=リスト項目）。
   出典: AFFORDD USDM小冊子（基礎編4.5.3-4.5.5・4.2.4・3.1-3.2）・AFFORDD usdm-schema v1.1.0。
@@ -112,6 +113,10 @@ FENCE_END_RE = re.compile(r"^```\s*$")
 KEY_LINE_RE = re.compile(r"^([A-Za-z0-9_-]+):(.*)$")
 
 # ── CRS 構造チェック用パターン（CRS の構造を読む正規表現は crs_model.py にある）──
+CRS_PENDING_HEADING_RE = re.compile(r"^## 5\..*未決")
+CRS_BODY_HEADING_RE = re.compile(r"^## [1-4]\.")
+CRS_STATUS_LINE_RE = re.compile(r"\*\*ステータス[：:]\*\*")
+CRS_UNDECIDED_RE = re.compile(r"未決|未定")
 CRS_H7_MARKER_RE = re.compile(r"^####### ")            # H7 検出用（H1〜H6 だけを使うので不在であるべき。L12）
 CRS_GROUP_NAME_RE = re.compile(r"^＜.+＞$")
 CRS_NOISE_TERMS = ("等", "その他", "T.B.D.", "TBD", "etc")
@@ -340,8 +345,55 @@ def _crs_is_negation(text: str) -> bool:
     return _crs_normalize(text).rstrip("。」）)").endswith("しない")
 
 
+def _crs_counted_concern_lines(lines: list, doc) -> set:
+    """未決として件数に数える項目の「懸念・検討事項」の行（続きの行を含む）の添字。"""
+    out = set()
+    for item in [*doc.urs, *doc.srs, *doc.sps]:
+        if crs_model.classify_status(item.status) not in crs_model.COUNTED_CLASSES:
+            continue
+        indent = None      # 「懸念・検討事項」の項目の字下げ。その項目の外では None
+        for i in range(item.start, item.end):
+            m = crs_model.CRS_FIELD_RE.match(lines[i].rstrip("\n"))
+            if m:
+                width = len(lines[i]) - len(lines[i].lstrip())
+                if m.group(1).strip() == "懸念・検討事項":
+                    indent = width
+                elif indent is not None and width <= indent:
+                    indent = None
+            if indent is not None:
+                out.add(i)
+    return out
+
+
+def _crs_undecided_lines(lines: list, doc) -> list:
+    """「5. 未決事項」が空の CRS の「1.」〜「4.」に残る未決の記述: [(行番号, 行)]。
+
+    見るのは「5. 未決事項」の見出しがあって項目が無いときだけ。引用・コードブロック・ステータスの行と、
+    未決として件数に数える項目の「懸念・検討事項」は除く（`crs_open_items.py` が既に数えている）。
+    """
+    if not any(CRS_PENDING_HEADING_RE.match(ln) for ln in lines):
+        return []
+    if any(crs_model.is_real_pending_row(r) for r in crs_model.read_tables(lines)["pending"]):
+        return []
+    counted = _crs_counted_concern_lines(lines, doc)
+    out, in_target, in_fence = [], False, False
+    for i, raw in enumerate(lines):
+        s = raw.strip()
+        if s.startswith("```") or s.startswith("~~~"):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        if raw.startswith("## "):
+            in_target = bool(CRS_BODY_HEADING_RE.match(raw))
+        if (in_target and i not in counted and not s.startswith(">") and not CRS_STATUS_LINE_RE.search(s)
+                and CRS_UNDECIDED_RE.search(s)):
+            out.append((i + 1, s))
+    return out
+
+
 def _lint_crs(lines: list, doc_type: str) -> dict:
-    """CRS 構造チェック（L1〜L15）。`--doc-type CRS` 以外では applicable=False。"""
+    """CRS 構造チェック（L1〜L16）。`--doc-type CRS` 以外では applicable=False。"""
     result = {"applicable": False}
     if doc_type != "CRS":
         return result
@@ -480,6 +532,13 @@ def _lint_crs(lines: list, doc_type: str) -> dict:
         if o["reason"] == "no_id" and crs_model.CRS_UR_NO_CR_RE.match(o["heading"]):
             continue
         add("L15", "error", crs_model.orphan_message(doc, o), o["id"] or o["heading"])
+
+    # L16: 「5. 未決事項」に項目が無いのに、「1.」〜「4.」の本文に未決の記述が残っている
+    for no, text in _crs_undecided_lines(lines, doc):
+        add("L16", "warning",
+            f"「5. 未決事項」は空ですが、本文に未決の記述が残っています（{no}行目: {text[:60]}）。"
+            "人の決定が記録されていれば決まった内容に書き換え、無ければ「5. 未決事項」に行を足してください（推測で埋めない）",
+            f"{no}行目")
 
     result["issues"] = issues
     return result

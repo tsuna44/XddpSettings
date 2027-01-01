@@ -837,6 +837,25 @@ class ChdDiffTest(Base):
         self.assertEqual([r[1] for r in sec6["removed"]], ["`api_y`"])
         self.assertEqual([c["name"] for c in sec6["changed"]], ["api_x"])
 
+    def dropped(self, before, after):
+        path = f"06_design/repo-a/CHD-{UR1}.md"
+        self.write(path, chd([SP1, SP2], before))
+        _, out, _ = run("backup", "--cr-path", self.cp, "--files", path, "--today", "2026-12-21")
+        self.bk = out["backup"]
+        self.write(path, chd([SP1, SP2], after))
+        return [(d["change_file"], d["symbol"]) for d in self.diff([SP1])["sps"][SP1]["dropped"]]
+
+    def test_undecided_rows_resolved_are_not_dropped(self):
+        for name, before, after, want in (
+                ("- を識別子に", [(SP1, "a.c", "-")], [(SP1, "a.c", "f")], []),
+                ("- を消した", [(SP1, "a.c", "-")], [(SP1, "b.c", "f")], [("a.c", "-")]),
+                ("識別子の行は他の SP だけ", [(SP1, "a.c", "-")], [(SP2, "a.c", "f")], [("a.c", "-")]),
+                ("型名をメンバーに", [(SP1, "a.c", "T")], [(SP1, "a.c", "T::x")], []),
+                ("メンバーは前からある", [(SP1, "a.c", "T"), (SP1, "a.c", "T::x")], [(SP1, "a.c", "T::x")], [("a.c", "T")]),
+                ("名前の前方一致だけ", [(SP1, "a.c", "T")], [(SP1, "a.c", "Tx::y")], [("a.c", "T")])):
+            with self.subTest(name):
+                self.assertEqual(self.dropped(before, after), want)
+
     def test_missing_backup_dir_is_error(self):
         code, _, _ = run("chd-diff", "--cr-path", self.cp, "--cr", CR, "--repo", "repo-a",
                          "--backup", "nowhere", "--sp-ids", SP1)
