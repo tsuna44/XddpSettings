@@ -908,6 +908,24 @@ class TestChanges(GitBase):
         self.assertEqual(out["unverified"], [])
         self.assertEqual(out["baseline_changed"], {"repo-a": 1})
 
+    def test_repo_below_git_root(self):
+        mono = self.ws / "mono"
+        self.repo = mono / "svc"
+        self.repo.mkdir(parents=True)
+        for n in "abc":
+            self.mod_file(f"{n}.c", "1\n")
+        for a in (("init", "-q"), ("config", "user.email", "t@example.com"), ("config", "user.name", "T"),
+                  ("add", "-A"), ("commit", "-q", "-m", "init")):
+            git(mono, *a)
+        (self.ws / "xddp.config.md").write_text("```\nREPOS:\n  repo-a: ./mono/svc\nVCS_TYPE: git\n```\n", encoding="utf-8")
+        self.baseline()
+        self.trial([("repo-a", "a.c", "未"), ("repo-a", "b.c", "済")])
+        for n in "abc":
+            self.mod_file(f"{n}.c")
+        out = self.changes()
+        self.assertEqual([self.paths(out[k]) for k in ("unrecorded", "not_cleaned", "maybe_cleaned", "unverified")],
+                         [["c.c"], ["b.c"], [], []])
+
     def test_committed_trial_changes(self):
         self.baseline()
         self.trial([("repo-a", "a.c", "未"), ("repo-a", "b.c", "済")])

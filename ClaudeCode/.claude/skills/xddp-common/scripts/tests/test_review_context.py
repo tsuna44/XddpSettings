@@ -200,6 +200,22 @@ class BaseSourceTest(Base):
         self.assertEqual(b["status"], "unavailable")
         self.assertIn("base-commit.json", b["reason"])
 
+    def test_repo_below_git_root(self):
+        svc = self.ws / "mono/svc"
+        (svc / "src").mkdir(parents=True)
+        for f in ("src/x.c", "listed_nowhere.c"):
+            (svc / f).write_text("旧", encoding="utf-8")
+        self.repo = self.ws / "mono"
+        for a in (("init", "-q"), ("config", "user.email", "t@example.com"), ("config", "user.name", "T"),
+                  ("add", "-A"), ("commit", "-q", "-m", "base")):
+            self.git(*a)
+        self.record_base(self.git("rev-parse", "HEAD").strip())
+        for f in ("src/x.c", "listed_nowhere.c"):
+            (svc / f).write_text("新", encoding="utf-8")
+        (self.ws / "xddp.config.md").write_text("```\nREPOS:\n  repo-a: ./mono/svc\nVCS_TYPE: git\n```\n", encoding="utf-8")
+        status = {f["file"]: f["status"] for f in self.base()["files"]}
+        self.assertEqual((status["src/x.c"], status["listed_nowhere.c"]), ("exported", "exported"))
+
     def test_exports_base_version(self):
         self.record_base()
         self.write("07_coding/repo-a/work/base-src/old.c", "前回の残り")

@@ -38,7 +38,7 @@ You are an XDDP coding agent. Your only job is to implement source code changes 
 
 ### Revert mode (only when `REVERT_TARGETS` or `REWRITE_TARGETS` is given)
 This section takes precedence over "### Rules (strictly enforced)" (except Rule 8) and "### Coding Memo". Do not apply Rules 1-3 to the whole CHD. Change only the targets:
-- `REVERT_TARGETS`: restore each symbol to its content at `BASE_COMMIT` (read it with `git -C {REPO_PATH} show {BASE_COMMIT}:{変更ファイル}`). If 変更の内容 is 追加, remove the symbol. If the file did not exist at `BASE_COMMIT` and no other symbol of the file remains in CHD Section 4, delete the file.
+- `REVERT_TARGETS`: restore each symbol to its content at `BASE_COMMIT` (read it with `git -C {REPO_PATH} show {BASE_COMMIT}:./{変更ファイル}`). If 変更の内容 is 追加, remove the symbol. If the file did not exist at `BASE_COMMIT` and no other symbol of the file remains in CHD Section 4, delete the file.
 - `REWRITE_TARGETS`: change each symbol so that it satisfies only the remaining SPs that list it in CHD Section 4 (read their sections in CHD Section 3). Do not keep behavior that only the deleted SP required.
 - Do not change other symbols. If a change breaks a caller that is not a target, record it in the coding memo instead of fixing it. Existing tests are the exception: follow Rule 8.
 - Do not create or rewrite OUTPUT_MEMO. Append a section「## 削除した SP の戻し（{TODAY}）」to it (create the file with only this section if it does not exist): each target, what was restored or rewritten, and the discrepancies.

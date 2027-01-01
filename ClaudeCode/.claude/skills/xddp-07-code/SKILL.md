@@ -279,7 +279,7 @@ For each `{repo}` in `IMPL_ORDER`:
 - `digest`: 次のファイルを1行に1つ（絶対パス）、`xddp_resume.py digest --base {CR_PATH} --files-stdin` の標準入力に渡した値
   - その repo の CHD（インデックスとバッチ）・CRS・コーディングメモ
   - Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_vcs.py changed-files --repo {REPOS_MAP[repo]} --vcs-type {VCS_TYPE} --since {`07_coding/{repo}/work/base-commit.json` の head} --ignore-path {WORKSPACE_ROOT}/{XDDP_DIR} --ignore-path {WORKSPACE_ROOT}/{DOCS_DIR}` の `files`
-    （`git -C {REPOS_MAP[repo]} rev-parse --show-toplevel` のフォルダからの相対パス。絶対パスにして渡す）
+    （`{REPOS_MAP[repo]}` からの相対パス。絶対パスにして渡す）
 - `branch`: `xddp_vcs.py head --repo {REPOS_MAP[repo]} --vcs-type {VCS_TYPE}` の `branch`
 - `commands`: その repo に効く `VERIFY_LINT_COMMAND`・`VERIFY_BUILD_COMMAND`・`VERIFY_TYPECHECK_COMMAND` の値（repo ごとの上書きを含む）
 

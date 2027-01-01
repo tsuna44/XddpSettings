@@ -9,6 +9,9 @@ VCS 種別ごとの実処理は種別プレフィックス付きの関数群（`
 `resolve_vcs_type()`／各 `cmd_*` への1 case 追加、および `--vcs-type` の `choices` への追加のみで
 対応でき、CLI ディスパッチ層・呼び出し元 SKILL.md の変更は不要（本プランでは Git/None のみ実装）。
 
+repo は `--repo` のフォルダ。git のルートの下のフォルダでもよく、読む・変える・返すのはそのフォルダの下だけ
+（ブランチの作成・切替は git リポジトリ全体に効く）。
+
 設計判断の詳細は docs/adr/ADR-0011-vcs-abstraction.md を参照。
 
 Usage:
@@ -31,7 +34,7 @@ Output:
   detect: VCS 種別文字列（`git`/`none`）を stdout に出力。
   status: `clean`/`dirty`/`unknown` のいずれかを stdout に出力。`--ignore-path` は `branch` の dirty 判定と
       同じ除外（repo の中に置いた XDDP の成果物ディレクトリ等）。
-  changed-files: JSON `{"known": bool, "files": [...]}`（repo のルートからの相対パス。重複なし・昇順）。
+  changed-files: JSON `{"known": bool, "files": [...]}`（repo からの相対パス。重複なし・昇順）。
       git は作業ツリーの変更（`status --porcelain --untracked-files=all`。名前の変更は新しい名前）。
       `--since REV` を付けると、REV と今の作業ツリーの差（`diff --name-only REV`。コミット済みと未コミットの
       両方。コミットして後で戻した変更は出ない）と未追跡のファイルを合わせる。`none` は
@@ -53,7 +56,7 @@ Output:
       `exported`（書き出した）・`new`（REV に無い）・`failed`（絶対パス・repo の外・フォルダ・シンボリックリンク・
       git か書き込みの失敗）。作業ツリー・インデックスは変えない。`none` は `{"known": false, "files": []}`。
       REV が無いときは終了コード 2、FILE が読めないときは終了コード 1（stderr）。`review_context.py` は関数を import して使う。
-  revert: 追跡されているファイルを HEAD に戻す。`--untracked` を付けると、追跡されていないファイルも消す。
+  revert: 追跡されているファイルを HEAD に戻し、`git add` しただけのファイルを消す。`--untracked` を付けると、追跡されていないファイルも消す。
       `--keep PATH`（repo からの相対パス。複数回指定できる）は、追跡されていないファイルのうち残すもの。
       追跡されているファイルは `--keep` に書いても戻る。無いパスは無視する。絶対パス・repo の外のパスは、
       何も戻さずに終了コード 2（stderr）。
@@ -86,6 +89,14 @@ def _run_git(args: list, cwd: Path, env=None) -> subprocess.CompletedProcess:
 def git_detect(repo: Path) -> bool:
     """{repo}/.git の存在確認。"""
     return (repo / ".git").exists()
+
+
+def _prefix(repo: Path) -> str:
+    """git のルートから repo までのパス（末尾は `/`。repo がルートなら空）。取れないときは RuntimeError。"""
+    r = _run_git(["rev-parse", "--show-prefix"], repo)
+    if r.returncode != 0:
+        raise RuntimeError(r.stderr)
+    return r.stdout.rstrip("\n")
 
 
 def resolve_ignore_pathspecs(repo: Path, ignore_paths: list) -> list:
@@ -205,17 +216,21 @@ def git_branch(repo: Path, branch_name: str, base_ref: str, args: argparse.Names
 
 def git_commit(repo: Path, message: str) -> int:
     try:
-        status = _run_git(["status", "--short"], repo)
+        here = ["--", "."] if _prefix(repo) else []
+        status = _run_git(["status", "--short", *here], repo)
         print(status.stdout, end="")
-        add = _run_git(["add", "-A"], repo)
+        add = _run_git(["add", "-A", *here], repo)
         if add.returncode != 0:
             print(add.stderr, file=sys.stderr)
             return 1
-        commit = _run_git(["commit", "-m", message], repo)
+        commit = _run_git(["commit", "-m", message, *here], repo)
         if commit.returncode != 0:
             print(commit.stderr, file=sys.stderr)
             return 1
         return 0
+    except RuntimeError as e:
+        print(e, file=sys.stderr)
+        return 1
     except FileNotFoundError:
         print(GIT_NOT_FOUND_MESSAGE, file=sys.stderr)
         return 1
@@ -225,7 +240,7 @@ def keep_patterns(repo: Path, keep: list) -> list:
     """`--keep` のパスを `git clean -e` のパターンにする。絶対パス・repo の外のパスは ValueError。
 
     `/` で始まるパターンは、実行したフォルダでなく作業ツリーのルートから当たるので、
-    `rev-parse --show-prefix`（ルートから repo までのパス。repo がルートなら空）を前に付ける。
+    `_prefix()`（ルートから repo までのパス）を前に付ける。
     """
     if not keep:
         return []
@@ -236,10 +251,7 @@ def keep_patterns(repo: Path, keep: list) -> list:
         if os.path.isabs(raw) or rel == "." or root not in (root / rel).resolve().parents:
             raise ValueError(f"--keep には、リポジトリの中のファイルを相対パスで指定してください: {raw!r}")
         rels.append(rel.replace(os.sep, "/"))
-    r = _run_git(["rev-parse", "--show-prefix"], repo)
-    if r.returncode != 0:
-        raise RuntimeError(r.stderr)
-    prefix = r.stdout.rstrip("\n")
+    prefix = _prefix(repo)
     out = []
     for rel in rels:
         pat = re.sub(r"([\\*?\[\]])", r"\\\1", prefix + rel)
@@ -248,9 +260,39 @@ def keep_patterns(repo: Path, keep: list) -> list:
     return out
 
 
+def _reset_folder(repo: Path):
+    """git のルートの下のフォルダの repo で、追跡ファイルを HEAD に戻し、`git add` しただけのファイルを消す。
+
+    `reset --hard` は git リポジトリ全体に効くため使わない。`restore --staged --worktree` の1回で済ませないのは、merge の途中で
+    HEAD に無いファイルが衝突していると失敗するため。消してから戻すのは、大文字・小文字だけの名前の変更で、戻したファイルを消さないため。
+    """
+    was = _run_git(["ls-files", "-z", "--", "."], repo)
+    tree = _run_git(["ls-tree", "-r", "--name-only", "-z", "HEAD"], repo)
+    bad = next((r for r in (was, tree) if r.returncode), None)
+    if bad:
+        return bad
+    head = set(_nul_names(tree.stdout))
+    added = set(_nul_names(was.stdout)) - head
+    r = _run_git(["reset", "-q", "HEAD", "--", "."], repo) if head or added else was
+    if r.returncode:
+        return r
+    root = repo.resolve()
+    for f in added:
+        p = root / f
+        # 途中がシンボリックリンクに変わっていれば、リンク先のファイルを消さない。サブモジュール（フォルダ）は残す
+        if p.parent.resolve() != p.parent or (p.is_dir() and not p.is_symlink()):
+            continue
+        try:
+            p.unlink()
+        except (FileNotFoundError, NotADirectoryError):
+            pass
+    return _run_git(["restore", "--worktree", "--", "."], repo) if head else r
+
+
 def git_revert(repo: Path, untracked: bool, keep=None) -> int:
     try:
         try:
+            sub = _prefix(repo)
             excludes = [a for pat in keep_patterns(repo, keep) for a in ("-e", pat)]
         except ValueError as e:
             print(e, file=sys.stderr)
@@ -260,7 +302,7 @@ def git_revert(repo: Path, untracked: bool, keep=None) -> int:
             return 1
         has_commit = _run_git(["rev-parse", "--verify", "-q", "HEAD"], repo).returncode == 0
         if has_commit:
-            reset = _run_git(["reset", "--hard", "HEAD"], repo)
+            reset = _reset_folder(repo) if sub else _run_git(["reset", "--hard", "HEAD"], repo)
             if reset.returncode != 0:
                 print(reset.stderr, file=sys.stderr)
                 return 1
@@ -281,7 +323,7 @@ def git_status(repo: Path, ignore_paths=None) -> str:
     """'clean' / 'dirty' / 'unknown' のいずれかを返す。ignore_paths は dirty 判定から外すパス。"""
     try:
         spec = resolve_ignore_pathspecs(repo, ignore_paths) if ignore_paths else []
-        result = _run_git(["status", "--short", *(["--", ".", *spec] if spec else [])], repo)
+        result = _run_git(["status", "--short", "--", ".", *spec], repo)
     except FileNotFoundError:
         return "unknown"
     if result.returncode != 0:
@@ -304,20 +346,21 @@ def git_changed_files(repo: Path, since, ignore_paths: list) -> tuple:
         r = _run_git(["status", "--porcelain", "--untracked-files=all", "-z", *spec], repo)
         if r.returncode != 0:
             return 1, [], r.stderr
+        prefix = _prefix(repo)   # porcelain のパスは git のルートから数える
         files, entries, i = set(), r.stdout.split("\0"), 0
         while i < len(entries):
             e = entries[i]
             i += 1
             if len(e) < 4:
                 continue
-            files.add(e[3:])
+            files.add(e[3:].removeprefix(prefix))
             if e[0] in "RC" or e[1] in "RC":
                 i += 1  # 次の要素は元の名前
         return 0, sorted(files), ""
     if not _rev_exists(repo, since):
         return 2, [], f"リビジョンが見つかりません: {since}"
-    d = _run_git(["diff", "--name-only", "-z", since, *spec], repo)
-    u = _run_git(["ls-files", "--others", "--exclude-standard", "--full-name", "-z", *spec], repo)
+    d = _run_git(["diff", "--name-only", "--relative", "-z", since, *spec], repo)
+    u = _run_git(["ls-files", "--others", "--exclude-standard", "-z", *spec], repo)
     if d.returncode != 0 or u.returncode != 0:
         return 1, [], d.stderr or u.stderr
     return 0, sorted(set(_nul_names(d.stdout)) | set(_nul_names(u.stdout))), ""
@@ -326,8 +369,7 @@ def git_changed_files(repo: Path, since, ignore_paths: list) -> tuple:
 def git_changes_with_renames(repo: Path, since: str, ignore_paths: list) -> tuple:
     """(exit_code, [{"file", "old"}], stderr)。since から今の作業ツリーまでの変更（未追跡を含む）。
 
-    old は名前を変えたファイルの元の名前（それ以外は None）。消したファイルは file に入れる。パスは repo からの相対パス
-    （`git_changed_files` と違い、repo が git のルートの下のフォルダでも repo から数える）。
+    old は名前を変えたファイルの元の名前（それ以外は None）。消したファイルは file に入れる。パスは repo からの相対パス。
     未追跡のファイルも名前の変更の相手に数えるため、インデックスの写しに `add -N` で足して比べる（利用者のインデックスは変えない）。
     """
     if not _rev_exists(repo, since):
@@ -413,7 +455,7 @@ def git_other_ref_files(repo: Path, since: str, ignore_paths: list) -> tuple:
     if not _rev_exists(repo, since):
         return 2, [], f"リビジョンが見つかりません: {since}"
     spec = ["--", ".", *resolve_ignore_pathspecs(repo, ignore_paths)]
-    r = _run_git(["log", "--all", "--diff-merges=first-parent", "--format=", "--name-only", "-z",
+    r = _run_git(["log", "--all", "--diff-merges=first-parent", "--format=", "--name-only", "--relative", "-z",
                   f"^{since}", "^HEAD", *spec], repo)
     if r.returncode != 0:
         return 1, [], r.stderr

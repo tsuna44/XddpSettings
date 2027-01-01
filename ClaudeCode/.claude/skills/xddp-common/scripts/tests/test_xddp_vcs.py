@@ -367,6 +367,169 @@ class GitRevertKeepTestCase(RepoTestCaseBase):
         self.assertEqual(mod.git_changed_files(self.repo, None, [])[1], ["t 2", "t1"])
 
 
+class SubfolderTestCase(unittest.TestCase):
+    """repo が git のルートの下のフォルダのとき、隣のフォルダに触らない・返すパスは repo から数える。"""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = _init_repo(Path(tmp.name) / "mono")
+        self.repo = self.root / "svc"
+        for f in ("svc/a.c", "svc/A2.c", "svc/d/x", "svc/f", "svc/gone", "other/o"):
+            _write(self.root, f, "1")
+        _commit_all(self.root, "init")
+
+    def quiet(self, fn, *a):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+            code = fn(*a)
+        return code, buf.getvalue()
+
+    def revert(self, repo=None, keep=None):
+        code, out = self.quiet(mod.git_revert, repo or self.repo, True, keep)
+        self.assertEqual(code, 0, out)
+
+    def short(self):
+        return _git(self.root, "status", "--short", "-uall").stdout.splitlines()
+
+    def touch_other(self):
+        _write(self.root, "other/o", "2")
+        _write(self.root, "other/staged", "s")
+        _git(self.root, "add", "other/staged")
+        _write(self.root, "other/untracked", "u")
+
+    OTHER = [" M other/o", "A  other/staged", "?? other/untracked"]
+
+    def test_revert_leaves_other_folders(self):
+        self.touch_other()
+        _write(self.repo, "a.c", "2")
+        _write(self.repo, "staged")
+        _git(self.repo, "add", "staged")
+        _write(self.repo, "junk")
+        _write(self.repo, "kept")
+        (self.repo / "gone").unlink()
+        self.revert(keep=["kept"])
+        self.assertEqual(sorted(self.short()), sorted(self.OTHER + ["?? svc/kept"]))
+        self.assertEqual((self.repo / "a.c").read_text(), "1")
+
+    def test_revert_folder_without_tracked_files(self):
+        _write(self.root, "empty/junk")
+        self.revert(self.root / "empty")
+        self.assertFalse((self.root / "empty/junk").exists())
+        _write(self.root, "empty/staged")
+        _git(self.root, "add", "-A")
+        self.revert(self.root / "empty")
+        self.assertEqual(self.short(), [])
+
+    def test_revert_renames_and_replacements(self):
+        def case_rename():
+            _git(self.repo, "mv", "A2.c", "a2.c")
+
+        def dir_to_file():
+            shutil.rmtree(self.repo / "d")
+            _write(self.repo, "d")
+
+        def file_to_dir():
+            (self.repo / "f").unlink()
+            _write(self.repo, "f/y")
+
+        for change in (case_rename, dir_to_file, file_to_dir):
+            with self.subTest(change.__name__):
+                change()
+                _git(self.repo, "add", "-A")
+                self.assertTrue(self.short())
+                self.revert()
+                self.assertEqual(self.short(), [])
+                self.assertIn("A2.c", [p.name for p in self.repo.iterdir()])
+
+    def test_revert_does_not_delete_through_symlink(self):
+        outside = self.root.parent / "outside"
+        _write(outside, "n", "大事")
+        _write(self.repo, "d/n")
+        _git(self.repo, "add", "-A")
+        shutil.rmtree(self.repo / "d")
+        (self.repo / "d").symlink_to(outside)
+        self.revert()
+        self.assertEqual((outside / "n").read_text(encoding="utf-8"), "大事")
+        self.assertEqual(self.short(), [])
+
+    def test_revert_conflicts(self):
+        def put(name, text):
+            if text is None:
+                _git(self.repo, "rm", "-q", name)
+            else:
+                _write(self.repo, name, text)
+
+        for kind, ours, theirs in (("both", "m", "b"), ("theirs_del", "m", None), ("ours_del", None, "b")):
+            with self.subTest(kind):
+                _git(self.root, "checkout", "-q", "-B", "main")
+                base = _git(self.root, "rev-parse", "HEAD").stdout.strip()
+                _git(self.root, "checkout", "-q", "-B", "side")
+                put("a.c", theirs)
+                _write(self.root, "other/new")
+                _commit_all(self.root)
+                _git(self.root, "checkout", "-q", "main")
+                put("a.c", ours)
+                _commit_all(self.root)
+                self.assertNotEqual(_git(self.root, "merge", "side").returncode, 0)
+                self.revert()
+                self.assertEqual(self.short(), ["A  other/new"])
+                self.assertEqual((self.repo / "a.c").exists(), ours is not None)
+                _git(self.root, "reset", "-q", "--hard", base)
+
+    def test_commit_only_this_folder(self):
+        self.touch_other()
+        _write(self.repo, "a.c", "2")
+        _write(self.repo, "new")
+        code, out = self.quiet(mod.git_commit, self.repo, "m")
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("other", out)
+        self.assertEqual(_git(self.root, "show", "--name-only", "--format=", "HEAD").stdout.split(), ["svc/a.c", "svc/new"])
+        self.assertEqual(sorted(self.short()), sorted(self.OTHER))
+
+    def test_status_sees_only_this_folder(self):
+        self.touch_other()
+        outside = [str(self.root / "other")]
+        self.assertEqual([mod.git_status(self.repo), mod.git_status(self.repo, outside)], ["clean", "clean"])
+        _write(self.repo, "a.c", "2")
+        self.assertEqual([mod.git_status(self.repo), mod.git_status(self.repo, outside)], ["dirty", "dirty"])
+
+    def test_paths_are_relative_to_repo(self):
+        base = _git(self.root, "rev-parse", "HEAD").stdout.strip()
+        self.touch_other()
+        _write(self.repo, "a.c", "2")
+        _write(self.repo, "日本 語")
+        _write(self.repo, "xddp/x")
+        _git(self.repo, "mv", "f", "g")
+        ign = [str(self.repo / "xddp")]
+        self.assertEqual(mod.git_changed_files(self.repo, None, ign), (0, ["a.c", "g", "日本 語"], ""))
+        code, files, _ = mod.git_changed_files(self.repo, base, ign)
+        self.assertEqual((code, files), (0, ["a.c", "g", "日本 語"]))
+
+    def test_other_ref_files_are_relative_to_repo(self):
+        base = _git(self.root, "rev-parse", "HEAD").stdout.strip()
+        _git(self.root, "checkout", "-q", "-b", "side")
+        _write(self.repo, "side")
+        _write(self.root, "other/side")
+        _commit_all(self.root)
+        _git(self.root, "checkout", "-q", "main")
+        self.assertEqual(mod.git_other_ref_files(self.repo, base, []), (0, ["side"], ""))
+
+
+class RootRevertDuringMergeTestCase(RepoTestCaseBase):
+    def test_merge_state_is_cleared(self):
+        _git(self.repo, "checkout", "-q", "-b", "side")
+        _write(self.repo, "a.txt", "b")
+        _commit_all(self.repo)
+        _git(self.repo, "checkout", "-q", "main")
+        _write(self.repo, "a.txt", "m")
+        _commit_all(self.repo)
+        self.assertNotEqual(_git(self.repo, "merge", "side").returncode, 0)
+        self.assertEqual(mod.git_revert(self.repo, False), 0)
+        self.assertFalse((self.repo / ".git/MERGE_HEAD").exists())
+        self.assertEqual(mod.git_status(self.repo), "clean")
+
+
 class GitStatusTestCase(RepoTestCaseBase):
     def test_clean_and_dirty(self):
         self.assertEqual(mod.git_status(self.repo), "clean")
