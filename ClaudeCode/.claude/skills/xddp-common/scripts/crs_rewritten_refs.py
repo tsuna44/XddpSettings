@@ -32,7 +32,8 @@ SP の本文: CRS「## 2.」の SP の行（`- **{SP-ID}**: タイトル`。コ�
 記録（`{CR_PATH}/03_change-requirements/work/crs-rewrites/`）:
   records.json   {"consumers": {下流: {SP: {"sha", "step", "date"[, "no_change": true]}}}, "texts": {sha: [本文の生の行]}}
                  no_change は、人が「直す必要はない」と答えた印（record --no-change）か、上流のその印を写したもの
-                 （record --from Y --carry-no-change。Y の記録に印がある SP だけ）。どちらも付けない record は印を消す。
+                 （record --from Y --carry-no-change。Y の記録に印があり、写した版が写し元の版と同じ SP だけ）。
+                 どちらも付けない record は印を消す。
                  `review_context.py` が AI レビュアーに渡す。scan は見ない
   deferred.json  人が今は見送った [{"consumer", "sp_id", "sha", "step", "date"}]。sha が今の本文と違えば効かない
   origins.json   プロシージャが書く根拠（origins --origins に渡す）
@@ -57,7 +58,9 @@ Output（stdout に JSON 1オブジェクト）:
   scan: {"ok": true, "rewritten": [{"sp_id", "title", "current_text", "versions": [{"recorded_text", "diff",
          "consumers": [{"consumer", "places", "deferred"}]}]}], "unrecorded": [{"consumer", "sp_ids"}],
          "unrecorded_consumers": [...]}
-  record: {"ok": true, "consumer", "recorded": [...], "from_missing": [...]}
+  record: {"ok": true, "consumer", "recorded": [...], "from_missing": [...], "from_no_place": [...]}
+    どちらも写さずに今の CRS の本文を記録した SP。from_missing は写し元に記録が無い SP、from_no_place は写し元が
+    `chd:{repo}`（chd:cross を除く）で、記録はあるがその CHD に場所が無い SP（CHD の内容ファイルが無ければ写す）
   origins: {"ok": true, "recorded": [{"consumer", "sp_id"}], "unparsed": [{"sp_id", "origin"}],
             "skipped_unrecorded": [{"consumer", "sp_id"}], "skipped_not_in_crs": [...]}
   defer: {"ok": true, "deferred": [{"consumer", "sp_id"}]}
@@ -222,26 +225,29 @@ def check_consumer(name: str) -> None:
 
 
 def do_record(crs: Crs, records: dict, deferred: list, consumer: str, sp_ids: list,
-              from_consumer, step: str, today: str, no_change=False, carry_no_change=False) -> dict:
+              from_consumer, step: str, today: str, no_change=False, carry_no_change=False,
+              no_place=frozenset()) -> dict:
+    """no_place は、写し元に場所が無い SP（写さずに今の CRS の本文を記録する）。"""
     cons = records["consumers"].setdefault(consumer, {})
     src = records["consumers"].get(from_consumer, {}) if from_consumer else {}
-    recorded, from_missing = [], []
+    recorded, from_missing, from_no_place = [], [], []
     for sp in sp_ids:
         if sp not in crs.bodies:
             continue
-        if from_consumer and sp in src:
+        if from_consumer and sp in src and sp not in no_place:
             sha = src[sp]["sha"]
         else:
             if from_consumer:
-                from_missing.append(sp)
+                (from_no_place if sp in src else from_missing).append(sp)
             sha = crs.sha(sp)
             records["texts"].setdefault(sha, crs.bodies[sp]["text"])
         cons[sp] = {"sha": sha, "step": step, "date": today}
-        if no_change or (carry_no_change and src.get(sp, {}).get("no_change") is True):
+        up = src.get(sp, {})
+        if no_change or (carry_no_change and up.get("no_change") is True and up.get("sha") == sha):
             cons[sp]["no_change"] = True
         recorded.append(sp)
     deferred[:] = [d for d in deferred if not (d.get("consumer") == consumer and d.get("sp_id") in recorded)]
-    return {"recorded": recorded, "from_missing": from_missing}
+    return {"recorded": recorded, "from_missing": from_missing, "from_no_place": from_no_place}
 
 
 # ---------------------------------------------------------------------------
@@ -434,6 +440,19 @@ def cmd_scan(args) -> None:
     _out(scan(_cr_path(args), args.cr, _split(args.repos)))
 
 
+def _no_place_sps(cr_path: Path, cr: str, crs: Crs, records: dict, from_consumer) -> set:
+    """写し元が repo の CHD のとき、その CHD に場所が無い SP。ほかの写し元と、CHD の内容ファイルが無いときは空。
+
+    cross の DSN・CHD は ID を書かずに SP の内容を書くことがあるので、ID が無くても写す。
+    """
+    if not from_consumer or not from_consumer.startswith("chd:") or from_consumer == "chd:cross":
+        return set()
+    cons = Consumers(cr_path, cr, [from_consumer.split(":", 1)[1]], records)
+    if from_consumer not in cons.files:
+        return set()
+    return {sp for sp in crs.sps if not cons.places(from_consumer, sp)}
+
+
 def cmd_record(args) -> None:
     cr_path = _cr_path(args)
     check_consumer(args.consumer)
@@ -444,7 +463,8 @@ def cmd_record(args) -> None:
     deferred = load_deferred(cr_path)
     sp_ids = _split(args.sp_ids) if args.sp_ids else list(crs.sps)
     res = do_record(crs, records, deferred, args.consumer, sp_ids, args.from_consumer,
-                    args.step, args.today, args.no_change, args.carry_no_change)
+                    args.step, args.today, args.no_change, args.carry_no_change,
+                    _no_place_sps(cr_path, args.cr, crs, records, args.from_consumer))
     save_records(cr_path, records)
     save_deferred(cr_path, deferred)
     _out({"ok": True, "consumer": args.consumer, **res})

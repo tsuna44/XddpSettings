@@ -377,6 +377,59 @@ class RecordTest(Base):
         self.assertIn(("tsp:repo-a", SP1), rw)
         self.assertNotIn(("tsp:repo-a", SP2), rw)
 
+    def shas(self, consumer):
+        return {sp: r["sha"] for sp, r in mod.load_records(self.cp)["consumers"][consumer].items()}
+
+    def test_from_repo_chd_skips_sp_without_place(self):
+        # SP1: 場所あり・記録あり / SP2: 場所なし・記録あり / SP3: 場所なし・記録なし
+        self.add_chd("repo-a", sps=(SP1,), sec4=[(SP1, "a.c", "foo")])
+        self.record("chd:repo-a", "--sp-ids", f"{SP1},{SP2}")
+        old = self.shas("chd:repo-a")
+        self.set_crs(sp1_after="値を 20 にする", sp2_after="c を返す")
+        self.write("09_test-spec/repo-a/TSP-CR-T.md", TSP)
+        out = self.record("tsp:repo-a", "--from", "chd:repo-a")
+        self.assertEqual(out["from_no_place"], [SP2])
+        self.assertEqual(out["from_missing"], [SP3])
+        new = self.shas("tsp:repo-a")
+        self.assertEqual(new[SP1], old[SP1])
+        self.assertNotEqual(new[SP2], old[SP2])
+        rw = self.rewritten(self.scan())
+        self.assertIn(("tsp:repo-a", SP1), rw)
+        self.assertNotIn(("tsp:repo-a", SP2), rw)
+        # 記録した後の書き換えは、今までどおり挙がる
+        self.set_crs(sp1_after="値を 20 にする", sp2_after="d を返す")
+        self.assertIn(("tsp:repo-a", SP2), self.rewritten(self.scan()))
+
+    def test_id_only_in_chd_prose_is_not_a_place(self):
+        self.add_chd("repo-a", sps=(SP1,), sec4=[(SP1, "a.c", "foo")])
+        p = self.cp / f"06_design/repo-a/CHD-{UR1}.md"
+        t = p.read_text(encoding="utf-8")
+        self.assertEqual(t.count("\n## 3. 詳細設計"), 1)
+        p.write_text(t.replace("\n## 3. 詳細設計", f"\n{SP2} はこの repo に変更を伴わない。\n\n## 3. 詳細設計"),
+                     encoding="utf-8")
+        self.record("chd:repo-a")
+        self.assertIn(SP2, self.record("tsp:repo-a", "--from", "chd:repo-a")["from_no_place"])
+
+    def test_from_cross_copies_without_place(self):
+        self.write("06_design/cross/CHD-CR-T-cross.md", "# cross\n\n本文\n")
+        self.write("05_architecture/cross/DSN-CR-T-cross.md", "# cross\n\n本文\n")
+        for src, dst in (("dsn:cross", "chd:cross"), ("chd:cross", "tsp:cross")):
+            self.set_crs()
+            self.record(src)
+            old = self.shas(src)
+            self.set_crs(sp1_after="値を 20 にする")
+            out = self.record(dst, "--from", src)
+            self.assertEqual((out["from_no_place"], out["from_missing"]), ([], []))
+            self.assertEqual(self.shas(dst), old)
+
+    def test_from_repo_chd_without_files_copies(self):
+        self.record("chd:repo-a")
+        old = self.shas("chd:repo-a")
+        self.set_crs(sp1_after="値を 20 にする")
+        out = self.record("tsp:repo-a", "--from", "chd:repo-a")
+        self.assertEqual(out["from_no_place"], [])
+        self.assertEqual(self.shas("tsp:repo-a"), old)
+
     def test_deferred_chd_keeps_tsp_and_code_listed(self):
         self.add_chd("repo-a")
         self.write("09_test-spec/repo-a/TSP-CR-T.md", TSP)
@@ -411,6 +464,14 @@ class NoChangeTest(Base):
         self.assertEqual(self.marks("tsp:repo-a"), [])
         self.record("tsp:repo-a", "--from", "chd:repo-a", "--carry-no-change")
         self.assertEqual(self.marks("tsp:repo-a"), [SP1])
+
+    def test_carry_only_when_version_is_same(self):
+        self.add_chd("repo-a", sps=(SP1,), sec4=[(SP1, "a.c", "foo")])
+        self.record("chd:repo-a", "--no-change")
+        self.set_crs(sp1_after="値を 20 にする", sp2_after="c を返す")
+        self.record("tsp:repo-a", "--from", "chd:repo-a", "--carry-no-change")
+        # SP1: 場所があり古い版ごと写す → 印も写す / SP2: 場所が無く版が古い → 写さない / SP3: 場所が無いが版は同じ → 写す
+        self.assertEqual(self.marks("tsp:repo-a"), [SP1, SP3])
 
     def test_usage_errors(self):
         for extra in (["--no-change", "--from", "chd:repo-a"], ["--carry-no-change"]):
