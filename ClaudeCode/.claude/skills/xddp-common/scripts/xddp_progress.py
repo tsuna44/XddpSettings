@@ -10,6 +10,7 @@ Usage:
   python3 xddp_progress.py update --cr-path CR_PATH --step STEP --state STATE [--detail DETAIL] [--artifact-link LINK]
                                   [--next-command TEXT] [--keep-notes]
   python3 xddp_progress.py entry --cr-path CR_PATH --step STEP [--profile NAME] [--mode MODE] [--flow normal|merged]
+  python3 xddp_progress.py accept-prev --cr-path CR_PATH --step STEP
   python3 xddp_progress.py note-add --cr-path CR_PATH --step STEP --text TEXT
   python3 xddp_progress.py note-remove --cr-path CR_PATH (--step STEP | --review-file FILE)
   python3 xddp_progress.py history-add --cr-path CR_PATH --step STEP (--text TEXT | --text-stdin)
@@ -30,6 +31,15 @@ entry:
   gate_waiting＝人レビュー待ちのゲートのラベル（--flow merged では常に null）、req＝要求書の有無・次のコマンド・
   `⚠️ 工程1:` の行、resume＝xddp_resume.py status の内容（終わっていない AI レビューの unfinished_reviews を含む）と supported・available、
   recoverable（状態が 🔄 のとき、レビューファイルから記録の漏れを補える単位。書くのは xddp_resume.py recover）。
+  gate_reopenable＝gate_waiting があり、再開の記録が壊れておらず、手順の経路も元の資料も変わっていない（尋ねずにゲートを開き直せる）。
+  prev_summary＝prev_incomplete（詳細ステップは入れない）と prev_open_findings を1行にした文（どちらも空なら空文字）、
+  prev_accepted＝prev_summary が、accept-prev の形の履歴のうち、この工程の最後の1行の対象と同じ（日付は比べない）。
+  Exit codes: 0=成功／1=progress.md か工程の行が無い
+
+accept-prev:
+  前の工程の残りを人が承知したことを、「## 備考・メモ」に1行残す:
+  `📝 工程{STEP}: 前の工程が残ったまま、承知で開始（{日付}。対象: {prev_summary}）`（工程を ✅ 完了にしても消えない）。
+  残りが無いか、prev_accepted が true なら書かない（added は null）。
   Exit codes: 0=成功／1=progress.md か工程の行が無い
 
 note-add:
@@ -74,6 +84,9 @@ LAST_UPDATED_PREFIX = "**最終更新：**"
 COMPLETE_STATE = "✅ 完了"
 NEXT_COMMAND_HEADING = "## 次に実行すべきコマンド"
 FINISHED_EMOJI = ("✅", "⏭️")
+# 前の工程の残りを人が承知した履歴（accept-prev が書き、entry が読む）
+ACCEPTED_LINE = "📝 工程{step}: 前の工程が残ったまま、承知で開始（{date}。対象: {summary}）"
+ACCEPTED_RE = r"📝 工程{step}: 前の工程が残ったまま、承知で開始（\d+-\d+-\d+。対象: (.*)）$"
 # 続きから再開できる工程（作業の単位を xddp_resume.py で記録する工程）
 RESUMABLE_STEPS = ("2", "3", "4a", "5", "6a", "7", "9")
 
@@ -481,15 +494,45 @@ def _prev_open_findings(cr_path: Path, prev_steps: list) -> list:
     return []
 
 
+def _notes(lines: list) -> list:
+    start, end = _find_section_bounds(lines, NOTES_HEADING)
+    return [] if start is None else [line.strip() for line in lines[start:end]]
+
+
+def _prev_status(cr_path: Path, lines: list, step: str) -> tuple:
+    """(工程 step の行, 前の工程の残り〔entry の prev_* のキー〕)。"""
+    start, end = _find_table_bounds(lines)
+    rows = [c for c in (_split_row(line) for line in lines[start:end]) if len(c) >= 5]
+    idx = next((i for i, c in enumerate(rows) if c[0] == step), None)
+    if idx is None:
+        _err(f"ステップ番号 {step} の行が見つかりません")
+    incomplete = [{"step": c[0], "name": c[1], "state": c[3], "detail": c[4]}
+                  for c in rows[:idx] if not c[3].startswith(FINISHED_EMOJI)]
+    findings = _prev_open_findings(cr_path, [c[0] for c in rows[:idx]])
+    summary = "、".join([f"工程{p['step']} {p['name']} {p['state']}" for p in incomplete]
+                       + [f"{f['file']} 🔴{f['critical']}件・🟡{f['minor']}件" for f in findings])
+    accepted = [m.group(1) for m in map(re.compile(ACCEPTED_RE.format(step=re.escape(step))).match, _notes(lines)) if m]
+    return rows[idx], {"prev_incomplete": incomplete, "prev_open_findings": findings, "prev_summary": summary,
+                       "prev_accepted": bool(summary) and accepted[-1:] == [summary]}
+
+
+def cmd_accept_prev(args) -> None:
+    path = _progress_path(args.cr_path)
+    lines = _read(path)
+    prev = _prev_status(Path(args.cr_path), lines, args.step)[1]
+    added = None
+    if prev["prev_summary"] and not prev["prev_accepted"]:
+        added = ACCEPTED_LINE.format(step=args.step, date=_today(), summary=prev["prev_summary"])
+        _, end = _ensure_notes_section(lines)
+        lines.insert(end, added)
+        _write(path, lines)
+    print(json.dumps({"ok": True, "added": added}, ensure_ascii=False))
+
+
 def cmd_entry(args) -> None:
     cr_path = Path(args.cr_path)
     lines = _read(_progress_path(args.cr_path))
-    start, end = _find_table_bounds(lines)
-    rows = [c for c in (_split_row(line) for line in lines[start:end]) if len(c) >= 5]
-    idx = next((i for i, c in enumerate(rows) if c[0] == args.step), None)
-    if idx is None:
-        _err(f"ステップ番号 {args.step} の行が見つかりません")
-    own = rows[idx]
+    own, prev = _prev_status(cr_path, lines, args.step)
     resume, available = xddp_resume.compute_status(cr_path, args.step, args.profile, args.mode, args.flow)
     recoverable = []
     if own[3].startswith("🔄"):
@@ -500,18 +543,15 @@ def cmd_entry(args) -> None:
     gate = GATE_WAITING_RE.match(own[4]) if own[3].startswith("👀") and args.flow != "merged" else None
     if gate and f"gate:{gate.group(1)}" in resume["done"]:
         gate = None
-    nstart, nend = _find_section_bounds(lines, NOTES_HEADING)
-    notes = [] if nstart is None else [line.strip() for line in lines[nstart:nend]]
     print(json.dumps({
         "ok": True, "step": args.step,
         "self": {"state": own[3], "detail": own[4]},
-        "prev_incomplete": [{"step": c[0], "name": c[1], "state": c[3], "detail": c[4]}
-                            for c in rows[:idx] if not c[3].startswith(FINISHED_EMOJI)],
-        "prev_open_findings": _prev_open_findings(cr_path, [c[0] for c in rows[:idx]]),
+        **prev,
         "gate_waiting": gate.group(1) if gate else None,
+        "gate_reopenable": bool(gate) and not (resume["broken"] or resume["flow_changed"] or resume["inputs_changed"]),
         "req": {"exists": any(p.is_file() for p in (cr_path / "01_requirements").glob("*.md")),
                 "next_command": _next_command(lines),
-                "notes": [n for n in notes if n.startswith(_warning_prefix("1"))]},
+                "notes": [n for n in _notes(lines) if n.startswith(_warning_prefix("1"))]},
         "resume": {"supported": args.step in RESUMABLE_STEPS, "available": available or bool(recoverable), **resume,
                    "recoverable": recoverable},
     }, ensure_ascii=False))
@@ -617,6 +657,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_entry.add_argument("--mode", default=None)
     p_entry.add_argument("--flow", choices=xddp_resume.FLOWS, default=None)
     p_entry.set_defaults(func=cmd_entry)
+
+    p_accept_prev = sub.add_parser("accept-prev")
+    p_accept_prev.add_argument("--cr-path", required=True)
+    p_accept_prev.add_argument("--step", required=True)
+    p_accept_prev.set_defaults(func=cmd_accept_prev)
 
     p_note_add = sub.add_parser("note-add")
     p_note_add.add_argument("--cr-path", required=True)

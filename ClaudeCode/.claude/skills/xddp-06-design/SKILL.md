@@ -53,7 +53,7 @@ Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Resolve HAS_CROSS" with:
         `drop --unit "refresh:Step B" "refresh:Step B2" crs-feedback tm --unit-prefix gate: final:` を行う（次の「続きから」で、候補・回帰の古い repo の作り直しと1つ目のゲートから行う）。
 5. 日本語で報告して終わる（「## Step -1」以降は行わない）: `REGRESSION_REPOS` の各 repo の `COCHANGE_NOTES[repo]` と `REGRESSION_NOTES[repo]`、`COCHANGE_FAILED_REPOS` があれば「⚠️ 次の repo は一緒に直す候補を算出できませんでした: {repo と stderr}」（`kind: section4` の案内は下の Step A3 と同じ。`kind: engine` は「判定エンジンの確認が失敗しました（`SPECOUT_SLICE_PYTHON_BIN` の Python・`specout_slice.py` を確かめてください）。直したら /xddp-06-design {CR} regression --repo {repo} を実行してください」。`kind: candidates` とは案内を分ける）、書き換えたバッチファイル、Final Review Pass の結果のファイル、`A3_FAILED_REPOS` があれば失敗の種類ごとに「⚠️ 次の repo は回帰の範囲を算出できませんでした: {repo と stderr}」と次の案内（`kind: section4` は「/xddp-revise {CR} design で CHD §4 を直してから /xddp-06-design {CR} regression --repo {repo} を実行してください」、`kind: candidates` は「stderr の原因〔採用した波紋調査の状態ファイル・CHD のインデックスとバッチファイル等〕を確かめてください〔波紋調査の状態は /xddp-investigate {CR} list〕。直したら /xddp-06-design {CR} regression --repo {repo} を実行してください」）、
    「TSP を作成済みなら /xddp-09-test {CR} を再実行してください」。
-   工程6a が `👀 レビュー待ち` なら、続けて「工程6 は人のレビュー待ちのままです。書き換えた CHD を確かめてから、開いているゲートで『レビュー完了』と入力してください。開いていなければ `/xddp-06-design {CR}` を再実行し、『続きから始める』を選んでください」。
+   工程6a が `👀 レビュー待ち` なら、続けて「工程6 は人のレビュー待ちのままです。書き換えた CHD を確かめてから、開いているゲートで『レビュー完了』と入力してください。開いていなければ `/xddp-06-design {CR}` を再実行してください（作り直さずに、レビューの案内を開き直します。選択肢が出たら『続きから始める』を選んでください）」。
    手順4.5 でゲートの記録を取り消したときは、続けて「書き換えた CHD を人のレビュー・CRS への反映・TM に入れるため、`/xddp-06-design {CR}` を再実行し、『続きから始める』を選んでください」。
 
 ## Step -1: Step Entry

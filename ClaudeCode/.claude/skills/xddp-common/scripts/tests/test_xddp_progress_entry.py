@@ -129,7 +129,84 @@ class EntryTestCase(unittest.TestCase):
         self.assertEqual(len(self.entry("7")["prev_open_findings"]), 1)
         self.assertEqual(self.entry("9")["prev_open_findings"], [])
 
+    def test_accept_prev(self):
+        rel = "04_specout/a/review/04_specout-review.md"
+        states = {n: DONE for n in ("1", "2", "3", "4a")}
+        other = "📝 工程6a: 前の工程が残ったまま、承知で開始（2026-01-01。対象: 工程4b 変更要求仕様書更新 🔄 進行中）"
+
+        def setup(state="🔄 進行中", detail="-", *more, notes=()):
+            self.progress({**states, "4b": state}, details={"4b": detail}, notes=notes)
+            self.review(rel, ("🔴 重大", "⬜ 未対応"), *more)
+
+        def notes():
+            return [x for x in self.text().splitlines() if x.startswith("📝")]
+
+        setup(notes=[other])
+        r = self.entry("5")
+        summary = f"工程4b 変更要求仕様書更新 🔄 進行中、{rel} 🔴1件・🟡0件"
+        self.assertEqual((r["prev_summary"], r["prev_accepted"]), (summary, False))
+        line = self.run_cmd("accept-prev", "--step", "5")["added"]
+        self.assertRegex(line, r"^📝 工程5: 前の工程が残ったまま、承知で開始（\d{4}-\d\d-\d\d。対象: ")
+        self.assertIn(summary, line)
+        self.assertTrue(self.entry("5")["prev_accepted"])
+        self.assertFalse(self.entry("6a")["prev_accepted"])
+        self.assertIsNone(self.run_cmd("accept-prev", "--step", "5")["added"])       # 重ねて書かない
+        self.run_cmd("update", "--step", "5", "--state", DONE)
+        self.assertEqual(notes(), [other, line])                                     # 完了しても残る
+        setup("🔄 進行中", "別の詳細", notes=[line])
+        self.assertTrue(self.entry("5")["prev_accepted"])
+        setup("👀 レビュー待ち", notes=[line])
+        self.assertFalse(self.entry("5")["prev_accepted"])
+        setup("🔄 進行中", "-", ("🟡 軽微", "⬜ 未対応"), notes=[line])
+        self.assertFalse(self.entry("5")["prev_accepted"])
+        setup(notes=[line, line.replace("🔴1件", "🔴2件")])                          # 最後の1行だけを見る
+        self.assertFalse(self.entry("5")["prev_accepted"])
+        setup(notes=[line, "📝 工程5: 前の工程が残ったまま、承知で開始（人が直した）"])  # 形が合わない行は読み飛ばす
+        self.assertTrue(self.entry("5")["prev_accepted"])
+        self.review("04_specout/b/review/04_specout-review.md", ("🟡 軽微", "⬜ 未対応"))
+        self.assertFalse(self.entry("5")["prev_accepted"])
+
+    def test_accept_prev_without_leftovers(self):
+        self.progress({"1": DONE, "2": DONE})
+        before = self.text()
+        r = self.entry("3")
+        self.assertEqual((r["prev_summary"], r["prev_accepted"]), ("", False))
+        self.assertIsNone(self.run_cmd("accept-prev", "--step", "3")["added"])
+        self.assertEqual(self.text(), before)
+        with self.assertRaises(SystemExit) as cm:
+            self.run_cmd("accept-prev", "--step", "99")
+        self.assertEqual(cm.exception.code, 1)
+
     # --- ゲート・再開 ---
+
+    def test_gate_reopenable(self):
+        crs, ana = "03_change-requirements/CRS-CR-1.md", "02_analysis/ANA-CR-1.md"
+        self.write(crs)
+        self.write(ana)
+        now = ("--profile", "full", "--mode", "change", "--flow", "normal")
+        self.progress({"3": "👀 レビュー待ち"}, details={"3": "Step B2: 人レビュー待ち"})
+        self.assertTrue(self.entry("3", *now)["gate_reopenable"])                    # 記録の無いゲート待ち
+        self.assertFalse(self.entry("3", "--flow", "merged")["gate_reopenable"])
+        base = ["--cr-path", str(self.cr), "--step", "3"]
+        with redirect_stdout(io.StringIO()):
+            xddp_resume.main(["init", *base, "--profile", "full", "--mode", "change"])
+            xddp_resume.main(["done", *base, "--unit", "crs", "--outputs", crs, "--inputs", ana])
+        self.write(crs, "人の直し")
+        self.assertTrue(self.entry("3", *now)["gate_reopenable"])
+        self.assertFalse(self.entry("3", "--profile", "quick")["gate_reopenable"])
+        self.write(ana, "資料の変更")
+        self.assertFalse(self.entry("3", *now)["gate_reopenable"])
+        self.write(ana)
+        record = self.cr / ".step-resume-3.json"
+        saved = record.read_text(encoding="utf-8")
+        record.write_text(saved.replace('"normal"', '"merged"'), encoding="utf-8")
+        r = self.entry("3", *now)
+        self.assertEqual((r["resume"]["flow_changed"], r["gate_reopenable"]), (True, False))
+        record.write_text("{", encoding="utf-8")
+        self.assertFalse(self.entry("3", *now)["gate_reopenable"])
+        record.write_text(saved, encoding="utf-8")
+        self.progress({"3": "🔄 進行中"}, details={"3": "作り直し中"})
+        self.assertFalse(self.entry("3", *now)["gate_reopenable"])
 
     def test_gate_waiting(self):
         crs = "03_change-requirements/CRS-CR-1.md"

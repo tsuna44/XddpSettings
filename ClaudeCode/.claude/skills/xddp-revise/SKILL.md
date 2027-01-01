@@ -166,7 +166,7 @@ Read `~/.claude/skills/xddp-common/procedures/regenerate-crs-excel.md`, apply "#
    `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/xddp_progress.py entry --cr-path {CR_PATH} --step {STEP}`
    `gate_waiting` が null でなければ、報告に添える:
    > 工程{STEP} は人のレビュー待ちのままです。別のセッションでゲートが開いていれば、そこで「レビュー完了」と入力してください。
-   > {`resume.supported` が true の場合} 開いていなければ `{工程のコマンド}` を再実行し、「続きから始める」が出たら選んでください（作り直しません）。
+   > {`resume.supported` が true の場合} 開いていなければ `{工程のコマンド}` を再実行してください（作り直さずに、レビューの案内を開き直します。選択肢が出たら「続きから始める」を選んでください）。
 
    `{工程のコマンド}` は、`2` なら `/xddp-02-analysis {CR}`、`3` なら `/xddp-03-req {CR}`、`4a` なら `/xddp-04-specout {CR}`、`5` なら `/xddp-05-arch {CR}`、`6a` なら `/xddp-06-design {CR}`、`9` なら `/xddp-09-test {CR}`。
 
