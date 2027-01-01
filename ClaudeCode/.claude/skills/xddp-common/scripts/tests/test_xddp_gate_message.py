@@ -188,6 +188,42 @@ class GateMessageTest(unittest.TestCase):
         (self.cr / ".step-resume-3.json").write_text("{", encoding="utf-8")
         self.assertEqual(self.write()[0], 0)
 
+    def gate9(self, *extra, step="9"):
+        return self.run_main(["write", "--cr-path", str(self.cr), "--step", step, "--label", "L", *extra],
+                             "[[artifacts]]\n- a\n")
+
+    def test_step9_closes_leftover_review_cells(self):
+        for step, name in (("9", "工程9"), ("6a", "工程6a")):
+            self.progress.write_text(PROGRESS + f"\n## {name} 進捗（リポジトリ別）\n| リポジトリ | 生成 | レビュー | 完了日 |\n"
+                                     "|---|---|---|---|\n| a | ⏳ 未着手 | 🔄 進行中 | - |\n", encoding="utf-8")
+            before = "| a | ⏳ 未着手 | 🔄 進行中 | - |"
+            for d in ("09_test-spec/a/review", "06_design/a/review"):
+                (self.cr / d).mkdir(parents=True, exist_ok=True)
+                (self.cr / d / "x-review.md").write_text("x", encoding="utf-8")
+            record = self.cr / f".step-resume-{step}.json"
+            self.assertEqual(self.gate9(step=step)[0], 0)  # 記録が無い
+            self.assertIn(before, self.progress.read_text(encoding="utf-8"))
+            record.write_text("{", encoding="utf-8")  # 記録が壊れている
+            self.assertEqual(self.gate9(step=step)[0], 0)
+            self.assertIn(before, self.progress.read_text(encoding="utf-8"))
+            with mock.patch.object(xddp_resume, "load", return_value=({"units": []}, False)):
+                item = [{"review": "09_test-spec/a/review/x-review.md", "next": "n", "round": 1}]
+                with mock.patch.object(mod, "unfinished_reviews", return_value=item):
+                    for extra, code in (((), 3), (("--resume",), 0), (("--accept-unfinished",), 0)):
+                        self.assertEqual(self.gate9(*extra, step=step)[0], code)
+                        self.assertIn(before, self.progress.read_text(encoding="utf-8"))
+                self.assertEqual(self.gate9(step=step)[0], 0)
+            after = "| a | ⏳ 未着手 | ✅ 完了 | - |" if step == "9" else before
+            self.assertIn(after, self.progress.read_text(encoding="utf-8"))
+
+    def test_step9_without_progress_still_writes(self):
+        self.progress.unlink()
+        with mock.patch.object(xddp_resume, "load", return_value=({"units": []}, False)):
+            code, out, err = self.gate9()
+        self.assertEqual(code, 0)
+        self.assertIn("リポジトリ別の進捗表を直せませんでした", err)
+        self.assertTrue(self.file.is_file())
+
     def test_missing_cr_folder_and_unwritable_file(self):
         for cmd in ("write", "clear"):
             argv = [cmd, "--cr-path", str(self.cr / "none")] + (["--step", "3", "--label", "L"] if cmd == "write" else [])

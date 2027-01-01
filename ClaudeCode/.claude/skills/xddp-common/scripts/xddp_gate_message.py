@@ -27,7 +27,8 @@ write の動き:
   3. --crs-views なら、CRS の見やすい形式（HTML・Excel）の場所と使い方を [[artifacts]] の後に入れる
      （知らない名前・ファイルが無い形式は、stderr に ⚠️ を出して入れない）
   4. `{CR_PATH}/review-request.md` に書く
-  5. progress.md の `📋 人レビューの案内:` の行（常に1行以下）を書く
+  5. progress.md の `📋 人レビューの案内:` の行（常に1行以下）を書く。工程9 では、再開の記録を読めて、終わっていない
+     AI レビューが無ければ、リポジトリ別の進捗表の「レビュー」に残った未完了の値も直す（xddp_progress.close_repo_rows）
   6. stdout の1行目にファイルの場所、空行の後に、各行の先頭へ `>` を付けた案内を出す
   1・2・5 が失敗しても、stderr に ⚠️ を出して続ける（2 の失敗は案内にも ⚠️ を入れる）。
 
@@ -202,6 +203,19 @@ def update_progress_line(cr_path: Path, new) -> None:
         _warn(f"progress.md の人レビューの案内の行を直せませんでした: {e}")
 
 
+def close_review_cells(cr_path: Path, step: str) -> None:
+    """リポジトリ別の進捗表の「レビュー」に残った未完了の値を直す。再開の記録を読めなければ何もしない。"""
+    progress = cr_path / "progress.md"
+    try:
+        if xddp_resume.load(cr_path, step)[0] is None:
+            return
+        lines = progress.read_text(encoding="utf-8").split("\n")
+        if xddp_progress.close_repo_rows(lines, cr_path, step, review_only=True):
+            crs_open_items._write_text(progress, "\n".join(lines))
+    except (OSError, ValueError) as e:
+        _warn(f"progress.md のリポジトリ別の進捗表を直せませんでした: {e}")
+
+
 def cmd_write(args) -> int:
     cr_path = Path(args.cr_path)
     unfinished = unfinished_reviews(cr_path, args.step)
@@ -225,6 +239,8 @@ def cmd_write(args) -> int:
         f"> スクリプトが作った案内。直接編集しない。\n\n{message}\n"))
     update_progress_line(
         cr_path, f"{PROGRESS_LINE_PREFIX} [{MESSAGE_FILE}]({MESSAGE_FILE})（工程{args.step} {args.label}）")
+    if args.step == "9" and not unfinished:
+        close_review_cells(cr_path, args.step)
     print(f"📄 人レビューの案内の全文: {out}\n")
     for line in message.split("\n"):
         print(f"> {line}".rstrip())

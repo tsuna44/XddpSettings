@@ -197,7 +197,7 @@
 
 ### 5.2. 動作（トークンを使う。始める前にユーザーに確かめる）
 
-- [ ] Haiku で、CR-2026-910 の工程2 を Step 0 だけ1回動かす。合格の条件: `.step0-domain-refs.json` の参照先に `device-alert-raised/spec.md` が入る。選ばれた名前と選ばれなかった名前、仕様の件数、参照先のファイルの合計サイズ（変更前の選び方との差）も記録する
+- [x] Haiku で、CR-2026-910 の工程2 を Step 0 だけ1回動かす。合格の条件: `.step0-domain-refs.json` の参照先に `device-alert-raised/spec.md` が入る。選ばれた名前と選ばれなかった名前、仕様の件数、参照先のファイルの合計サイズ（変更前の選び方との差）も記録する
 - `make smoke-full PHASE=02` は人が実施する
 
 ANA の質が上がるか（仕様書の前提との食い違いを ANA に書くか）は、この確認では分からない。次に工程2 を通すときに見る。
@@ -222,6 +222,9 @@ AIレビュー結果: plans/review/PLAN-20270102-req-analysis-spec-candidates-re
 
 ## 8. 作業状況
 
-- 2027-01-02 実装完了（未コミット）。`make test` は緑（rc=0）、refcheck errors=0・warnings=2（触っていない `invoke-reviewer.md` の検査B）。`setup.sh` で配置済み
+- 2027-01-02 実装完了（コミット e17daa3）。`make test` は緑（rc=0）、refcheck errors=0・warnings=2（触っていない `invoke-reviewer.md` の検査B）。`setup.sh` で配置済み
 - 写し `w-after-10` の複製で確認: `--names-file` 無しの参照先は変更前と同じ。`device-alert-raised` を選ぶと `device-alert-raised/spec.md` が入る
-- 未確認: 5.2 の動作の確認（Haiku・1回。始める前にユーザーに確かめる）、`make smoke-full PHASE=02`（人が実施）
+- 5.2 の確認は合格（2027-01-02。Haiku・1回・$0.03。`~/xddp-eval/views-20261225/rest-step0-names.txt`）
+  - 選んだ名前: `device-alert-raised`・`severity-values`・`alert-dispatcher`・`notifier`。参照先に `device-alert-raised/spec.md` が入った。選ばれなかったのは14件（ユースケース2・モジュール12）で、ℹ️ の文で示した
+  - 同じキーワードで名前を選ばない場合との差: 参照先 12→14 件、仕様・ユースケース 5→7 件、合計サイズ 27,574→32,408 バイト
+- 未確認: `make smoke-full PHASE=02`（人が実施）、ANA の質への効果

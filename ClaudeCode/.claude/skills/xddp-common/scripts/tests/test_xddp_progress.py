@@ -1,9 +1,12 @@
 import datetime
+import io
 import json
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -485,6 +488,68 @@ class ProgressUpdateTestCase(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self._run(["check-in-progress", "--cr-path", str(self.cr_path)])
 
+
+
+class RepoRowsTestCase(unittest.TestCase):
+    """リポジトリ別の進捗表に残った未完了の値。"""
+
+    HEAD = ("# 進捗管理\n\n" + mod.PROGRESS_TABLE_HEADER + "\n|---|---|---|---|---|---|---|\n"
+            "| 7 | コーディング | AI | 🔄 進行中 | - | - | - |\n| 9 | テスト設計 | AI | 🔄 進行中 | - | - | - |\n\n"
+            "## 備考・メモ\n\n")
+    T7 = ("## 工程7 コーディング進捗（リポジトリ別）\n| リポジトリ | 状態 | 完了日 |\n|---|---|---|\n"
+          "| a | 🔄 進行中 | - |\n| b | ⏳ 未着手 | - |\n| cross/検証 | ⏳ 未着手 | - |\n\n")
+    T9 = ("## 工程9 テスト仕様書進捗（リポジトリ別）\n| リポジトリ | 生成 | レビュー | 完了日 |\n|---|---|---|---|\n"
+          "| a | ✅ 完了 | 🔄 進行中 | - |\n| b | ✅ 完了 | ⏳ 未着手 | 2026-01-01 |\n"
+          "| c | 🔄 人の判断待ち（🔴 1 件） | ⏳ 未着手 | - |\n| d | ⏳ 未着手 | — | - |\n")
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.cr = Path(tmp.name) / "CR-T"
+        self.progress = self.cr / "progress.md"
+        for rel in ("07_coding/CODING-CR-T-a.md", "07_coding/CODING-CR-T-x-b.md", "08_code-review/VERIFY-CR-T-cross.md",
+                    "09_test-spec/a/TSP-CR-T.md", *(f"09_test-spec/{r}/review/09_test-spec-review.md" for r in "abc")):
+            (self.cr / rel).parent.mkdir(parents=True, exist_ok=True)
+            (self.cr / rel).write_text("x", encoding="utf-8")
+        self.progress.write_text(self.HEAD + self.T7 + self.T9, encoding="utf-8")
+
+    def _update(self, step, state="✅ 完了"):
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            args = mod.build_parser().parse_args(["update", "--cr-path", str(self.cr), "--step", step, "--state", state])
+            args.func(args)
+        return json.loads(out.getvalue()), err.getvalue(), self.progress.read_text(encoding="utf-8")
+
+    def test_step9(self):
+        today = datetime.date.today().isoformat()
+        out, _, text = self._update("9")
+        self.assertEqual(out["repo_rows_closed"], [{"repo": r, "column": "レビュー"} for r in "abc"])
+        self.assertIn(f"| a | ✅ 完了 | ✅ 完了 | {today} |", text)
+        self.assertIn("| b | ✅ 完了 | ✅ 完了 | 2026-01-01 |", text)
+        self.assertIn("| c | 🔄 人の判断待ち（🔴 1 件） | ✅ 完了 | - |", text)
+        self.assertIn("| d | ⏳ 未着手 | — | - |", text)
+        self.assertIn(self.T7, text)
+
+    def test_step7_uses_exact_repo_name_and_cross_row(self):
+        out, _, text = self._update("7")
+        self.assertEqual([c["repo"] for c in out["repo_rows_closed"]], ["a", "cross/検証"])
+        self.assertIn("| b | ⏳ 未着手 | - |", text)
+        self.assertIn(self.T9, text)
+
+    def test_other_states_and_no_table(self):
+        for state in ("🔄 進行中", "👀 レビュー待ち", "🔁 差し戻し"):
+            out, _, text = self._update("9", state)
+            self.assertEqual(out["repo_rows_closed"], [])
+            self.assertIn(self.T9, text)
+        self.progress.write_text(self.HEAD, encoding="utf-8")
+        self.assertEqual(self._update("9")[0]["repo_rows_closed"], [])
+
+    def test_failure_does_not_stop_update(self):
+        with mock.patch.object(mod, "close_repo_rows", side_effect=OSError("x")):
+            out, err, text = self._update("9")
+        self.assertTrue(out["ok"])
+        self.assertIn("⚠️ リポジトリ別の進捗表を直せませんでした", err)
+        self.assertIn("| 9 | テスト設計 | AI | ✅ 完了 |", text)
 
 
 class DevelopmentModeHeaderTestCase(unittest.TestCase):

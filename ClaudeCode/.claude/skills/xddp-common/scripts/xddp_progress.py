@@ -24,6 +24,9 @@ update:
   --keep-notes を付けると、✅ 完了 にしても `⚠️ 工程{STEP}:` の行を消さない。
   再開できる工程（RESUMABLE_STEPS）を ✅ にするとき、最終レビューの後に変わった成果物があれば、「## 備考・メモ」に 📝 の履歴を1行足す。
   再開できる工程を ✅・⏭️ にすると、その工程の再開の記録（xddp_resume.py）と、ゲートの前のスナップショットを消す。
+  工程7・9 を ✅ 完了 にするとき、「## 工程{STEP} …（リポジトリ別）」の表に残った「🔄 進行中」「⏳ 未着手」を「✅ 完了」にする
+  （成果物がある欄だけ。REPO_TABLE_EVIDENCE。自由文の付いた値は変えない）。直した欄を repo_rows_closed に返す。
+  表の直しに失敗しても、⚠️ を出して工程の更新は行う。
 
 entry:
   工程の始めの確かめに使う値を返す（progress.md は変えない）。self＝自分の状態、prev_incomplete＝表で上にある工程のうち
@@ -66,6 +69,7 @@ Output: 成功時は stdout に JSON 1オブジェクト（{"ok": true, ...}）�
 
 import argparse
 import datetime
+import glob
 import json
 import os
 import re
@@ -89,6 +93,14 @@ ACCEPTED_LINE = "📝 工程{step}: 前の工程が残ったまま、承知で�
 ACCEPTED_RE = r"📝 工程{step}: 前の工程が残ったまま、承知で開始（\d+-\d+-\d+。対象: (.*)）$"
 # 続きから再開できる工程（作業の単位を xddp_resume.py で記録する工程）
 RESUMABLE_STEPS = ("2", "3", "4a", "5", "6a", "7", "9")
+# リポジトリ別の進捗表の残りを直す工程・列 → 「終わった」と言える成果物（無ければ直さない）
+REPO_TABLE_EVIDENCE = {
+    "7": {"状態": "07_coding/CODING-{cr}-{repo}.md"},
+    "9": {"生成": "09_test-spec/{repo}/TSP-*.md", "レビュー": "09_test-spec/{repo}/review/*review*.md"},
+}
+# 上の形によらない行（工程, 行の名前）
+REPO_ROW_EVIDENCE = {("7", "cross/検証"): "08_code-review/VERIFY-{cr}-cross.md"}
+REPO_ROW_UNFINISHED = ("🔄 進行中", "⏳ 未着手")
 
 
 def _err(msg: str) -> None:
@@ -151,6 +163,46 @@ def _find_row(lines: list, step: str):
         if cells and cells[0] == step:
             return i, cells
     return None, None
+
+
+def close_repo_rows(lines: list, cr_path: Path, step: str, review_only=False) -> list:
+    """リポジトリ別の進捗表に残った定型の未完了の値を「✅ 完了」にする。直した [{"repo", "column"}] を返す。
+
+    成果物（REPO_TABLE_EVIDENCE）がある欄だけを直す。review_only なら「レビュー」の列だけ。例外のとき lines は変わらない。
+    """
+    cr_path = Path(cr_path)
+    at = next((i for i, l in enumerate(lines) if l.startswith(f"## 工程{step} ") and "リポジトリ別" in l), None)
+    if at is None:
+        return []
+    header, closed, rows = None, [], {}
+    for i in range(at + 1, len(lines)):
+        if lines[i].startswith("## "):
+            break
+        cells = _split_row(lines[i])
+        if header is None:
+            header = cells or None
+            continue
+        if not cells or len(cells) != len(header):
+            continue
+        repo, done = cells[0], []
+        for n, column in enumerate(header):
+            pattern = REPO_TABLE_EVIDENCE[step].get(column)
+            if pattern is None or cells[n] not in REPO_ROW_UNFINISHED or (review_only and column != "レビュー"):
+                continue
+            pattern = REPO_ROW_EVIDENCE.get((step, repo), pattern)
+            if any(cr_path.glob(pattern.format(cr=glob.escape(cr_path.resolve().name), repo=glob.escape(repo)))):
+                cells[n] = COMPLETE_STATE
+                done.append({"repo": repo, "column": column})
+        if not done:
+            continue
+        if "完了日" in header and cells[header.index("完了日")] == "-" and not any(
+                c.startswith(("🔄", "⏳")) for c in cells):
+            cells[header.index("完了日")] = _today()
+        rows[i] = _join_row(cells)
+        closed += done
+    for i, row in rows.items():
+        lines[i] = row
+    return closed
 
 
 def _update_last_updated(lines: list) -> None:
@@ -344,6 +396,12 @@ def cmd_update(args) -> None:
             _, end = _ensure_notes_section(lines)
             lines.insert(end, f"📝 工程{args.step}: 最終レビューの後に変わった成果物があります（AI レビューを通っていません）: "
                               + "、".join(changed))
+    repo_rows_closed = []
+    if args.state == COMPLETE_STATE and args.step in REPO_TABLE_EVIDENCE:
+        try:
+            repo_rows_closed = close_repo_rows(lines, Path(args.cr_path), args.step)
+        except (OSError, ValueError) as e:
+            link_warnings.append(f"リポジトリ別の進捗表を直せませんでした: {e}")
     _write(path, lines)
     if args.step in RESUMABLE_STEPS and args.state.startswith(FINISHED_EMOJI):
         try:
@@ -354,7 +412,7 @@ def cmd_update(args) -> None:
         print(f"⚠️ {w}", file=sys.stderr)
     print(json.dumps({
         "ok": True, "step": args.step, "state": args.state, "detail": cells[4],
-        "warning_lines_removed": removed,
+        "warning_lines_removed": removed, "repo_rows_closed": repo_rows_closed,
     }, ensure_ascii=False))
 
 
