@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """
-feedback_approval.py — /xddp-feedback code の承認の画面と、最後の報告のうち確認項目の部分を作る CLI
+feedback_approval.py — /xddp-feedback code の、案のレビューの準備・承認の画面・承認の反映・最後の報告（確認項目の部分）を行う CLI
 
 CHD と、コードに合わせて直した案（{CHD}.pending）の確認項目（§7・§7.1）を比べ、変わった行・足した行・消えた行と、
 xddp-chd-sync-agent の報告（JSON）にある「人に確かめてほしいこと」を、そのまま人に示せる文にする。
 
 Usage:
+  python3 feedback_approval.py prepare --cr CR --cr-path CR_PATH --repo REPO --file CHD [--file CHD ...]
+  python3 feedback_approval.py approve --cr CR --cr-path CR_PATH --repo REPO --file CHD [--file CHD ...]
   python3 feedback_approval.py screen --cr CR --cr-path CR_PATH --repo REPO --file CHD [--file CHD ...]
                                       [--renamed OLD=NEW ...]
   python3 feedback_approval.py final  --cr CR --cr-path CR_PATH --repo REPO [--file CHD ...]
@@ -21,31 +23,50 @@ Usage:
       {"cr", "repo", "chds": [{"chd", "report", "changed", "added", "removed", "unstated", "contradicts", "nothing_left"}]}
       report: ok / unreadable（無い・読めない・キーが足りない）/ stale（.pending より古い）。
       ok でないとき、空の contradicts は「矛盾が無い」を意味しない
+  06_design-review-{X}.md  案のレビュー（CHD-{X}.md の案へのレビュー。prepare が正式なレビューファイルを写し、レビュアーが書き直す）
+  reviews.json   prepare の記録（approve と screen が読む）
+      {"chds": [{"chd", "ur_id", "draft_review", "round", "completed": [{"id", "count"}], "sha256"}], "warnings": []}
+      sha256: prepare のときの正式なレビューファイル（無ければ null）
+
+prepare の動き（レビューの前。全ファイルを確かめてから書き始める）:
+  1. 正式なレビューファイル {CR_PATH}/06_design/{repo}/review/06_design-review-{X}.md を、案のレビューの場所に写す
+  2. 案と報告の、CR 番号が省かれた SP の ID を補う（artifact_lint.complete_sp_ids）。更新時刻は変えない（screen が見るため）
+  3. reviews.json を書き、sha256 を除いた同じ内容を stdout に出す。round は次のレビューの回数（読めなければ null）
+
+approve の動き（承認された CHD だけを渡す。全ファイルを確かめてから書き始める）:
+  CHD ごとに、案を CHD に書く → 案のレビューを正式なレビューファイルに書く → .pending と案のレビューを消す。
+  準備の後に正式なレビューファイルが変わった・レビュアーが書いていない・記録が無いときは、レビューを書かずに ⚠️ を出す。
+  途中で失敗したら、終わった CHD と残っている CHD を stderr に出す。残っている CHD だけを渡してやり直せる。
 
 screen の動き:
   1. 前の回の approval.md・approval.json を消す
   2. §7 の行は番号で、§7.1 の行は「回帰の候補」と「起点」（名前の変更をそろえる）で突き合わせ、すべての列を比べる。
      変わった所が --renamed の名前と行番号（`:29-32` の形）だけの行は、変わった部分だけを1行で出す。ほかは全文を出す
   3. 報告と差分が合わない所・読めない所は ⚠️ を付けて続ける
-  4. stdout の1行目に approval.md の場所、空行の後に、各行の先頭へ `>` を付けた画面を出す
+  4. prepare が SP の ID を補っていれば、画面の終わりに1行出す
+  5. stdout の1行目に approval.md の場所、空行の後に、各行の先頭へ `>` を付けた画面を出す
 
 final の動き: approval.json から、直した・足した番号と TSP の案内、矛盾する行などの一覧と直し方の案内を、stdout に出す。
   --file を付けると、そのファイルの分だけを出す（一部だけ承認されたとき）。
 
 終了コード:
   0 : 出力した（⚠️ があっても 0）
-  2 : 使用法の誤り、CHD か .pending が無い、読めない・書けない、final で approval.json か指定の CHD の記録が無い
+  2 : 使用法の誤り、CHD か .pending が無い、CHD の名前・場所が決まりと違う、読めない・書けない、final で approval.json か指定の CHD の記録が無い
 """
 
 import argparse
+import hashlib
 import json
+import os
 import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "xddp-common" / "scripts"))
 
+import artifact_lint  # noqa: E402
 import md_tables  # noqa: E402
+from xddp_resume import REVIEW_COUNT_RE  # noqa: E402
 
 REPORT_KEYS = ("rows", "unstated", "contradicts", "nothing_left")
 KIND_REGRESSION = "回帰"
@@ -362,6 +383,153 @@ def _work_dir(args) -> Path:
     return cr_path / "06_design" / args.repo / "work" / "feedback-code"
 
 
+def _targets(args) -> list:
+    """[(CHD, 案, 正式なレビューファイル, 案のレビュー, UR-ID)]。名前・場所・ファイルの有無を確かめる。"""
+    work, out = _work_dir(args), []
+    design = work.parents[1]
+    for f in dict.fromkeys(args.file):
+        path, pending = Path(f), Path(f + ".pending")
+        m = re.fullmatch(rf"CHD-(({re.escape(args.cr)}-UR-\d+)(?:-\d+)?)\.md", path.name)
+        if not m:
+            raise Fail(f"CHD のファイル名が CHD-{args.cr}-UR-番号[-番号].md の形ではありません: {path.name}")
+        if path.resolve().parent != design.resolve():
+            raise Fail(f"CHD が {design} の直下にありません: {path}")
+        for p in (path, pending):
+            if not p.is_file():
+                raise Fail(f"ファイルがありません: {p}")
+        name = f"06_design-review-{m.group(1)}.md"
+        out.append((path, pending, design / "review" / name, work / name, m.group(2)))
+    return out
+
+
+def _read(path: Path):
+    return path.read_bytes() if path.is_file() else None
+
+
+def _sha(data):
+    return None if data is None else hashlib.sha256(data).hexdigest()
+
+
+def _write(path: Path, data: bytes) -> None:
+    """途中までの内容を残さないように、別の名前で書いてから置き換える。"""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        tmp.write_bytes(data)
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def _write_same_time(path: Path, data: bytes) -> None:
+    st = path.stat()
+    _write(path, data)
+    os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
+
+
+def _complete_report(path: Path, chd: Path) -> None:
+    """報告の中の SP の ID を補う。JSON として読めなければ、そのままの文で補う。"""
+    def fill(v):
+        if isinstance(v, str):
+            return "\n".join(artifact_lint.complete_sp_ids(v.split("\n"), chd)[0])
+        if isinstance(v, list):
+            return [fill(x) for x in v]
+        return {k: fill(x) for k, x in v.items()} if isinstance(v, dict) else v
+
+    text = path.read_bytes().decode("utf-8")
+    try:
+        old = json.loads(text)
+        new = fill(old)
+        done = text if new == old else json.dumps(new, ensure_ascii=False, indent=2) + "\n"
+    except ValueError:
+        done = fill(text)
+    if done != text:
+        _write_same_time(path, done.encode("utf-8"))
+
+
+def _review_records(work: Path):
+    """reviews.json の記録: {CHD のファイル名: 記録}。無い・読めないときは None。"""
+    try:
+        return {c["chd"]: c for c in json.loads((work / "reviews.json").read_text(encoding="utf-8"))["chds"]}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def cmd_prepare(args) -> None:
+    work, targets = _work_dir(args), _targets(args)
+    work.mkdir(parents=True, exist_ok=True)
+    (work / "reviews.json").unlink(missing_ok=True)
+    chds, warnings = [], []
+    for path, pending, review, draft, ur_id in targets:
+        formal, round_no = _read(review), 1
+        if formal is None:
+            draft.unlink(missing_ok=True)
+        else:
+            _write(draft, formal)
+            m = REVIEW_COUNT_RE.search(formal.decode("utf-8", errors="replace"))
+            round_no = int(m.group(1)) + 1 if m else None
+            if m is None:
+                warnings.append(f"レビュー回数を読めません: {review}")
+        text = pending.read_bytes().decode("utf-8")
+        lines, counts = artifact_lint.complete_sp_ids(
+            text.split("\n"), path, path.read_bytes().decode("utf-8").split("\n"))
+        if counts:
+            _write_same_time(pending, "\n".join(lines).encode("utf-8"))
+        report = work / f"{path.name}.report.json"
+        if report.is_file():
+            try:
+                _complete_report(report, path)
+            except UnicodeDecodeError:
+                warnings.append(f"報告を読めません: {report}")
+        chds.append({"chd": path.name, "ur_id": ur_id, "draft_review": str(draft), "round": round_no,
+                     "completed": [{"id": k, "count": n} for k, n in sorted(counts.items())], "sha256": _sha(formal)})
+    _write(work / "reviews.json",
+           (json.dumps({"chds": chds, "warnings": warnings}, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+    print(json.dumps({"chds": [{k: v for k, v in c.items() if k != "sha256"} for c in chds], "warnings": warnings},
+                     ensure_ascii=False, indent=2))
+
+
+def _adopt_review(rec, review: Path, draft: Path):
+    """案のレビューを正式なレビューファイルに書く。書けない理由があれば、その文を返す。"""
+    new, now = _read(draft), _read(review)
+    if rec is None:
+        return "準備（prepare）の記録がありません"
+    if new is None or _sha(new) == rec.get("sha256"):
+        return "今回の案へのレビューが書かれていません"
+    if new == now:  # 前の実行で書き終えている（やり直しのとき）
+        return None
+    if _sha(now) != rec.get("sha256"):
+        return "準備の後に、正式なレビューファイルが変わっています"
+    _write(review, new)
+    return None
+
+
+def cmd_approve(args) -> None:
+    targets = _targets(args)
+    records = _review_records(_work_dir(args)) or {}
+    done = []
+    for path, pending, review, draft, _ in targets:
+        try:
+            _write(path, pending.read_bytes())
+            reason = _adopt_review(records.get(path.name), review, draft)
+            pending.unlink()
+        except OSError as e:
+            left = [t[0].name for t in targets[len(done):]]
+            raise Fail(f"{e}\n反映が終わった CHD: {'・'.join(done) or 'なし'}\n残っている CHD: {'・'.join(left)}")
+        done.append(path.name)
+        if reason is None:
+            print(f"✅ {path.name}: 案を反映し、レビューを {review} に移しました")
+            try:
+                draft.unlink(missing_ok=True)
+            except OSError:
+                pass  # 次の prepare が上書きする
+            continue
+        tail = (f"。案のレビューは、次に `/xddp-feedback {args.cr} code` を実行すると上書きされます。"
+                "残す内容は、先に正式なレビューファイルへ写してください") if draft.is_file() else ""
+        print(f"⚠️ {path.name}: 案を反映しましたが、レビューは移していません（{reason}）。"
+              f"正式なレビューファイル: {review}、案のレビュー: {draft}{tail}")
+
+
 def cmd_screen(args) -> None:
     work = _work_dir(args)
     md, js = work / "approval.md", work / "approval.json"
@@ -385,6 +553,12 @@ def cmd_screen(args) -> None:
         items.append({"chd": path.name, "status": status, "report": report,
                       "sec": _chd_section(path.name, path, pending, report, names)})
     lines = build_screen(args.cr, args.repo, items)
+    records = _review_records(work)
+    if records is None:
+        print(f"⚠️ {work / 'reviews.json'} を読めないため、補った SP 番号の数を示せません", file=sys.stderr)
+    filled = [(i["chd"], sum(x["count"] for x in (records or {}).get(i["chd"], {}).get("completed", []))) for i in items]
+    if any(n for _, n in filled):
+        lines += ["", "ℹ️ 省かれていた SP 番号を補いました: " + "、".join(f"{c} {n} か所" for c, n in filled if n)]
     md.write_text("\n".join(lines).rstrip("\n") + "\n", encoding="utf-8")
     js.write_text(json.dumps({"cr": args.cr, "repo": args.repo, "chds": [
         {"chd": i["chd"], "report": i["status"], **{k: i["sec"][k] for k in ("changed", "added", "removed")},
@@ -447,12 +621,12 @@ def cmd_final(args) -> None:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name, func in (("screen", cmd_screen), ("final", cmd_final)):
+    for name, func in (("prepare", cmd_prepare), ("screen", cmd_screen), ("approve", cmd_approve), ("final", cmd_final)):
         p = sub.add_parser(name)
         p.add_argument("--cr", required=True)
         p.add_argument("--cr-path", required=True)
         p.add_argument("--repo", required=True)
-        p.add_argument("--file", action="append", default=[], required=name == "screen", help="CHD の内容ファイル")
+        p.add_argument("--file", action="append", default=[], required=name != "final", help="CHD の内容ファイル")
         if name == "screen":
             p.add_argument("--renamed", action="append", default=[], metavar="OLD=NEW", help="名前を変えたファイル")
         p.set_defaults(func=func)

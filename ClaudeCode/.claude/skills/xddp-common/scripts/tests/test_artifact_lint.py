@@ -1875,6 +1875,36 @@ class IdsTestCase(unittest.TestCase):
                 ctx = mod._id_context(path)
                 self.assertEqual(mod._id_form_issues(mod._read_lines(path), ctx, skip_quotes=quotes), [])
 
+    def _complete(self, text, base=""):
+        path = self.cr / "06_design" / "repoA" / "CHD.md"
+        lines, counts = mod.complete_sp_ids(text.split("\n"), path, base.split("\n"))
+        return "\n".join(lines), counts
+
+    def test_complete_sp_ids(self):
+        got, counts = self._complete("SP-001-001.001 と `-SP-001-001.001`\n\n```mermaid\nA[SP-001-001.001]\n```")
+        full = "CR-2026-970-SP-001-001.001"
+        self.assertEqual(got, f"{full} と `{full}`\n\n```mermaid\nA[{full}]\n```")
+        self.assertEqual(counts, {"SP-001-001.001": 3})
+
+    def test_complete_sp_ids_leaves_others(self):
+        for text in ("SP-009-009.009", "UR-001・SR-001-001", "CR-2026-001-SP-001-001.001", "SP-001-001.0010",
+                     "CR-2026-970-SP-001-001.001", "```\nSP-001-001.001\n```"):
+            self.assertEqual(self._complete(text), (text, {}), text)
+        self.assertEqual(self._complete("a SP-001-001.001\nb", "a SP-001-001.001"), ("a SP-001-001.001\nb", {}))
+
+    def test_complete_sp_ids_abbreviation_head_only(self):
+        self.assertEqual(self._complete("SP-001-001.001・.020")[0], "CR-2026-970-SP-001-001.001・.020")
+
+    def test_complete_sp_ids_skips_requirement_and_ana_ids(self):
+        for rel in ("01_requirements/REQ.md", f"02_analysis/ANA-{self.CR}.md"):
+            p = self._write(self.cr / rel, "SP-001-001.001\n")
+            self.assertEqual(self._complete("SP-001-001.001")[1], {}, rel)
+            p.unlink()
+
+    def test_complete_sp_ids_without_crs(self):
+        (self.cr / "03_change-requirements" / f"CRS-{self.CR}.md").unlink()
+        self.assertEqual(self._complete("SP-001-001.001"), ("SP-001-001.001", {}))
+
 
 class CrossScopeLintTest(unittest.TestCase):
     """cross DSN の「### 3.1. SP との対応」の検査（X1〜X3）。"""

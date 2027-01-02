@@ -1167,6 +1167,42 @@ def _id_form_issues(lines: list, ctx: dict, skip_quotes: bool = False, is_crs: b
             for (kind, ident), rows in found.items()]
 
 
+def complete_sp_ids(lines: list, path: Path, base_lines=()) -> tuple:
+    """I1 に当たる SP の ID のうち、CR 番号を付けると CRS の SP になるものに、CR 番号を付ける（検査では使わない）。
+
+    path は成果物の場所（CR のフォルダを探すため）。base_lines と同じ文の行は変えない。要求書と ANA にその形で出る ID、
+    UR・SR は変えない（ANA の仮番号 `UR-001` は、CRS の別の UR と同じ番号になりうる）。
+    返り値: (補った行の一覧, {CR 番号を除いた ID: 補った数})
+    """
+    ctx = _id_context(path)
+    cr = ctx["cr"]
+    if not ctx["crs_ids"]:
+        return list(lines), {}
+    keep = set(ctx["req_ids"])
+    cr_dir = next(d for d in path.resolve().parents if (d / "03_change-requirements").is_dir())
+    try:
+        ana = (cr_dir / "02_analysis" / f"ANA-{cr}.md").read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        ana = ""
+    for line in ana.split("\n"):
+        keep.update(ID_SHORT_RE.findall(line) + ID_CR_OMITTED_RE.findall(line))
+    counts = {}
+
+    def fill(m):
+        short = m.group(1).lstrip("-")
+        full = f"{cr}-{short}"
+        if not short.startswith("SP-") or m.group(1) in keep or full not in ctx["crs_ids"]:
+            return m.group(0)
+        counts[short] = counts.get(short, 0) + 1
+        return full
+
+    out, base = list(lines), set(base_lines)
+    for n, line, _ in _id_scan_lines(lines):
+        if line not in base:
+            out[n - 1] = ID_CR_OMITTED_RE.sub(fill, ID_SHORT_RE.sub(fill, line))
+    return out, counts
+
+
 def _lint_ids(lines: list, doc_type: str, path: Path) -> dict:
     """UR・SR・SP の ID の書き方の検査（I1〜I3）。`ID_DOC_TYPES` 以外では applicable=False。"""
     if doc_type not in ID_DOC_TYPES:

@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -251,6 +252,200 @@ class FinalTest(Base):
         self.assertIn("none.md", self.run_cmd("final", files=("none.md",), code=2))
         (self.work / "approval.json").unlink()
         self.run_cmd("final", files=(), code=2)
+
+
+class ReviewBase(Base):
+    REVIEW = "# レビュー結果\n\n**レビュー回数：** {}回目\n"
+
+    def setUp(self):
+        super().setUp()
+        crs = self.cr_path / "03_change-requirements" / "CRS-CR-1.md"
+        crs.parent.mkdir(parents=True)
+        crs.write_text("## 2. 変更要求仕様\n\n### ＜機能＞\n\n#### CR-1-UR-001 要求\n\n##### ＜操作＞\n\n"
+                       "###### CR-1-SR-001-001 要求\n\n**＜基本＞**\n\n- **CR-1-SP-001-001.010**: 仕様\n", encoding="utf-8")
+
+    def paths(self, name=CHD):
+        review = name.replace("CHD-", "06_design-review-")
+        return self.dir / name, self.dir / f"{name}.pending", self.dir / "review" / review, self.work / review
+
+    def put_review(self, n, name=CHD):
+        p = self.paths(name)[2]
+        p.parent.mkdir(exist_ok=True)
+        p.write_text(self.REVIEW.format(n), encoding="utf-8")
+
+    def prepare(self, files=(CHD,)):
+        return json.loads(self.run_cmd("prepare", files=files))
+
+
+class PrepareTest(ReviewBase):
+    def test_names_and_round(self):
+        batch = "CHD-CR-1-UR-002-2.md"
+        self.put("a", "b")
+        self.put("a", "b", name=batch)
+        self.put_review(3)
+        got = self.prepare((CHD, batch))
+        self.assertEqual([(c["ur_id"], c["round"]) for c in got["chds"]], [("CR-1-UR-001", 4), ("CR-1-UR-002", 1)])
+        self.assertEqual([c["draft_review"] for c in got["chds"]], [str(self.paths(n)[3]) for n in (CHD, batch)])
+        self.assertEqual(self.paths()[3].read_text(encoding="utf-8"), self.REVIEW.format(3))
+        self.assertFalse(self.paths(batch)[3].exists())
+        self.assertNotIn("sha256", got["chds"][0])
+        self.assertEqual(got["warnings"], [])
+
+    def test_round_unreadable(self):
+        self.put("a", "b")
+        self.put_review("x")
+        got = self.prepare()
+        self.assertIsNone(got["chds"][0]["round"])
+        self.assertEqual(len(got["warnings"]), 1)
+
+    def test_previous_run_is_cleared(self):
+        other = "CHD-CR-1-UR-002.md"
+        self.put("a", "b")
+        self.put("a", "b", name=other)
+        self.prepare((CHD, other))
+        self.paths()[3].write_text("前の回の案", encoding="utf-8")
+        self.prepare()
+        self.assertFalse(self.paths()[3].exists())
+        self.assertEqual(list(mod._review_records(self.work)), [CHD])
+
+    def test_completes_ids_and_keeps_time(self):
+        report = {**EMPTY, "unstated": [{"rows": [2], "sp": "SP-001-001.010", "behavior": "出す", "reason": "r"}]}
+        self.put(chd([row(1, "a")]), chd([row(1, "a"), row(2, "SP-001-001.010 を見る")]), report)
+        old, pending, review, _ = self.paths()
+        rep = self.work / f"{CHD}.report.json"
+        self.put_review(1)
+        before = old.read_bytes(), review.read_bytes()
+        os.utime(pending, (1000, 1000))
+        os.utime(rep, (1001, 1001))
+        got = self.prepare()
+        self.assertEqual(got["chds"][0]["completed"], [{"id": "SP-001-001.010", "count": 1}])
+        self.assertIn(f"{SP} を見る", pending.read_text(encoding="utf-8"))
+        self.assertEqual(json.loads(rep.read_text(encoding="utf-8"))["unstated"][0]["sp"], SP)
+        self.assertEqual((pending.stat().st_mtime, rep.stat().st_mtime), (1000, 1001))
+        self.assertEqual((old.read_bytes(), review.read_bytes()), before)
+        out = self.run_cmd("screen")
+        self.assertNotIn("前の回の報告", out)
+        self.assertTrue(out.rstrip().endswith(f"> ℹ️ 省かれていた SP 番号を補いました: {CHD} 1 か所"), out)
+
+    def test_broken_report_is_completed_as_text(self):
+        self.put("a", "b", report='{"rows": [ "SP-001-001.010", }')
+        self.prepare()
+        self.assertIn(f'"{SP}"', (self.work / f"{CHD}.report.json").read_text(encoding="utf-8"))
+
+    def test_screen_without_completion(self):
+        self.put(chd([row(1, "a")]), chd([row(1, "b")]))
+        self.assertNotIn("補いました", self.run_cmd("screen"))
+        self.prepare()
+        self.assertNotIn("補いました", self.run_cmd("screen"))
+
+    def test_errors_write_nothing(self):
+        self.put("a", "b")
+        self.put_review(1)
+        for bad in ("CHD-CR-1-cross.md", "CHD-CR-10-UR-001.md", "CHD-CR-1-UR-009.md"):
+            self.run_cmd("prepare", files=(CHD, bad), code=2)
+        self.assertFalse(self.paths()[3].exists())
+        self.assertFalse((self.work / "reviews.json").exists())
+
+    def test_other_repo_file(self):
+        other = self.dir.parent / "lib"
+        other.mkdir()
+        for n in (CHD, f"{CHD}.pending"):
+            (other / n).write_text("x", encoding="utf-8")
+        self.run_cmd("prepare", files=(f"../lib/{CHD}",), code=2)
+
+
+class ApproveTest(ReviewBase):
+    def ready(self, name=CHD, files=None):
+        self.put("元", "案", name=name)
+        self.put_review(1, name)
+        self.prepare(files or (name,))
+        self.paths(name)[3].write_text(self.REVIEW.format(2), encoding="utf-8")
+
+    def check(self, review, name=CHD):
+        chd_file, pending, formal, _ = self.paths(name)
+        self.assertEqual(chd_file.read_text(encoding="utf-8"), "案")
+        self.assertFalse(pending.exists())
+        self.assertEqual(formal.read_text(encoding="utf-8") if formal.exists() else None, review)
+
+    def test_moves_both(self):
+        self.ready()
+        self.assertIn("✅", self.run_cmd("approve"))
+        self.check(self.REVIEW.format(2))
+        self.assertFalse(self.paths()[3].exists())
+
+    def test_no_formal_review_before(self):
+        self.put("元", "案")
+        self.prepare()
+        self.paths()[3].write_text("新", encoding="utf-8")
+        self.run_cmd("approve")
+        self.check("新")
+
+    def test_formal_changed_while_waiting(self):
+        self.ready()
+        self.put_review("人が直した")
+        out = self.run_cmd("approve")
+        self.assertIn("⚠️", out)
+        self.assertIn("上書きされます", out)
+        self.check(self.REVIEW.format("人が直した"))
+        self.assertTrue(self.paths()[3].exists())
+
+    def test_review_not_written(self):
+        self.ready()
+        self.paths()[3].write_text(self.REVIEW.format(1), encoding="utf-8")
+        self.assertIn("書かれていません", self.run_cmd("approve"))
+        self.check(self.REVIEW.format(1))
+
+    def test_no_review_at_all(self):
+        self.put("元", "案")
+        self.prepare()
+        self.assertIn("書かれていません", self.run_cmd("approve"))
+        self.check(None)
+
+    def test_no_record(self):
+        self.ready()
+        (self.work / "reviews.json").unlink()
+        self.assertIn("記録がありません", self.run_cmd("approve"))
+        self.check(self.REVIEW.format(1))
+
+    def test_only_given_files(self):
+        other = "CHD-CR-1-UR-002.md"
+        self.ready(other)
+        before = [p.read_bytes() for p in self.paths(other)]
+        self.ready()
+        self.run_cmd("approve")
+        self.assertEqual([p.read_bytes() for p in self.paths(other)], before)
+
+    def test_missing_pending_writes_nothing(self):
+        self.ready()
+        self.run_cmd("approve", files=(CHD, "CHD-CR-1-UR-002.md"), code=2)
+        self.assertEqual(self.paths()[0].read_text(encoding="utf-8"), "元")
+
+    def test_failure_can_be_resumed(self):
+        other = "CHD-CR-1-UR-002.md"
+        self.put("元", "案", name=other)
+        self.ready(files=(CHD, other))
+        self.paths(other)[3].write_text("新", encoding="utf-8")
+        real = mod._write
+        for target in (self.paths(other)[0], self.paths(other)[2]):  # CHD の書き込み、レビューの書き込み
+            def fail(path, data, target=target):
+                if Path(path) == target:
+                    raise OSError("失敗")
+                real(path, data)
+            files = (CHD, other) if self.paths()[1].exists() else (other,)
+            with mock.patch.object(mod, "_write", fail):
+                err = self.run_cmd("approve", files=files, code=2)
+            self.assertIn(f"残っている CHD: {other}", err)
+            self.assertTrue(self.paths(other)[1].exists())
+            self.assertFalse(self.paths(other)[2].exists())
+        self.check(self.REVIEW.format(2))
+        self.run_cmd("approve", files=(other,))
+        self.check("新", other)
+
+    def test_resume_after_review_was_written(self):
+        self.ready()
+        self.paths()[2].write_text(self.REVIEW.format(2), encoding="utf-8")
+        self.assertIn("✅", self.run_cmd("approve"))
+        self.check(self.REVIEW.format(2))
 
 
 if __name__ == "__main__":

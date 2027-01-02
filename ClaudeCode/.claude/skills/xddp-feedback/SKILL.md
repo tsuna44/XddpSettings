@@ -278,41 +278,22 @@ For each `{repo}` in `AFFECTED_REPOS`（`AFFECTED_CHD_FILES_MAP[{repo}]` が非�
 
 ### Step 1-code-d: AI review of synced CHD
 
-For each `{repo}` in `AFFECTED_REPOS`, for each `{file}` in `AFFECTED_CHD_FILES_MAP[{repo}]`:
-  Let `PENDING_FILE` = `{file}.pending`
-  Let `FILE_NAME` = basename of `{file}`（例: `CHD-{CR}-UR-01.md`、`CHD-{CR}-UR-01-2.md`。
-    `xddp-06-design/SKILL.md`「## Step A: Generate per-repo Change Design Documents (UR×バッチ単位)」の
-    `FILE_NAME` 命名規則 `CHD-{UR-ID}.md` / `CHD-{UR-ID}-{N}.md`（`{UR-ID}` は CR プレフィクス付き
-    フル UR-ID。形式 B。`CHD-` の直後にフル UR-ID を置くためファイル名は従来と同一バイト列
-    `CHD-{CR}-UR-XXX.md`）により生成されたファイル名）
-  Let `REMAINDER` = `FILE_NAME` から先頭の固定文字列 `CHD-{CR}-`（`{CR}` は実行時に確定済みの
-    具体値、例 `CR-2026-900`）と末尾の `.md` を除去した残り（`{CR}` 自体がハイフンを含みうるため、
-    固定文字列としてのプレフィックス一致で除去する。正規表現的な曖昧一致は行わない。フル UR-ID から
-    先頭の CR プレフィクスを除いた残り＝ローカル UR 番号 `UR-XXX` になる）
-  If `REMAINDER` が `UR-\d+-\d+` のパターンに一致する（末尾がハイフン+数字のみのマルチバッチ
-  サフィックス）:
-    Let `UR-ID` = 末尾の `-\d+` を除いた部分、`{N}` = 末尾の数字部分。
-  Else（`REMAINDER` が `UR-\d+` のみに一致する単一バッチファイル）:
-    Let `UR-ID` = `REMAINDER`、`{N}` は使用しない。
-  Let `REVIEW_FILE` = `{CR_PATH}/06_design/{repo}/review/06_design-review-{UR-ID}[-{N}].md`
-  （既存のdesignレビューファイルと同一パスを再利用する。`xddp-06-design/SKILL.md`
-  「## Step B: Review Loop (up to `REVIEW_MAX_ROUNDS.CHD` rounds)」の Review Loop 呼び出しに
-  おける `REVIEW_OUTPUT_FILE` と同一の命名規則。既存ファイルがあれば追記ラウンドとして扱う）
-  Let `FULL_UR_ID` = `{CR}-{UR-ID}`（`UR-ID` はここまでの手順で CR プレフィクスを除去済みの
-  ローカル ID のため、CRS 見出し（`{CR番号}-UR-XXX` 形式）と一致させるには CR プレフィクスを
-  復元する必要がある。`xddp-06-design/SKILL.md` の `BATCH_PLAN.UR_ID`（フル UR-ID）と同じ値になる）
+**レビューの準備:** `AFFECTED_REPOS` のすべての repo（`AFFECTED_CHD_FILES_MAP[{repo}]` が非空のもののみ）について、先に Run via Bash（repo ごとに1回）:
+`PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-feedback/scripts/feedback_approval.py prepare --cr {CR} --cr-path {CR_PATH} --repo {repo} --file {file}`（`AFFECTED_CHD_FILES_MAP[{repo}]` のファイルの数だけ `--file` を繰り返す）
+→ stdout の JSON の `chds`（`chd`・`ur_id`・`draft_review`・`round`）。`warnings` があれば ⚠️ で示す。
+失敗したら stderr を示して停止する（CHD とレビューファイルは変わっていないので、直してから再実行できる）。
 
-  Run via Bash（CRS 更新後に再実行される可能性があるため毎回再生成する。Step B のようにラウンド間で
-  使い回さない）:
-    `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/crs_ur_scope.py --crs {CR_PATH}/03_change-requirements/CRS-{CR}.md --ur-id {FULL_UR_ID} --out {CR_PATH}/06_design/{repo}/crs-scope-{FULL_UR_ID}.md`
-  → 失敗時（`ur_found: false` を含む）は工程を止めて人に報告する（`xddp-06-design/SKILL.md` Step B
-    と同じく fail-loud。対象 UR が CRS から消失している状態は異常系として人に報告すべきであるため
-    ベストエフォート化しない）。
+すべての repo の準備が終わったら、For each `{repo}`, for each `chds` の要素（`{file}` は `chd` のファイル）:
+  Run via Bash（CRS 更新後に再実行される可能性があるため毎回再生成する）:
+    `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/crs_ur_scope.py --crs {CR_PATH}/03_change-requirements/CRS-{CR}.md --ur-id {ur_id} --out {CR_PATH}/06_design/{repo}/crs-scope-{ur_id}.md`
+  → 失敗時（`ur_found: false` を含む）は工程を止めて人に報告する。
 
   Read `~/.claude/skills/xddp-common/procedures/invoke-reviewer.md`, apply "## Invoke Reviewer" with:
-    DOCUMENT_TYPE: CHD, TARGET_FILE: {PENDING_FILE},
-    REFERENCE_FILES: [{file}（変更前の内容との比較用）, {CR_PATH}/06_design/{repo}/crs-scope-{FULL_UR_ID}.md],
-    REVIEW_ROUND: {既存レビューファイルがあれば記載されている最終ラウンド+1、なければ1}, OUTPUT_FILE: {REVIEW_FILE}
+    DOCUMENT_TYPE: CHD, TARGET_FILE: {file}.pending,
+    REFERENCE_FILES: [{file}（変更前の内容との比較用）, {CR_PATH}/06_design/{repo}/crs-scope-{ur_id}.md],
+    REVIEW_ROUND: {round。null なら、`draft_review` の最後の回を読んで +1}, OUTPUT_FILE: {draft_review}
+  （`draft_review` は正式なレビューファイルの写し。レビュアーは、前の回の指摘の行を引き継いで全文を書き直す。
+  正式なレビューファイルは、承認されるまで変えない）
 
 ### Step 1-code-e: Human approval gate
 
@@ -332,7 +313,7 @@ For each `{repo}` in `AFFECTED_REPOS`, for each `{file}` in `AFFECTED_CHD_FILES_
 **同期したファイル:**
 | repo | 同期済みファイル（ステージング） | 足したファイル（SP） | レビュー判定 |
 |------|--------------------------------|------------------|------------|
-（`AFFECTED_REPOS` × `AFFECTED_CHD_FILES_MAP` ごとに repo / `{file}.pending` / xddp-chd-sync-agent が足したと報告したファイルと SP〔無ければ「-」〕 / 🔴件数・🟡件数 を列挙）
+（`AFFECTED_REPOS` × `AFFECTED_CHD_FILES_MAP` ごとに repo / `{file}.pending` / xddp-chd-sync-agent が足したと報告したファイルと SP〔無ければ「-」〕 / `draft_review` の 🔴件数・🟡件数 を列挙）
 
 次に当たるファイルがあれば、あわせて示す:
 > ⚠️ {repo}: CHD に足していない変更ファイル
@@ -343,9 +324,13 @@ For each `{repo}` in `AFFECTED_REPOS`, for each `{file}` in `AFFECTED_CHD_FILES_
 Ask: "上記のCHD同期内容（ステージングファイル）を承認しますか？承認するとステージングファイルの
 内容が対象CHDファイルへ反映されます。"
 If 承認:
+  repo ごとに、Run via Bash:
+  `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-feedback/scripts/feedback_approval.py approve --cr {CR} --cr-path {CR_PATH} --repo {repo} --file {承認された file}`（ファイルの数だけ `--file` を繰り返す）
+  （`.pending` を CHD に反映し、案のレビューを正式なレビューファイルに移して、`.pending` を消す）
+  stdout の ⚠️ の行を人に示す。終了コードが 0 以外なら、stderr（終わった CHD と残っている CHD）を示して停止する。原因を直した後、残っている CHD だけを `--file` に渡してやり直せることも伝える。
+  やり直しが成功したら、先に終わった分も含む承認されたすべての CHD を対象に、下の「該当変更」の列の更新から続ける。
+  一部だけ承認されたら、残りの CHD について、案（`{file}.pending`）と案のレビュー（`{draft_review}`）の場所を示す。
   For each 承認された `{file}`:
-    ステージングファイル `{file}.pending` の内容を `{file}` へコピーして反映し、
-    `{file}.pending` を削除する。
     xddp-chd-sync-agent の報告（`### Process` の手順8）に「該当変更」列の変更が必要との
     指摘があれば、CHD index file（`CHD-{CR}.md`、当該repo）の該当行を更新する
     （`xddp-06-design/SKILL.md`「## Step A: Generate per-repo Change Design Documents
@@ -365,7 +350,8 @@ If 非承認:
   Step 1-code-cで上書きされる。手動で内容を確認・流用したい場合は `{file}.pending` を直接
   参照できる）。
   Report: "修正後に再度 `/xddp-feedback {CR} code` を実行してください。ステージングファイルは
-  `{CR_PATH}/06_design/{repo}/` 配下に `.pending` として残っています。"
+  `{CR_PATH}/06_design/{repo}/` 配下に `.pending` として残っています。
+  今回の案へのレビューは `{draft_review}` にあります。CHD と、`review/` のレビューファイルは変わっていません。"
   Stop.
 （`xddp-sync-design/SKILL.md`「## Step 5: Report and request approval」と同一のUXパターンを
 踏襲しつつ、対象ファイル本体への反映タイミングを承認後に遅らせている点が異なる —
