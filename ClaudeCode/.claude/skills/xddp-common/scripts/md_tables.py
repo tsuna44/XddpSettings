@@ -7,10 +7,12 @@ CLI は持たない。表の行の分割は `chd_files.split_row` を使う（�
   - `xddp-common/scripts/crs_dropped_refs.py`
   - `xddp-common/scripts/crs_added_refs.py`
   - `xddp-common/scripts/crs_rewritten_refs.py`
+  - `xddp-common/scripts/crs_json.py`
   - `xddp-common/scripts/review_context.py`
   - `xddp-common/scripts/chd_scope_check.py`
   - `xddp-common/scripts/artifact_lint.py`
   - `xddp-common/scripts/xddp_progress.py`
+  - `xddp-common/scripts/xddp_resume.py`
   - `xddp-10-test-run/scripts/tm_tests.py`
   - `xddp-feedback/scripts/feedback_approval.py`
 """

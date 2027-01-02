@@ -1,0 +1,10 @@
+usdm-document-v1.1.0.schema.json
+
+  Title:     USDM Document schema (usdm-schema v1.1.0)
+  Source:    https://github.com/affordd-prj/usdm-schema (tag v1.1.0, schema/v1/document.schema.json)
+  Copyright: Copyright (c) 2026 Kenichi Saito, 派生開発推進協議会 (AFFORDD)
+  License:   Creative Commons Attribution 4.0 International (CC BY 4.0)
+             https://creativecommons.org/licenses/by/4.0/
+  Changes:   None. Only the file name differs from the original (document.schema.json).
+
+crs-xddp.schema.json is not part of usdm-schema. It defines the contents of the "xddp" keys that XDDP adds.

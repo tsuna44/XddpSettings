@@ -1,0 +1,573 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "CRS の xddp キー",
+  "description": "CRS の JSON（公式の usdm-schema v1.1.0 の形）の各要素に足す xddp キーの中身。ルートは文書の xddp、definitions の Category 等は同じ名前の要素の xddp に当てる。",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "document",
+    "sections"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "type": "string",
+      "const": "0.1"
+    },
+    "document": {
+      "$ref": "#/definitions/Document"
+    },
+    "sections": {
+      "$ref": "#/definitions/Sections"
+    }
+  },
+  "additionalProperties": false,
+  "definitions": {
+    "Line": {
+      "type": "string",
+      "pattern": "^[^\\n\\r]*$",
+      "description": "改行を含まない文字列"
+    },
+    "Text": {
+      "type": "string",
+      "description": "改行を含んでよい文字列（Markdown）"
+    },
+    "Status": {
+      "type": "string",
+      "enum": [
+        "confirmed",
+        "needs_review",
+        "concern",
+        "undecided"
+      ],
+      "description": "確定／🔍 要検討／⚠️ 懸念あり／❓ 未決"
+    },
+    "Document": {
+      "type": "object",
+      "required": [
+        "cr",
+        "developmentMode"
+      ],
+      "properties": {
+        "cr": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^\\S+$",
+          "description": "対象CR"
+        },
+        "developmentMode": {
+          "type": "string",
+          "enum": [
+            "change",
+            "new"
+          ],
+          "description": "change は Before・After、new は「仕様」で書く。開発モード defect も change とする"
+        },
+        "revision": {
+          "$ref": "#/definitions/Line",
+          "description": "版数"
+        },
+        "text": {
+          "$ref": "#/definitions/Text",
+          "description": "1章より前の、決まりの項目以外の文"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Sections": {
+      "type": "object",
+      "description": "章ごとの内容。章が無ければキーを置かない（usdm・traceability の章は、キーが無くても表示する）",
+      "properties": {
+        "overview": {
+          "type": "object",
+          "description": "1. 変更概要",
+          "properties": {
+            "textBefore": {
+              "$ref": "#/definitions/Text",
+              "description": "表の前の文。表が無ければ章の文の全部"
+            },
+            "rows": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "item",
+                  "content"
+                ],
+                "properties": {
+                  "item": {
+                    "$ref": "#/definitions/Line"
+                  },
+                  "content": {
+                    "$ref": "#/definitions/Line"
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "textAfter": {
+              "$ref": "#/definitions/Text",
+              "description": "表の後の文"
+            }
+          },
+          "additionalProperties": false
+        },
+        "usdm": {
+          "type": "object",
+          "description": "2. 要求と仕様",
+          "properties": {
+            "textBefore": {
+              "$ref": "#/definitions/Text",
+              "description": "2章の見出しから最初のカテゴリまでの文"
+            }
+          },
+          "additionalProperties": false
+        },
+        "traceability": {
+          "type": "object",
+          "description": "3. トレーサビリティマトリクス。表の行は階層と trace から作る",
+          "properties": {
+            "textBefore": {
+              "$ref": "#/definitions/Text",
+              "description": "3章の見出しから表までの文"
+            },
+            "textAfter": {
+              "$ref": "#/definitions/Text",
+              "description": "表の後の文"
+            }
+          },
+          "additionalProperties": false
+        },
+        "impactScope": {
+          "type": "object",
+          "description": "4. 影響範囲",
+          "properties": {
+            "textBefore": {
+              "$ref": "#/definitions/Text",
+              "description": "表の前の文。表が無ければ章の文の全部"
+            },
+            "rows": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "target",
+                  "path",
+                  "changeType"
+                ],
+                "properties": {
+                  "target": {
+                    "$ref": "#/definitions/Line"
+                  },
+                  "path": {
+                    "$ref": "#/definitions/Line"
+                  },
+                  "changeType": {
+                    "$ref": "#/definitions/Line"
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "textAfter": {
+              "$ref": "#/definitions/Text",
+              "description": "表の後の文"
+            }
+          },
+          "additionalProperties": false
+        },
+        "openItems": {
+          "type": "object",
+          "description": "5. 未決事項",
+          "properties": {
+            "textBefore": {
+              "$ref": "#/definitions/Text",
+              "description": "表の前の文。表が無ければ章の文の全部"
+            },
+            "rows": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "no",
+                  "item",
+                  "content",
+                  "due"
+                ],
+                "properties": {
+                  "no": {
+                    "$ref": "#/definitions/Line"
+                  },
+                  "item": {
+                    "$ref": "#/definitions/Line"
+                  },
+                  "content": {
+                    "$ref": "#/definitions/Line"
+                  },
+                  "due": {
+                    "$ref": "#/definitions/Line"
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "textAfter": {
+              "$ref": "#/definitions/Text",
+              "description": "表の後の文"
+            }
+          },
+          "additionalProperties": false
+        },
+        "notes": {
+          "type": "object",
+          "description": "6. 気づき・提案メモ",
+          "properties": {
+            "textBefore": {
+              "$ref": "#/definitions/Text",
+              "description": "表の前の文。表が無ければ章の文の全部"
+            },
+            "rows": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "no",
+                  "kind",
+                  "content",
+                  "action"
+                ],
+                "properties": {
+                  "no": {
+                    "$ref": "#/definitions/Line"
+                  },
+                  "kind": {
+                    "$ref": "#/definitions/Line"
+                  },
+                  "content": {
+                    "$ref": "#/definitions/Line"
+                  },
+                  "action": {
+                    "$ref": "#/definitions/Line"
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "textAfter": {
+              "$ref": "#/definitions/Text",
+              "description": "表の後の文"
+            }
+          },
+          "additionalProperties": false
+        },
+        "outOfScope": {
+          "type": "object",
+          "description": "付記A. スコープ外事項",
+          "properties": {
+            "textBefore": {
+              "$ref": "#/definitions/Text",
+              "description": "表の前の文。表が無ければ章の文の全部"
+            },
+            "rows": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "no",
+                  "target",
+                  "reason",
+                  "source"
+                ],
+                "properties": {
+                  "no": {
+                    "$ref": "#/definitions/Line"
+                  },
+                  "target": {
+                    "$ref": "#/definitions/Line"
+                  },
+                  "reason": {
+                    "$ref": "#/definitions/Line"
+                  },
+                  "source": {
+                    "$ref": "#/definitions/Line"
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "textAfter": {
+              "$ref": "#/definitions/Text",
+              "description": "表の後の文"
+            }
+          },
+          "additionalProperties": false
+        },
+        "references": {
+          "type": "object",
+          "description": "付記B. 前提条件・実装参考情報",
+          "properties": {
+            "textBefore": {
+              "$ref": "#/definitions/Text",
+              "description": "表の前の文。表が無ければ章の文の全部"
+            },
+            "rows": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "no",
+                  "kind",
+                  "content",
+                  "source"
+                ],
+                "properties": {
+                  "no": {
+                    "$ref": "#/definitions/Line"
+                  },
+                  "kind": {
+                    "$ref": "#/definitions/Line"
+                  },
+                  "content": {
+                    "$ref": "#/definitions/Line"
+                  },
+                  "source": {
+                    "$ref": "#/definitions/Line"
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "textAfter": {
+              "$ref": "#/definitions/Text",
+              "description": "表の後の文"
+            }
+          },
+          "additionalProperties": false
+        },
+        "existingProcesses": {
+          "type": "object",
+          "description": "付記C. 関連する既存処理",
+          "properties": {
+            "textBefore": {
+              "$ref": "#/definitions/Text",
+              "description": "表の前の文。表が無ければ章の文の全部"
+            },
+            "rows": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "no",
+                  "module",
+                  "entryPoint",
+                  "behavior",
+                  "relatedIds"
+                ],
+                "properties": {
+                  "no": {
+                    "$ref": "#/definitions/Line"
+                  },
+                  "module": {
+                    "$ref": "#/definitions/Line"
+                  },
+                  "entryPoint": {
+                    "$ref": "#/definitions/Line"
+                  },
+                  "behavior": {
+                    "$ref": "#/definitions/Line"
+                  },
+                  "relatedIds": {
+                    "$ref": "#/definitions/Line"
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "textAfter": {
+              "$ref": "#/definitions/Text",
+              "description": "表の後の文"
+            }
+          },
+          "additionalProperties": false
+        },
+        "history": {
+          "type": "object",
+          "description": "7. 変更履歴",
+          "properties": {
+            "textBefore": {
+              "$ref": "#/definitions/Text",
+              "description": "表の前の文。表が無ければ章の文の全部"
+            },
+            "rows": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "revision",
+                  "date",
+                  "author",
+                  "change"
+                ],
+                "properties": {
+                  "revision": {
+                    "$ref": "#/definitions/Line"
+                  },
+                  "date": {
+                    "$ref": "#/definitions/Line"
+                  },
+                  "author": {
+                    "$ref": "#/definitions/Line"
+                  },
+                  "change": {
+                    "$ref": "#/definitions/Line"
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "textAfter": {
+              "$ref": "#/definitions/Text",
+              "description": "表の後の文"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "Category": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "$ref": "#/definitions/Text",
+          "description": "カテゴリ直下の文"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Requirement": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "$ref": "#/definitions/Status"
+        },
+        "concern": {
+          "$ref": "#/definitions/Text",
+          "description": "懸念・検討事項"
+        },
+        "text": {
+          "$ref": "#/definitions/Text",
+          "description": "どの項目にも属さない文"
+        }
+      },
+      "additionalProperties": false
+    },
+    "SubRequirement": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "$ref": "#/definitions/Status"
+        },
+        "concern": {
+          "$ref": "#/definitions/Text",
+          "description": "懸念・検討事項"
+        },
+        "text": {
+          "$ref": "#/definitions/Text",
+          "description": "どの項目にも属さない文"
+        }
+      },
+      "additionalProperties": false
+    },
+    "RequirementGroup": {
+      "type": "object",
+      "properties": {
+        "divisionAxis": {
+          "type": "string",
+          "enum": [
+            "時系列分割",
+            "構成分割",
+            "状態分割",
+            "共通分割"
+          ],
+          "description": "分割軸"
+        },
+        "divisionAxisNote": {
+          "$ref": "#/definitions/Line",
+          "description": "分割軸の後ろの（…）の中の補足"
+        },
+        "text": {
+          "$ref": "#/definitions/Text",
+          "description": "グループ直下の文"
+        }
+      },
+      "additionalProperties": false
+    },
+    "SpecificationGroup": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "$ref": "#/definitions/Text",
+          "description": "グループ直下の文"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Specification": {
+      "type": "object",
+      "required": [
+        "title"
+      ],
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[^\\n\\r]*$",
+          "description": "仕様のタイトル"
+        },
+        "change": {
+          "type": "string",
+          "enum": [
+            "add",
+            "modify",
+            "remove"
+          ],
+          "description": "仕様の追加・変更・削除。新規開発では置かない"
+        },
+        "before": {
+          "$ref": "#/definitions/Text",
+          "description": "Before"
+        },
+        "status": {
+          "$ref": "#/definitions/Status"
+        },
+        "concern": {
+          "$ref": "#/definitions/Text",
+          "description": "懸念・検討事項"
+        },
+        "text": {
+          "$ref": "#/definitions/Text",
+          "description": "どの項目にも属さない文"
+        },
+        "trace": {
+          "type": "object",
+          "properties": {
+            "design": {
+              "$ref": "#/definitions/Line",
+              "description": "3.1 の「設計」"
+            },
+            "implementation": {
+              "$ref": "#/definitions/Line",
+              "description": "3.1 の「実装」"
+            },
+            "test": {
+              "$ref": "#/definitions/Line",
+              "description": "3.1 の「テスト」"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

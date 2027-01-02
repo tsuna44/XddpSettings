@@ -306,13 +306,21 @@ class ReadUsdmTestCase(unittest.TestCase):
         self.assertTrue(lines[b.end].startswith("## 3."))
 
     def test_groups(self):
-        doc = read(doc_text(UR1, GROUP, SR1, SPEC, SP1, "##### 括弧なし", SR2, "**＜空＞**"))
+        lines = doc_text(UR1, GROUP, SR1, SPEC, SP1, "##### 括弧なし", SR2, "**＜空＞**").split("\n")
+        doc = mod.read_usdm(lines)
         self.assertEqual(doc.req_groups, [
-            {"heading": "＜グループ＞", "name": "グループ", "axis": "構成分割", "sr_count": 1},
-            {"heading": "括弧なし", "name": "", "axis": None, "sr_count": 1}])
-        self.assertEqual(doc.spec_groups, [{"heading": "＜仕様＞", "name": "仕様", "sp_count": 1},
-                                           {"heading": "＜空＞", "name": "空", "sp_count": 0}])
+            {"heading": "＜グループ＞", "name": "グループ", "axis": "構成分割", "sr_count": 1,
+             "start": lines.index("##### ＜グループ＞")},
+            {"heading": "括弧なし", "name": "", "axis": None, "sr_count": 1, "start": lines.index("##### 括弧なし")}])
+        self.assertEqual(doc.spec_groups, [
+            {"heading": "＜仕様＞", "name": "仕様", "sp_count": 1, "start": lines.index(SPEC)},
+            {"heading": "＜空＞", "name": "空", "sp_count": 0, "start": lines.index("**＜空＞**")}])
+        self.assertEqual([lines[c.start] for c in doc.categories], ["### ＜機能要求＞"])
         self.assertEqual([s.group_idx for s in doc.srs], [0, 1])
+
+    def test_spec_group_idx_separates_same_named_groups(self):
+        doc = read(doc_text(UR1, SR1, SPEC, SP1, SPEC, "- **CR-T-SP-001-001.020**: b", SR2, SP2))
+        self.assertEqual([s.spec_group_idx for s in doc.sps], [0, 1, None])
 
     def test_no_section2_reads_whole_text(self):
         text = "\n\n".join(["### ＜機能要求＞", *FULL])

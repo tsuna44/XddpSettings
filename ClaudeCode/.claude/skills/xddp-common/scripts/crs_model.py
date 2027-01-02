@@ -19,7 +19,7 @@ SP-ID の照合・未決の確認・CRS の変更の派生（`crs_*_refs.py`）�
   4. 要素の項目（`- **X：**`）は、次の SP の行（CR プレフィクスの無いものを含む）・見出し・仕様グループの太字行・
      水平線の手前までをその要素のものとする。その後の項目は、どの要素にも入れない
   5. 項目名の前後の空白は除く。値は1行目だけを読む
-  6. UR・SR・SP は行の範囲（start・end。約束4 の範囲）を持つ
+  6. UR・SR・SP は行の範囲（start・end。約束4 の範囲）を持つ。カテゴリ・要求グループ・仕様グループは見出しの行（start）を持つ
   7. UR に属さない SR・SP、カテゴリに属さない UR は、一覧に入れたうえで orphans に載せる（いちばん上の要素だけ）
   8. UR の ID の無い H4 は orphans に no_id として載せる（カテゴリに属さなくても1件だけ。下の SR・SP は載せない）
 
@@ -69,6 +69,7 @@ class SPItem:
     biko: str = ""
     kenen: str = ""
     spec_group: str = ""  # 直近の仕様グループ名（太字行）
+    spec_group_idx: Optional[int] = None  # 属する UsdmDoc.spec_groups の添字
     start: int = 0  # 行の範囲 [start, end)。read_usdm に渡した lines の添字
     end: int = 0
 
@@ -107,6 +108,7 @@ class URItem:
 class CategoryItem:
     name: str
     ur_list: List[URItem] = field(default_factory=list)
+    start: int = 0  # 見出しの行。read_usdm に渡した lines の添字（グループの start も同じ）
 
 
 @dataclass
@@ -116,8 +118,8 @@ class UsdmDoc:
     urs: List[URItem] = field(default_factory=list)  # UR の ID の無い H4 も ur_id="" で入る
     srs: List[SRItem] = field(default_factory=list)
     sps: List[SPItem] = field(default_factory=list)
-    req_groups: List[dict] = field(default_factory=list)   # {heading, name, axis, sr_count}。＜＞ の無い見出しの name は空
-    spec_groups: List[dict] = field(default_factory=list)  # {heading, name, sp_count}
+    req_groups: List[dict] = field(default_factory=list)   # {heading, name, axis, sr_count, start}。＜＞ の無い見出しの name は空
+    spec_groups: List[dict] = field(default_factory=list)  # {heading, name, sp_count, start}
     all_ids: List[str] = field(default_factory=list)       # UR・SR・SP の ID（重複を含む）
     cr_missing: List[str] = field(default_factory=list)    # CR プレフィクスの無い ID
     # {kind: ur|sr|sp, reason: no_ur|no_category|no_id, id, heading, line（1 始まり）}。
@@ -201,7 +203,8 @@ def read_usdm(lines: list) -> UsdmDoc:
 
         if sp_m:
             item = SPItem(sp_id=sp_m.group(1), title=sp_m.group(2).strip(), start=i,
-                          spec_group=spec_group["name"] if spec_group else "")
+                          spec_group=spec_group["name"] if spec_group else "",
+                          spec_group_idx=len(doc.spec_groups) - 1 if spec_group else None)
             doc.sps.append(item)
             doc.all_ids.append(item.sp_id)
             if spec_group:
@@ -217,13 +220,14 @@ def read_usdm(lines: list) -> UsdmDoc:
             continue
 
         if group_m:
-            spec_group = {"heading": group_m.group(1), "name": group_m.group(2).strip(), "sp_count": 0}
+            spec_group = {"heading": group_m.group(1), "name": group_m.group(2).strip(), "sp_count": 0,
+                          "start": i}
             doc.spec_groups.append(spec_group)
             continue
 
         m = CRS_CATEGORY_RE.match(line)
         if m:
-            category = CategoryItem(name=m.group(1).strip())
+            category = CategoryItem(name=m.group(1).strip(), start=i)
             doc.categories.append(category)
             ur = sr = group_idx = spec_group = no_id = None
             continue
@@ -252,7 +256,7 @@ def read_usdm(lines: list) -> UsdmDoc:
             heading = m.group(1).strip()
             name_m = _GROUP_NAME_RE.match(heading)
             doc.req_groups.append({"heading": heading, "name": name_m.group(1).strip() if name_m else "",
-                                   "axis": None, "sr_count": 0})
+                                   "axis": None, "sr_count": 0, "start": i})
             group_idx = len(doc.req_groups) - 1
             sr = spec_group = None
             continue
