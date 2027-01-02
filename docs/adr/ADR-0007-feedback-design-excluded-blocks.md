@@ -1,6 +1,6 @@
 # ADR-0007: xddp.feedback design で3ブロックを除外する根拠
 
-Status: Accepted
+Status: Superseded（[ADR-0061](ADR-0061-feedback-undesigned-files.md) の D21）
 Date: 2026-07-12
 
 ## Context
@@ -25,3 +25,5 @@ Date: 2026-07-12
 TM/CRSの整合性に関する実質的な検証結果でありprogress.mdへの書き込みを伴わないため、
 `xddp.feedback` でも同一に提示することで `/xddp.06.design` と `/xddp.feedback design` の間で
 機能パリティを保ち、事後編集によって生じたCHD未対応SP・SP間衝突・未実装SRを見落とさないようにする。
+
+2027-01-02: `/xddp-feedback` の TM の作り直しは `tm-sync --all` に替わり、この複製は無くなった。

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-feedback_approval.py — /xddp-feedback code の、案のレビューの準備・承認の画面・承認の反映・最後の報告（確認項目の部分）を行う CLI
+feedback_approval.py — /xddp-feedback code の、案のレビューの準備・承認の画面・承認の反映と確認項目の報告・CRS に足す項目の一覧を行う CLI
 
 CHD と、コードに合わせて直した案（{CHD}.pending）の確認項目（§7・§7.1）を比べ、変わった行・足した行・消えた行と、
 xddp-chd-sync-agent の報告（JSON）にある「人に確かめてほしいこと」を、そのまま人に示せる文にする。
@@ -11,6 +11,7 @@ Usage:
   python3 feedback_approval.py screen --cr CR --cr-path CR_PATH --repo REPO --file CHD [--file CHD ...]
                                       [--renamed OLD=NEW ...]
   python3 feedback_approval.py final  --cr CR --cr-path CR_PATH --repo REPO [--file CHD ...]
+  python3 feedback_approval.py items  --cr CR --cr-path CR_PATH --file ITEMS_JSON
 
 置き場所（{CR_PATH}/06_design/{repo}/work/feedback-code/）:
   {CHD のファイル名}.report.json  xddp-chd-sync-agent が書く報告（入力）。4つのキーは必須
@@ -27,6 +28,13 @@ Usage:
   reviews.json   prepare の記録（approve と screen が読む）
       {"chds": [{"chd", "ur_id", "draft_review", "round", "completed": [{"id", "count"}], "sha256"}], "warnings": []}
       sha256: prepare のときの正式なレビューファイル（無ければ null）
+  final.md       確認項目の報告の全文（approve が書く）
+  guard.json     フック（feedback_guard.py）が読む報告の行（approve が書く）
+      {"kind": "report", "cr", "crs": CRS の絶対パス, "approval_sha256", "chds": [反映した CHD], "failed": {CHD: 理由}, "lines"}
+
+置き場所（{CR_PATH}/03_change-requirements/work/）:
+  feedback-items.md          CRS に足す項目の一覧の全文（items が書く）
+  feedback-items-guard.json  フックが読む一覧の行（items が書く）: {"kind": "items", "cr", "crs", "lines"}（空なら []）
 
 prepare の動き（レビューの前。全ファイルを確かめてから書き始める）:
   1. 正式なレビューファイル {CR_PATH}/06_design/{repo}/review/06_design-review-{X}.md を、案のレビューの場所に写す
@@ -37,6 +45,10 @@ approve の動き（承認された CHD だけを渡す。全ファイルを確�
   CHD ごとに、案を CHD に書く → 案のレビューを正式なレビューファイルに書く → .pending と案のレビューを消す。
   準備の後に正式なレビューファイルが変わった・レビュアーが書いていない・記録が無いときは、レビューを書かずに ⚠️ を出す。
   途中で失敗したら、終わった CHD と残っている CHD を stderr に出す。残っている CHD だけを渡してやり直せる。
+  1件でも反映したら、反映した CHD の確認項目の報告（final と同じ内容）を final.md・guard.json と stdout に出す。
+  stdout の1行目は `確認項目の報告の全文: {final.md の絶対パス}`（フックがこの行を読む）。途中で失敗したときも出す。
+  やり直しでは、approval.json が前と同じ（sha256）なら、先に終わった CHD の分も合わせて出す。
+  approval.json が読めない・案（.pending）より古い・CHD の記録が無いときは、反映は行い、報告の代わりに ⚠️ の行を出す。
 
 screen の動き:
   1. 前の回の approval.md・approval.json を消す
@@ -49,9 +61,13 @@ screen の動き:
 final の動き: approval.json から、直した・足した番号と TSP の案内、矛盾する行などの一覧と直し方の案内を、stdout に出す。
   --file を付けると、そのファイルの分だけを出す（一部だけ承認されたとき）。
 
+items の動き: ITEMS_JSON（[{"kind", "content", "basis", "unstated": bool, "note"（省略可）}]）から、番号付きの一覧と尋ねる文を出す。
+  stdout の1行目は `CRS に足す項目の一覧の全文: {feedback-items.md の絶対パス}`（フックがこの行を読む）。空の配列でもよい。
+
 終了コード:
   0 : 出力した（⚠️ があっても 0）
-  2 : 使用法の誤り、CHD か .pending が無い、CHD の名前・場所が決まりと違う、読めない・書けない、final で approval.json か指定の CHD の記録が無い
+  2 : 使用法の誤り、CHD か .pending が無い、CHD の名前・場所が決まりと違う、読めない・書けない、final で approval.json か指定の CHD の記録が無い、
+      approve が途中で失敗した、ITEMS_JSON が配列でない・キーが足りない
 """
 
 import argparse
@@ -72,6 +88,9 @@ REPORT_KEYS = ("rows", "unstated", "contradicts", "nothing_left")
 KIND_REGRESSION = "回帰"
 COL_TEXT = "確認内容"
 COL_KIND = "確認種別"
+ITEM_KEYS = ("kind", "content", "basis", "unstated")
+REPORT_LABEL = "確認項目の報告の全文: "   # feedback_guard.py が読む行の始め
+ITEMS_LABEL = "CRS に足す項目の一覧の全文: "
 NO_VALUE = "（報告に記載なし）"
 # 行番号: `src/a.py:29-32`、または単独の `:29-32`。単語や数字の直後の `:30`（時刻・ポート等）は行番号としない
 _LINE = r"(?:[A-Za-z0-9_./-]*\.[A-Za-z][A-Za-z0-9]*|(?<!\w)):\d+(?:-\d+)?(?![\w:])"
@@ -504,21 +523,87 @@ def _adopt_review(rec, review: Path, draft: Path):
     return None
 
 
+def _crs_path(args) -> str:
+    return str((Path(args.cr_path) / "03_change-requirements" / f"CRS-{args.cr}.md").resolve())
+
+
+def _write_json(path: Path, data: dict) -> None:
+    _write(path, (json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+
+
+class Report:
+    """approve が出す確認項目の報告。反映の前に作り、反映した CHD を add で足す。"""
+
+    def __init__(self, args, work: Path):
+        self.args, self.work = args, work
+        js = work / "approval.json"
+        self.sha, self.chds, self.mtime, self.error = None, {}, 0, ""
+        try:
+            data = js.read_bytes()
+            self.chds = {c["chd"]: c for c in json.loads(data.decode("utf-8"))["chds"]}
+            self.sha, self.mtime = _sha(data), js.stat().st_mtime_ns
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            self.error = f"approval.json を読めません: {e}"
+        self.done, self.failed = [], {}
+        try:
+            old = json.loads((work / "guard.json").read_text(encoding="utf-8"))
+            if self.sha and old["approval_sha256"] == self.sha:   # 同じ回のやり直し
+                self.done, self.failed = list(old["chds"]), dict(old["failed"])
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+
+    def problem(self, pending: Path, name: str) -> str:
+        """その CHD の報告を作れない理由（作れるなら空）。pending を消す前に呼ぶ。"""
+        if self.error:
+            return self.error
+        if self.mtime < pending.stat().st_mtime_ns:
+            return "approval.json が案より古い"
+        return "" if name in self.chds else "approval.json に記録がありません"
+
+    def add(self, name: str, problem: str) -> None:
+        if name not in self.done:
+            self.done.append(name)
+        self.failed.pop(name, None)
+        if problem:
+            self.failed[name] = problem
+
+    def emit(self, results: list) -> None:
+        ok = [c for n, c in self.chds.items() if n in self.done and n not in self.failed]
+        lines = _final_lines(self.args, ok) if ok else [f"## {self.args.repo}: 確認項目"]
+        lines += [f"⚠️ {n}: 確認項目の報告を作れませんでした（{_one_line(why)}）" for n, why in self.failed.items()]
+        md = self.work / "final.md"
+        try:
+            _write(md, ("\n".join(lines) + "\n").encode("utf-8"))
+            _write_json(self.work / "guard.json", {
+                "kind": "report", "cr": self.args.cr, "crs": _crs_path(self.args), "approval_sha256": self.sha,
+                "chds": self.done, "failed": self.failed, "lines": [x for x in lines if x.strip()]})
+            print(f"{REPORT_LABEL}{md.resolve()}\n")
+        except OSError as e:
+            print(f"⚠️ 確認項目の報告をファイルに書けませんでした: {e}\n")
+        print("\n".join(results) + "\n")
+        print(_quote(lines))
+
+
 def cmd_approve(args) -> None:
-    targets = _targets(args)
-    records = _review_records(_work_dir(args)) or {}
-    done = []
+    targets, work = _targets(args), _work_dir(args)
+    records = _review_records(work) or {}
+    report = Report(args, work)
+    done, results = [], []
     for path, pending, review, draft, _ in targets:
         try:
+            problem = report.problem(pending, path.name)
             _write(path, pending.read_bytes())
             reason = _adopt_review(records.get(path.name), review, draft)
             pending.unlink()
         except OSError as e:
             left = [t[0].name for t in targets[len(done):]]
+            if done:
+                report.emit(results)
             raise Fail(f"{e}\n反映が終わった CHD: {'・'.join(done) or 'なし'}\n残っている CHD: {'・'.join(left)}")
         done.append(path.name)
+        report.add(path.name, problem)
         if reason is None:
-            print(f"✅ {path.name}: 案を反映し、レビューを {review} に移しました")
+            results.append(f"✅ {path.name}: 案を反映し、レビューを {review} に移しました")
             try:
                 draft.unlink(missing_ok=True)
             except OSError:
@@ -526,8 +611,45 @@ def cmd_approve(args) -> None:
             continue
         tail = (f"。案のレビューは、次に `/xddp-feedback {args.cr} code` を実行すると上書きされます。"
                 "残す内容は、先に正式なレビューファイルへ写してください") if draft.is_file() else ""
-        print(f"⚠️ {path.name}: 案を反映しましたが、レビューは移していません（{reason}）。"
-              f"正式なレビューファイル: {review}、案のレビュー: {draft}{tail}")
+        results.append(f"⚠️ {path.name}: 案を反映しましたが、レビューは移していません（{reason}）。"
+                       f"正式なレビューファイル: {review}、案のレビュー: {draft}{tail}")
+    report.emit(results)
+
+
+def cmd_items(args) -> None:
+    if len(args.file) != 1:
+        raise Fail("items の --file は1つだけ渡してください")
+    try:
+        items = json.loads(Path(args.file[0]).read_text(encoding="utf-8"))
+    except ValueError as e:
+        raise Fail(f"{args.file[0]} を JSON として読めません: {e}")
+    if not isinstance(items, list):
+        raise Fail(f"{args.file[0]} が配列ではありません")
+    for n, x in enumerate(items, 1):
+        lost = [k for k in ITEM_KEYS if k not in x] if isinstance(x, dict) else list(ITEM_KEYS)
+        if lost:
+            raise Fail(f"{n} 件目にキーがありません: {'・'.join(lost)}")
+    cr_path = Path(args.cr_path)
+    if not cr_path.is_dir():
+        raise Fail(f"CR フォルダがありません: {cr_path}")
+    lines = ["**CRS に足す項目**", ""]
+    for n, x in enumerate(items, 1):
+        lines.append(f"{n}. {_one_line(x['kind'])}: {_one_line(x['content'])}{'（SP に記載なし）' if x['unstated'] else ''}")
+        lines.append(f"   - 根拠: {_one_line(x['basis'])}")
+        if x.get("note"):
+            lines.append(f"   - {_one_line(x['note'])}")
+    if any(x["unstated"] for x in items):
+        lines += ["", "「SP に記載なし」の項目を除外すると、その動作は CHD にだけ残ります（実装の細部で、仕様として決めなくてよいもの等）。"]
+    lines += ["", "上の項目を CRS へ反映します。よろしいですか？（反映不要な項目があれば番号で除外を指示してください）"]
+    if not items:
+        lines = ["CRS に足す項目はありません"]
+    work = cr_path / "03_change-requirements" / "work"
+    md = work / "feedback-items.md"
+    _write(md, ("\n".join(lines) + "\n").encode("utf-8"))
+    _write_json(work / "feedback-items-guard.json", {
+        "kind": "items", "cr": args.cr, "crs": _crs_path(args), "lines": [x for x in lines if x.strip()] if items else []})
+    print(f"{ITEMS_LABEL}{md.resolve()}\n")
+    print(_quote(lines))
 
 
 def cmd_screen(args) -> None:
@@ -579,6 +701,11 @@ def cmd_final(args) -> None:
         if lost:
             raise Fail(f"{js} に記録がありません: {'・'.join(sorted(lost))}")
         chds = [c for c in chds if c["chd"] in want]
+    print(_quote(_final_lines(args, chds)))
+
+
+def _final_lines(args, chds: list) -> list:
+    """approval.json の chds の要素から、確認項目の報告の行を作る。"""
     base, cr, repo = args.cr_path.rstrip("/"), args.cr, args.repo
     out = [f"## {repo}: 確認項目"]
     touched = False
@@ -615,18 +742,20 @@ def cmd_final(args) -> None:
                 f"「2. 指摘事項と対応内容」に `⬜ 未対応` の行で足し、`/xddp-revise {cr} design {repo}` を実行する",
                 f"- SP が誤りなら、`{base}/03_change-requirements/review/03_change-requirements-review.md` に同じ形で足し、"
                 f"`/xddp-revise {cr} req` を実行する"]
-    print(_quote(out))
+    return out
 
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name, func in (("prepare", cmd_prepare), ("screen", cmd_screen), ("approve", cmd_approve), ("final", cmd_final)):
+    for name, func in (("prepare", cmd_prepare), ("screen", cmd_screen), ("approve", cmd_approve), ("final", cmd_final),
+                       ("items", cmd_items)):
         p = sub.add_parser(name)
         p.add_argument("--cr", required=True)
         p.add_argument("--cr-path", required=True)
-        p.add_argument("--repo", required=True)
-        p.add_argument("--file", action="append", default=[], required=name != "final", help="CHD の内容ファイル")
+        if name != "items":
+            p.add_argument("--repo", required=True)
+        p.add_argument("--file", action="append", default=[], required=name != "final", help="ITEMS_JSON" if name == "items" else "CHD の内容ファイル")
         if name == "screen":
             p.add_argument("--renamed", action="append", default=[], metavar="OLD=NEW", help="名前を変えたファイル")
         p.set_defaults(func=func)

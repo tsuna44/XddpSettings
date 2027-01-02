@@ -528,6 +528,19 @@ class ApplyTestCase(Base):
         self.apply(self.ALL)
         self.assertIn("| repoA/TC-001, repoB/TC-002, cross/TC-002 |", self.r("03_change-requirements/TM-CR-T.md"))
 
+    def test_apply_tm_repo_prefixed_file(self):
+        """「2.」のファイルパスに repo 名が付いていても、結果は付いていないときと同じ。"""
+        for ids in (self.ALL, [SPX]):
+            got = []
+            for label in ("a.c", "repoA: a.c"):
+                self.setUp()
+                self.w("03_change-requirements/TM-CR-T.md", TM.replace(f"| a.c | {SP1}, {SP2} |", f"| {label} | {SP1}, {SP2} |"))
+                self.apply(ids)
+                tm = self.r("03_change-requirements/TM-CR-T.md")
+                self.assertEqual(f"| {label} | {SP1}, {SP2} |" in tm, SP2 not in ids)
+                got.append(tm.replace(f"| {label} | {SP1}", f"| a.c | {SP1}"))
+            self.assertEqual(got[0], got[1])
+
     def test_remove_repo_tc(self):
         f = mod.remove_repo_tc
         deleted = {"a": ["TC-002"], "cross": ["TC-001"]}

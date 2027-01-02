@@ -426,6 +426,15 @@ class TmTest(Base):
         self.assertEqual(code, 0, self.last_err)
         return out
 
+    def test_same_file_name_in_two_repos_is_not_a_conflict(self):
+        self.w("06_design/repoB/CHD-CR-T-UR-001.md", chd(UR1, [SP3], [(SP3, "a.c", "baz")]))
+        code, _ = self.run_cli("tm-add", "--cr-path", str(self.cp), "--cr", CR, "--repos", "repoA,repoB",
+                               "--sp-ids", f"{SP2},{SP3}", "--today", "2026-12-20")
+        self.assertEqual(code, 0, self.last_err)
+        text = self.r("03_change-requirements/TM-CR-T.md")
+        self.assertIn(f"| repoA: a.c | {SP1}, {SP2} | ⚠️ 要確認 | - |", text)
+        self.assertNotIn("| repoB: a.c", text)
+
     def test_replaces_dash_row_and_updates(self):
         out = self.tm_add(SP2)
         self.assertEqual(out["added"], [SP2])

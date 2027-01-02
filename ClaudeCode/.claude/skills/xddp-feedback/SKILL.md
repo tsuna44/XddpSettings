@@ -2,6 +2,30 @@
 name: xddp-feedback
 description: XDDP 上位反映: arch/design/test/code 成果物の現在の内容（人が直接編集した内容、/xddp-sync-design 適用後の最新状態、または人がコードを直接修正した内容）を変更要求仕様書（CRS）に反映する。code の場合はコード差分から該当CHDバッチファイルを先に同期してから反映する。「上位仕様書に反映して」「CRSにフィードバックして」「コード修正をCHDに反映して」などで起動する。
 argument-hint: "[CR番号] arch|design|test|code [repo名]"
+hooks:
+  PostToolUse:
+    - matcher: "Bash"
+      hooks:
+        - type: command
+          command: 'PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-feedback/scripts/feedback_guard.py'
+  PostToolUseFailure:
+    - matcher: "Bash"
+      hooks:
+        - type: command
+          command: 'PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-feedback/scripts/feedback_guard.py'
+  PreToolUse:
+    - matcher: "Edit|Write|Agent"
+      hooks:
+        - type: command
+          command: 'PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-feedback/scripts/feedback_guard.py'
+  Stop:
+    - hooks:
+        - type: command
+          command: 'PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-feedback/scripts/feedback_guard.py'
+  UserPromptSubmit:
+    - hooks:
+        - type: command
+          command: 'PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-feedback/scripts/feedback_guard.py'
 ---
 
 You are executing **XDDP Feedback — Reflect Manually-Edited Artifacts Back to CRS**.
@@ -327,7 +351,8 @@ If 承認:
   repo ごとに、Run via Bash:
   `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-feedback/scripts/feedback_approval.py approve --cr {CR} --cr-path {CR_PATH} --repo {repo} --file {承認された file}`（ファイルの数だけ `--file` を繰り返す）
   （`.pending` を CHD に反映し、案のレビューを正式なレビューファイルに移して、`.pending` を消す）
-  stdout の ⚠️ の行を人に示す。終了コードが 0 以外なら、stderr（終わった CHD と残っている CHD）を示して停止する。原因を直した後、残っている CHD だけを `--file` に渡してやり直せることも伝える。
+  stdout には、反映の結果と、確認項目の報告（直した番号・残っている矛盾・直し方の案内）が出る。その全行を、次に人の返事を待って終える返答（Step 3 の一覧・途中の質問）か、Step 8 の報告の、始めに示す。Step 1-code-e の画面と同じ決まりで示す（言い換えない・縮めない・コードブロックで囲まない）。ツールを呼ぶ前の途中の文では示さない。
+  終了コードが 0 以外なら、stdout の全行と stderr（終わった CHD と残っている CHD）を示して停止する。原因を直した後、残っている CHD だけを `--file` に渡してやり直せることも伝える。
   やり直しが成功したら、先に終わった分も含む承認されたすべての CHD を対象に、下の「該当変更」の列の更新から続ける。
   一部だけ承認されたら、残りの CHD について、案（`{file}.pending`）と案のレビュー（`{draft_review}`）の場所を示す。
   For each 承認された `{file}`:
@@ -430,11 +455,19 @@ TSP §3.5（要求書のテスト要求）の TC は対象外とする（REQ の
   見落とさないようにする。`code` を `design` と同一分岐にするのは、Step 1-code完了時点でCHDは
   常に最新化されており、Step 2以降の処理内容が、`UNSTATED_ITEMS` が加わることを除いて`design`と一致するため（3.1 Step 2冒頭の
   「DOC_TYPE = arch / design / code の場合」参照）。
+  `DOC_TYPE = code` では、Step 5 の前に、Step 3 の `items` のコマンドを空の配列 `[]` で1回実行する（一覧への返事を待つ状態を解くため）。
 
 ## Step 3: Human confirmation gate
 
-`FEEDBACK_ITEMS` を番号付きで一覧表示する。`UNSTATED_ITEMS` から入れた項目には「SP に記載なし」と付け、次も示す:
-「SP に記載なし」の項目を除外すると、その動作は CHD にだけ残る（実装の細部で、仕様として決めなくてよいもの等）。
+`FEEDBACK_ITEMS` があれば、必ず一覧を示して答えを待つ。Step 1-code-e の承認の答えは、「このままでよい」と書かれていても、この確認を兼ねない（人は、CRS に足す項目の一覧をまだ見ていない）。
+
+**`DOC_TYPE = code` の場合:** `FEEDBACK_ITEMS` を `{CR_PATH}/03_change-requirements/work/feedback-items.json` に、次の形の配列で書く。
+`[{"kind": "{種別}", "content": "{内容}", "basis": "{根拠}", "unstated": {UNSTATED_ITEMS から入れた項目なら true、ほかは false}, "note": "{付ける ⚠️ の文。無ければ省く}"}]`
+Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-feedback/scripts/feedback_approval.py items --cr {CR} --cr-path {CR_PATH} --file {CR_PATH}/03_change-requirements/work/feedback-items.json`
+stdout の全行（番号付きの一覧と尋ねる文）を、Step 1-code-e の画面と同じ決まりで示し、そこで返答を終える（選択式の質問ツールは使わず、文で尋ねる）。
+終了コードが 0 以外なら、stderr のとおりに JSON を直してもう一度実行する。
+
+**それ以外の場合:** `FEEDBACK_ITEMS` を番号付きで一覧表示する。
 
 Ask: "以下の項目を CRS へ反映します。よろしいですか？（反映不要な項目があれば番号で除外を指示してください）"
 （`xddp-revise/SKILL.md`「## 2. Load review items」内の確認プロンプトと同じUX）
@@ -479,36 +512,20 @@ Read `~/.claude/skills/xddp-common/procedures/propagate-crs-changes.md`, apply "
 と同じ「無条件実行」の処理だからである。`code` の場合、Step 1-codeでCHD Section 4が更新されている
 可能性が高く、TM再生成の実施価値は `design` の場合と同等以上に高い。
 
-`xddp-06-design/SKILL.md`「## Step C'」のうち、以下の範囲を同一の処理として適用する:
-- **適用する:** 見出し直後のコメント注記・progress.md書き込み行を除いた本文（`For each {repo} in
-  AFFECTED_REPOS:` のCHD走査ループから、太字ラベル `**CRS TM Section 3.1 の「設計」「実装」列を
-  更新する**` の内容まで。TM-{CR}.md書き出し・CRS Section 3.1 更新ロジックのみで構成される、
-  progress.md への言及を含まない純粋なTM/CRS処理範囲）
-- **適用する:** 太字ラベル `**警告の出力**` のブロック（「CHD未対応SPの警告」「SP間ファイル衝突の
-  警告」「未実装SRの警告」の3種）
-- **適用しない:** 見出し `## Step C'` 直後のコメント注記と `progress.md` 6b詳細ステップ更新行
-  （処理指示ではない、または `/xddp-06-design` 固有のprogress.md書き込みのため。特に後者の
-  `progress.md` 6b詳細ステップ更新行は見出し直後のコメント注記に紛れて見落としやすいため、
-  複製実装時は見出し直下の2行〔コメント注記＋progress.md書き込み〕をまとめて対象外とすることを
-  意識して確認すること）
-- **適用しない:** 太字ラベル `**progress.md の 成果物 列を更新**` のブロック
-  （`/xddp-06-design` 固有のprogress.md書き込みのため）
-- **適用しない:** 末尾の「Tell the user」ブロック（`/xddp-06-design` 自身の完了報告。
-  `xddp-feedback` は Step 8 で独自の完了報告を行うため、この重複する報告文言は適用しない）
-
-（重複コード。変更時は両ファイルの該当ブロックを grep して同期させること。
-本ブロックはステップ内容そのもの（除外リスト付き）の複製であり、`xddp-common` の
-Input/Output/Process 形式には収まらないため、`xddp.skill-template.md`「## 参考:
-エージェント呼び出し共有パラメータの命名規約」が定めるフォールバック（`_BASE` 系複製＋注記）に
-該当する事例である。
-上記「適用しない」3ブロックの選定根拠、および `**警告の出力**` ブロックのみ複製する理由:
-docs/adr/ADR-0007-feedback-design-excluded-blocks.md）
+Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/crs_rewritten_refs.py tm-sync --cr-path {CR_PATH} --cr {CR} --repos {REPOS_KEYS をカンマ区切り} --all --today {TODAY}`
+（変更のあった repo だけに絞らない。TM の「1.」「2.」「3.」と、CRS の3.1 の「設計」「実装」を、CHD §4 から作り直す。テストケース列は残る。TM を自分で書き直さない）
+- 終了コードが 0 以外なら、stderr を ⚠️ で示して Step 6 に進む（TM と CRS は変わっていない）。
+- `missing` が true（TM がまだ無い）なら、`xddp-06-design/SKILL.md`「## Step C'」の、「For each `{repo}`」から「CRS TM Section 3.1 の「設計」「実装」列を更新する」までを行って TM を作る。`AFFECTED_REPOS` は `REPOS_KEYS` と読み替え、progress.md は更新しない。作ったら `TM_CREATED` = true とし、上のコマンドをもう一度実行して、下の3つを得る。
+- 次は Step 8 の報告に入れる:
+  - `no_design` があれば「⚠️ 以下のSPはCHDに対応する設計エントリが見つかりませんでした。CHD Section 4 を確認してください」と SP の一覧
+  - `conflicts` があれば「⚠️ 同一ファイルを複数のSPが修正しています。修正箇所の競合がないか確認してください」と、repo・ファイル・SP の一覧
+  - `unfinished_srs` があれば「⚠️ 実装ファイルが未確認のSRがあります」と SR の一覧
 
 DOC_TYPE = arch / test の場合はこのステップをスキップする（`code` はスキップしない。上記実行条件参照）。
 
 ## Step 6: Regenerate CRS Excel
 
-Step 4 または Step 5 で CRS が更新された場合に、Read `~/.claude/skills/xddp-common/procedures/regenerate-crs-excel.md`,
+Step 4 または Step 5 で CRS が更新された場合に（Step 5 は `crs_changed` か `TM_CREATED` が true のとき）、Read `~/.claude/skills/xddp-common/procedures/regenerate-crs-excel.md`,
 apply "## Regenerate CRS Excel" with: CR_PATH: {CR_PATH}, CR: {CR}
 
 ## Step 7: Follow-up AI review of updated CRS
@@ -534,10 +551,7 @@ Read `~/.claude/skills/xddp-common/procedures/invoke-reviewer.md`, apply "## Inv
   - 「戻さない」を選んだファイル（`NOT_RETURNED_FILES`）
   - 「新しい要求に当たる」を選んだファイル（`NEW_REQ_FILES`）と `NEW_REQ_GUIDE`
   - xddp-chd-sync-agent が足さなかったファイルと理由
-  - 確認項目の番号・残っている矛盾・直し方の案内: repo ごとに、Run via Bash:
-    `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-feedback/scripts/feedback_approval.py final --cr {CR} --cr-path {CR_PATH} --repo {repo} --file {承認された file}`（ファイルの数だけ `--file` を繰り返す）
-    stdout の全行を、Step 1-code-e の画面と同じ決まりで示す（言い換えない・縮めない・コードブロックで囲まない）。
-    その repo の `screen` が終了コード 0 以外だったか、`final` が失敗したら、stderr と、承認された CHD の `.report.json` の `contradicts`・`nothing_left` をそのまま示し、「⚠️ 確認項目の番号と直し方の案内を作れませんでした」と添える
+  - 確認項目の報告: 承認の後、まだ示していなければ、`approve` の stdout の全行をこの報告の始めに示す。示していれば繰り返さず、場所（repo ごとの `{CR_PATH}/06_design/{repo}/work/feedback-code/final.md`）と、SP と矛盾したまま残っている確認項目の番号だけを示す。`approve` が報告を作れなかった CHD は、その `.report.json` の `contradicts`・`nothing_left` をそのまま示し、「⚠️ 確認項目の番号と直し方の案内を作れませんでした」と添える
   - `UNSTATED_ITEMS` のうち、CRS に反映したものと、除外して CHD にだけ残したもの。CRS から消えた SP のものは「⚠️ CRS に無い SP の動作のため、反映の候補にしていない」と示す
   - `COLLECT_NOTE`
 - 反映した項目一覧（種別・内容・根拠）。Step 2/Step 3 で空になり Step 4 がスキップされた場合は

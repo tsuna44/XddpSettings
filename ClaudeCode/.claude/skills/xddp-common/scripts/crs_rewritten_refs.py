@@ -63,7 +63,7 @@ Usage:
   python3 crs_rewritten_refs.py defer --cr-path C --cr CR --consumer X --sp-ids SP1,SP2 --step S --today D
   python3 crs_rewritten_refs.py backup --cr-path C --files F1,F2 --today D
   python3 crs_rewritten_refs.py chd-diff --cr-path C --cr CR --repo R --backup DIR --sp-ids SP1,SP2
-  python3 crs_rewritten_refs.py tm-sync --cr-path C --cr CR --repos r1,r2 --sp-ids SP1,SP2 --today D
+  python3 crs_rewritten_refs.py tm-sync --cr-path C --cr CR --repos r1,r2 (--sp-ids SP1,SP2 | --all) --today D
 
 Output（stdout に JSON 1オブジェクト）:
   scan: {"ok": true, "rewritten": [{"sp_id", "title", "current_text", "versions": [{"recorded_text", "diff",
@@ -90,9 +90,14 @@ Output（stdout に JSON 1オブジェクト）:
     sec6 は §6 の行を名称で突き合わせた足した・消した・変わった
   tm-sync: {"ok": true, "changed": bool, "backup": 退避先|null, "synced": [SP]}
     TM が無ければ何もしない。§1 のその SP の行を CHD §4（全 repo）と CRS のタイトル・SR・UR から作り直す（§4 に変更の行が
-    無ければ変更ファイル `-` の1行。テストケースの列は同じ (repo, 変更ファイル) の行の値を残し、`{repo}/TC-001` は
-    付いている repo の TSP、repo 名の無い `TC-001` は行の repo の TSP に無ければ外す。TSP が無ければ外さない）。§2 はその SP が直す前・直した後に触るファイルの行だけ、§3 はその SP の
+    無ければ変更ファイル `-` の1行。テストケースの列は同じ (repo, 変更ファイル) の行の値を残し、無ければその SP の
+    前の行の TC を全部入れる〔名前を変えた・足したファイルと `-` の行〕。`{repo}/TC-001` は付いている repo の TSP、repo 名の無い `TC-001` は行の repo の TSP に無ければ外す。TSP が無ければ外さない）。
+    §2 はその SP が直す前・直した後に触るファイルの行だけ（単位は repo とファイルの組。`md_tables.sync_tm_conflicts`）、§3 はその SP の
     SR の行だけ作り直す。書き換える前に TM を退避し、変更履歴に1行足して版数を 0.1 上げる
+    --all は全部の SP・全部の行を作り直し、CRS §3.1 の「設計」（CHD §4 に行があるか）・「実装」（TM §1 に変更ファイルが
+    あるか）も直す（CRS も退避し、変わったときだけ版数を上げる）。次のキーが加わる:
+    "missing": TM が無い（何も書かない）, "crs_changed": bool, "no_design": [CHD §4 に行の無い SP],
+    "conflicts": [{"repo", "file", "sp_ids"}], "unfinished_srs": [「## 3.」が `⚠️ 未実装` の SR]
   ファイルのパスは CR フォルダからの相対パス。行番号は 1 始まり。
 
 Exit codes: 0 = 成功、1 = 入力の誤り（歯止め・下流の名前の誤りを含む）、2 = 使い方の誤り。
@@ -761,10 +766,39 @@ def _tsp_tcs(cr_path: Path, cr: str, repo: str):
     return {m.group(1) for ln in _read_lines(p) for m in [TC_ROW_RE.match(ln)] if m}
 
 
-def tm_sync(cr_path: Path, cr: str, repos: list, sp_ids: list, today: str) -> dict:
+def _sync_crs_31(path: Path, rx, designed: set, built: dict):
+    """CRS §3.1 の「設計」「実装」の列を直した行の一覧（変わらなければ None）。書き込みはしない。"""
+    lines = _read_lines(path)
+    sec = mt.find_section(lines, mt.H3_NUM_RE, 3, "3.1")
+    t = sec and mt.table_in(lines, *sec)
+    cols = [mt.col(t[1], n) for n in ("仕様ID", "設計", "実装")] if t else [None]
+    if None in cols:
+        raise InputError(f"CRS の「### 3.1」に「仕様ID」「設計」「実装」の列のある表がありません: {path}")
+    c_sp, c_design, c_impl = cols
+    changed = False
+    for r in t[2]:
+        cells = mt.split_row(lines[r])
+        sp = (ids_in(cells[c_sp], rx)[:1] or [""])[0] if c_sp < len(cells) else ""
+        if not sp:
+            continue
+        cells += [""] * (len(t[1]) - len(cells))
+        want = ("✅" if sp in designed else "⬜", "✅" if built.get(sp) else "⬜")
+        if (cells[c_design].strip(), cells[c_impl].strip()) != want:
+            cells[c_design], cells[c_impl] = want
+            lines[r] = mt.join_row(cells)
+            changed = True
+    return lines if changed else None
+
+
+def tm_sync(cr_path: Path, cr: str, repos: list, sp_ids, today: str) -> dict:
+    """sp_ids の SP の TM の行を作り直す。None は全部の SP（--all。CRS §3.1 の「設計」「実装」も直す）。"""
+    whole = sp_ids is None
     tm = cr_path / "03_change-requirements" / f"TM-{cr}.md"
     if not tm.exists():
-        return {"ok": True, "changed": False, "backup": None, "synced": []}
+        out = {"ok": True, "changed": False, "backup": None, "synced": []}
+        if whole:
+            out.update(missing=True, crs_changed=False, no_design=[], conflicts=[], unfinished_srs=[])
+        return out
     crs = car.Crs(cr_path, cr)
     rx = id_re(cr)
     repos = [r for r in repos if r != "cross"]
@@ -807,16 +841,31 @@ def tm_sync(cr_path: Path, cr: str, repos: list, sp_ids: list, today: str) -> di
         kept = [x for x in TC_SPLIT_RE.split(value) if x and alive(x)]
         return ", ".join(kept) if kept else "-"
 
-    touched_files = set()
+    def sp_tcs(rows: list, repo: str) -> str:
+        """その SP の前の行の TC の全部（行の repo を先にする）。どの行にも SP の TC を全部書く決まりのため（tm_tests.py）。"""
+        found = []
+        for r in rows:
+            owner = cell(r, c_repo)
+            for x in TC_SPLIT_RE.split(cell(r, c_tc)):
+                m = TC_ITEM_RE.fullmatch(x)
+                if not m:
+                    continue
+                if not m.group(1) and owner not in NO_SYMBOL:
+                    x = f"{owner}/{x}"
+                if x not in found:
+                    found.append(x)
+        return ", ".join(sorted(found, key=lambda x: not x.startswith(f"{repo}/"))) or "-"
+
+    touched = set()   # (repo, 変更ファイル)
     synced = []
-    for sp in [s for s in crs.sps if s in sp_ids]:
+    for sp in [s for s in crs.sps if whole or s in sp_ids]:
         t = t1()
         existing = [r for r in t[2] if row_sp(r) == sp]
         old_tc = {}
         for r in existing:
             f = cell(r, c_file)
             if f not in ("", "-"):
-                touched_files.add(f)
+                touched.add((cell(r, c_repo), f))
             old_tc[(cell(r, c_repo), f)] = cell(r, c_tc)
         groups = {}
         for repo in repos:
@@ -830,10 +879,11 @@ def tm_sync(cr_path: Path, cr: str, repos: list, sp_ids: list, today: str) -> di
         new_rows = []
         for (repo, f), syms in groups.items():
             if f != "-":
-                touched_files.add(f)
+                touched.add((repo, f))
+            tc = old_tc[(repo, f)] if (repo, f) in old_tc else sp_tcs(existing, repo)
             vals = {"SP ID": sp, "仕様名": crs.sp_title.get(sp, "-"), "SR ID": crs.sp_sr.get(sp) or "-",
                     "UR ID": crs.sp_ur.get(sp, "-"), "リポジトリ": repo, "変更ファイル": f,
-                    "変更シンボル": ", ".join(syms), "テストケース": keep_tcs(old_tc.get((repo, f), "-"), repo)}
+                    "変更シンボル": ", ".join(syms), "テストケース": keep_tcs(tc, repo)}
             row = ["-"] * len(h)
             for key, v in vals.items():
                 c = mt.col(h, key)
@@ -854,51 +904,17 @@ def tm_sync(cr_path: Path, cr: str, repos: list, sp_ids: list, today: str) -> di
     if not synced:
         return {"ok": True, "changed": False, "backup": None, "synced": []}
 
-    # §1 の全行から ファイル → SP
     t = t1()
-    file_sps, sp_has_file = {}, {}
+    sp_has_file = {}
     for r in t[2]:
         sp, f = row_sp(r), cell(r, c_file)
         if not sp:
             continue
         sp_has_file[sp] = sp_has_file.get(sp, False) or f not in ("", "-")
-        if f not in ("", "-"):
-            file_sps.setdefault(f, [])
-            if sp not in file_sps[f]:
-                file_sps[f].append(sp)
 
-    # §2: その SP が直す前・直した後に触るファイルの行だけ
-    sec2 = mt.find_section(lines, mt.H2_NUM_RE, 2, "2")
-    t2 = sec2 and mt.table_in(lines, *sec2)
-    if t2:
-        c_f, c_list = mt.col(t2[1], "ファイルパス"), mt.col(t2[1], "修正SP一覧", "修正SP")
-        for f in sorted(touched_files):
-            t2 = mt.table_in(lines, *mt.find_section(lines, mt.H2_NUM_RE, 2, "2"))
-            hit = [r for r in t2[2] if c_f is not None and c_f < len(mt.split_row(lines[r]))
-                   and mt.split_row(lines[r])[c_f].strip().strip("`") == f]
-            sps = file_sps.get(f, [])
-            if len(sps) >= 2:
-                if hit:
-                    cells = mt.split_row(lines[hit[0]])
-                    if c_list is not None and c_list < len(cells):
-                        cells[c_list] = ", ".join(sps)
-                        lines[hit[0]] = mt.join_row(cells)
-                    continue
-                row = [{"ファイルパス": f, "修正SP一覧": ", ".join(sps), "衝突リスク": "⚠️ 要確認"}.get(x.strip(), "-")
-                       for x in t2[1]]
-                none_rows = [r for r in t2[2] if "（なし）" in lines[r]]
-                if none_rows:
-                    lines[none_rows[0]] = mt.join_row(row)
-                else:
-                    lines.insert((t2[2][-1] if t2[2] else t2[0] + 1) + 1, mt.join_row(row))
-            else:
-                for r in sorted(hit, reverse=True):
-                    del lines[r]
-                t2 = mt.table_in(lines, *mt.find_section(lines, mt.H2_NUM_RE, 2, "2"))
-                if not t2[2]:
-                    lines.insert(t2[0] + 2, mt.join_row(["（なし）"] + ["-"] * (len(t2[1]) - 1)))
+    conflicts = mt.sync_tm_conflicts(lines, rx, repos, None if whole else touched)
 
-    # §3: その SP の SR の行だけ
+    # §3: その SP の SR の行だけ（--all は CRS の全部の SR）
     sec3 = mt.find_section(lines, mt.H2_NUM_RE, 2, "3")
     t3 = sec3 and mt.table_in(lines, *sec3)
     if t3:
@@ -906,7 +922,8 @@ def tm_sync(cr_path: Path, cr: str, repos: list, sp_ids: list, today: str) -> di
         c_sr3, c_n = mt.col(h3, "SR ID"), mt.col(h3, "対応SP数")
         c_have, c_state = mt.col(h3, "実装ファイル有無"), mt.col(h3, "状態")
         c_name = mt.col(h3, "SR名")
-        srs = list(dict.fromkeys(crs.sp_sr.get(sp) for sp in synced if crs.sp_sr.get(sp)))
+        srs = (list(crs.sr_sps) if whole
+               else list(dict.fromkeys(crs.sp_sr.get(sp) for sp in synced if crs.sp_sr.get(sp))))
         for sr in srs:
             sps = crs.sr_sps.get(sr, [])
             n_have = len([s for s in sps if sp_has_file.get(s)])
@@ -926,19 +943,34 @@ def tm_sync(cr_path: Path, cr: str, repos: list, sp_ids: list, today: str) -> di
                 at = (t3[2][-1] if t3[2] else t3[0] + 1) + 1
                 lines.insert(at, mt.join_row([vals.get(x.strip(), "-") for x in h3]))
 
-    if lines == orig:
-        return {"ok": True, "changed": False, "backup": None, "synced": synced}
-    mt.add_history(lines, f"CRS で書き換えた {'、'.join(synced)} の行を CHD に合わせて作り直した（{today}）", today)
-    try:
-        backup = mt.backup_files(cr_path, RECORD_DIR, [tm], today)[0]
-    except ValueError as e:
-        raise InputError(str(e))
-    tm.write_text("\n".join(lines), encoding="utf-8")
-    return {"ok": True, "changed": True, "backup": backup, "synced": synced}
+    out = {"ok": True, "changed": lines != orig, "backup": None, "synced": synced}
+    writes = []   # (ファイル, 行)
+    if lines != orig:
+        mt.add_history(lines, f"CHD §4 に合わせて全体を作り直した（{today}）" if whole else
+                       f"CRS で書き換えた {'、'.join(synced)} の行を CHD に合わせて作り直した（{today}）", today)
+        writes.append((tm, lines))
+    if whole:
+        designed = {x["sp_id"] for rows in chd_rows.values() for x in rows}
+        crs_path = cr_path / "03_change-requirements" / f"CRS-{cr}.md"
+        crs_lines = _sync_crs_31(crs_path, rx, designed, sp_has_file)
+        if crs_lines:
+            mt.add_history(crs_lines, "TM生成に伴い Section 3.1 の設計・実装列を更新", today)
+            writes.append((crs_path, crs_lines))
+        out.update(missing=False, crs_changed=bool(crs_lines), no_design=[s for s in crs.sps if s not in designed],
+                   conflicts=conflicts, unfinished_srs=[
+                       sr for sr, sps in crs.sr_sps.items() if not sps or not all(sp_has_file.get(s) for s in sps)])
+    if writes:
+        try:
+            out["backup"] = mt.backup_files(cr_path, RECORD_DIR, [p for p, _ in writes], today)[0]
+        except ValueError as e:
+            raise InputError(str(e))
+        for p, new in writes:
+            p.write_text("\n".join(new), encoding="utf-8")
+    return out
 
 
 def cmd_tm_sync(args) -> None:
-    _out(tm_sync(_cr_path(args), args.cr, _split(args.repos), _split(args.sp_ids), args.today))
+    _out(tm_sync(_cr_path(args), args.cr, _split(args.repos), None if args.all else _split(args.sp_ids), args.today))
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -1001,7 +1033,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--cr-path", required=True)
     p.add_argument("--cr", required=True)
     p.add_argument("--repos", required=True)
-    p.add_argument("--sp-ids", required=True)
+    g = p.add_mutually_exclusive_group(required=True)
+    g.add_argument("--sp-ids")
+    g.add_argument("--all", action="store_true")
     p.add_argument("--today", required=True)
     p.set_defaults(func=cmd_tm_sync)
     return parser

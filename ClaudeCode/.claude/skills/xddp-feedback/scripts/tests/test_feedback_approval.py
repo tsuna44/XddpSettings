@@ -448,5 +448,114 @@ class ApproveTest(ReviewBase):
         self.check(self.REVIEW.format(2))
 
 
+class ApproveReportTest(ReviewBase):
+    """approve が出す確認項目の報告（final.md・guard.json・stdout）。"""
+    OTHER = "CHD-CR-1-UR-002.md"
+
+    def setUp(self):
+        super().setUp()
+        self.put(chd([row(1, "a")]), chd([row(1, "b")]))
+        self.put(chd([row(5, "a")]), chd([row(5, "b")]), name=self.OTHER)
+        self.prepare((CHD, self.OTHER))
+        self.run_cmd("screen", files=(CHD, self.OTHER))
+
+    def guard(self):
+        return json.loads((self.work / "guard.json").read_text(encoding="utf-8"))
+
+    def capture(self, files, code=0):
+        """終了コードによらず stdout を返す。"""
+        argv = ["approve", "--cr", CR, "--cr-path", str(self.cr_path), "--repo", "app"]
+        for f in files:
+            argv += ["--file", str(self.dir / f)]
+        out = io.StringIO()
+        with redirect_stdout(out), redirect_stderr(io.StringIO()):
+            self.assertEqual(mod.main(argv), code)
+        return out.getvalue()
+
+    def test_same_as_final(self):
+        out = self.run_cmd("approve", files=(CHD, self.OTHER))
+        final = self.run_cmd("final", files=(CHD, self.OTHER))
+        md = (self.work / "final.md").resolve()
+        self.assertEqual(out.split("\n")[0], f"確認項目の報告の全文: {md}")
+        self.assertTrue(out.endswith(final))
+        self.assertEqual("".join(f"> {x}\n" if x else ">\n" for x in md.read_text(encoding="utf-8").rstrip().split("\n")), final)
+        g = self.guard()
+        self.assertEqual((g["kind"], g["cr"], g["chds"], g["failed"]), ("report", CR, [CHD, self.OTHER], {}))
+        self.assertEqual(g["crs"], str((self.cr_path / "03_change-requirements/CRS-CR-1.md").resolve()))
+        self.assertIn(f"- {CHD}: 直した #1", g["lines"])
+
+    def test_partial_failure_reports_done_and_retry_merges(self):
+        real = mod._write
+
+        def fail(path, data):
+            if Path(path).name == self.OTHER:
+                raise OSError("失敗")
+            real(path, data)
+        with mock.patch.object(mod, "_write", fail):
+            out = self.capture((CHD, self.OTHER), code=2)
+        self.assertIn(f"> - {CHD}: 直した #1", out)
+        self.assertNotIn(f"> - {self.OTHER}", out)
+        out = self.capture((self.OTHER,))
+        self.assertIn(f"> - {CHD}: 直した #1\n> - {self.OTHER}: 直した #5", out)
+
+    def test_previous_round_is_not_mixed(self):
+        self.capture((CHD,))
+        self.put(chd([row(5, "a")]), chd([row(5, "c")]), name=self.OTHER)
+        self.run_cmd("screen", files=(self.OTHER,))
+        self.assertNotIn(f"- {CHD}", self.capture((self.OTHER,)))
+
+    def test_unreadable_approval_still_applies_and_writes_guard(self):
+        (self.work / "approval.json").unlink()
+        out = self.capture((CHD,))
+        self.assertIn(f"> ⚠️ {CHD}: 確認項目の報告を作れませんでした（approval.json を読めません", out)
+        self.assertTrue(out.startswith("確認項目の報告の全文: "))
+        self.assertFalse((self.dir / f"{CHD}.pending").exists())
+        self.assertIsNone(self.guard()["approval_sha256"])
+        self.capture((self.OTHER,))
+        self.assertEqual(self.guard()["chds"], [self.OTHER])   # null どうしは同じ回とみなさない
+
+    def test_old_approval_is_not_used(self):
+        st = (self.work / "approval.json").stat()
+        os.utime(self.dir / f"{CHD}.pending", ns=(st.st_atime_ns, st.st_mtime_ns + 10**9))
+        out = self.capture((CHD, self.OTHER))
+        self.assertIn(f"⚠️ {CHD}: 確認項目の報告を作れませんでした（approval.json が案より古い）", out)
+        self.assertNotIn(f"- {CHD}: 直した", out)
+        self.assertIn(f"- {self.OTHER}: 直した #5", out)
+
+
+class ItemsTest(ReviewBase):
+    ITEM = {"kind": "追加SP", "content": "上限を\n10 にする", "basis": "CHD §3.1 [app]", "unstated": False}
+
+    def items(self, data, code=0):
+        src = self.cr_path / "03_change-requirements" / "work" / "feedback-items.json"
+        src.parent.mkdir(exist_ok=True)
+        src.write_text(data if isinstance(data, str) else json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            rc = mod.main(["items", "--cr", CR, "--cr-path", str(self.cr_path), "--file", str(src)])
+        self.assertEqual(rc, code, err.getvalue())
+        guard = src.with_name("feedback-items-guard.json")
+        return out.getvalue(), json.loads(guard.read_text(encoding="utf-8")) if guard.exists() else None
+
+    def test_numbered_list(self):
+        out, g = self.items([self.ITEM, {**self.ITEM, "content": "空なら既定値", "unstated": True, "note": "⚠️ 未確認"}])
+        self.assertTrue(out.startswith("CRS に足す項目の一覧の全文: /"))
+        self.assertIn("> 1. 追加SP: 上限を 10 にする\n>    - 根拠: CHD §3.1 [app]\n> 2. 追加SP: 空なら既定値（SP に記載なし）\n", out)
+        self.assertIn(">    - ⚠️ 未確認", out)
+        self.assertIn("CHD にだけ残ります", out)
+        self.assertIn("よろしいですか？", out)
+        self.assertEqual((g["kind"], g["lines"][1]), ("items", "1. 追加SP: 上限を 10 にする"))
+
+    def test_empty(self):
+        out, g = self.items([])
+        self.assertIn("CRS に足す項目はありません", out)
+        self.assertEqual(g["lines"], [])
+
+    def test_errors(self):
+        for data in ({}, ["x"], [{"kind": "a", "content": "b", "basis": "c"}], "{"):
+            with self.subTest(data):
+                self.assertIsNone(self.items(data, code=2)[1])
+
+
 if __name__ == "__main__":
     unittest.main()

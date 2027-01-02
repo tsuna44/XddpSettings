@@ -794,8 +794,9 @@ If a SP in CRS has no corresponding CHD Section 4 entry:
 
 **Section 2: SP間修正ファイル衝突チェック（CR内）の構築**
 
-Group TM Section 1 rows by 変更ファイル (across all repos).
-For each file:
+Group TM Section 1 rows by (リポジトリ, 変更ファイル). 違う repo の同じ名前のファイルは、別のファイルとして扱う。
+ファイルパス列は、リポジトリが2つ以上なら `{repo}: {ファイル}`、1つなら `{ファイル}` と書く。
+For each group:
   If modified by ≥2 different SPs:
     Record: ファイルパス, 修正SP一覧（カンマ区切り）, 衝突リスク → ⚠️ 要確認, 備考（空欄）.
   Else: skip.

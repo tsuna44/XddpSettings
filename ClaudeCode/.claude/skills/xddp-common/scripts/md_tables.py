@@ -194,6 +194,102 @@ def cross_scope(lines: list, id_rx) -> dict:
             if rows[0]["scope"] in (SCOPE_HANDLED, SCOPE_UNCONFIRMED) and len({r["scope"] for r in rows}) == 1}
 
 
+def _blank(v: str) -> bool:
+    return v.strip() in ("", "-", "—")
+
+
+def sync_tm_conflicts(lines: list, id_rx, repos: list, touched=None) -> list:
+    """TM の「## 2.」（SP 間の修正ファイルの衝突）の行を、「## 1.」の行から（リポジトリ, 変更ファイル）の組ごとに直す。
+
+    touched は直す組の集合（None は全部）。同じ名前のファイルは、repo が違っても一緒に直す（repo 名の無い古い行を
+    分けるため）。2つ以上の SP が直す組を1行にし、それ以外の行を消す。1行も無くなれば `（なし）` の行を置く。
+    「衝突リスク」「備考」等は同じ組の行の値を残す（組の行が無く repo 名の無い行だけなら、そのファイルの repo が
+    1つのときだけ引き継ぐ）。ファイルパス列は、repos（cross を除く）が2つ以上なら `{repo}: {ファイル}`。
+    lines をその場で書き換え、衝突の一覧 [{"repo", "file", "sp_ids"}]（全部の組。「## 1.」の順）を返す。
+    """
+    repos = [r for r in repos if r != "cross"]
+    sec1 = find_section(lines, H2_NUM_RE, 2, "1")
+    t1 = sec1 and table_in(lines, *sec1)
+    groups, names = {}, set(repos)
+    if t1:
+        cols = [col(t1[1], n) for n in ("SP ID", "リポジトリ", "変更ファイル")]
+        for r in t1[2]:
+            cells = split_row(lines[r])
+            sp, repo, f = (cells[c].strip().strip("`") if c is not None and c < len(cells) else "" for c in cols)
+            sp = _first_id(sp, id_rx)
+            if not sp or _blank(f):
+                continue
+            names.add(repo)
+            sps = groups.setdefault((repo, f), [])
+            if sp not in sps:
+                sps.append(sp)
+    found = {g: sps for g, sps in groups.items() if len(sps) >= 2}
+    conflicts = [{"repo": g[0], "file": g[1], "sp_ids": sps} for g, sps in found.items()]
+
+    sec2 = find_section(lines, H2_NUM_RE, 2, "2")
+    t2 = sec2 and table_in(lines, *sec2)
+    c_f = col(t2[1], "ファイルパス") if t2 else None
+    if c_f is None:
+        return conflicts
+    header = t2[1]
+    c_list, c_risk = col(header, "修正SP一覧", "修正SP"), col(header, "衝突リスク")
+
+    def key_of(label: str):
+        s = label.strip().strip("`").strip()
+        for repo in names:
+            if s.startswith(repo + ":"):
+                return repo, s[len(repo) + 1:].strip().strip("`")
+        return None, s
+
+    files = None if touched is None else {f for _, f in touched}
+    rows, none_line = [], None   # rows: [組, セル, 元の行]
+    for r in t2[2]:
+        cells = split_row(lines[r])
+        label = cells[c_f] if c_f < len(cells) else ""
+        if "（なし）" in lines[r]:
+            none_line = none_line or lines[r]
+        else:
+            rows.append([key_of(label), cells + [""] * (len(header) - len(cells)), lines[r]])
+
+    def merged(g, hits):
+        """組 g の行。hits はその組の行（無ければ引き継ぐ repo 名の無い行）。"""
+        cells = list(hits[0][1]) if hits else ["-"] * len(header)
+        for h in hits[1:]:
+            cells = [b if _blank(a) else a for a, b in zip(cells, h[1])]
+        cells[c_f] = f"{g[0]}: {g[1]}" if len(repos) >= 2 and not _blank(g[0]) else g[1]
+        if c_list is not None:
+            cells[c_list] = ", ".join(found[g])
+        if c_risk is not None and _blank(cells[c_risk]):
+            cells[c_risk] = "⚠️ 要確認"
+        return join_row(cells)
+
+    out, done = [], set()
+    for key, _, raw in rows:
+        if files is not None and key[1] not in files:
+            out.append(raw)
+            continue
+        here = [key] if key[0] is not None else [g for g in found if g[1] == key[1]]
+        for g in here:
+            if g in done or g not in found:
+                continue
+            done.add(g)
+            own = [x for x in rows if x[0] == g]
+            only = len([x for x in groups if x[1] == g[1]]) == 1
+            out.append(merged(g, own or ([x for x in rows if x[0] == (None, g[1])] if only else [])))
+    for g in found:
+        if g not in done and (files is None or g[1] in files):
+            out.append(merged(g, []))
+    if not out:
+        out = [none_line or join_row(["（なし）"] + ["-"] * (len(header) - 1))]
+    at = t2[0] + 1
+    if at < len(lines) and is_sep_row(lines[at]):
+        at += 1
+    for r in reversed(t2[2]):
+        del lines[r]
+    lines[at:at] = out
+    return conflicts
+
+
 def bump_version(v: str):
     try:
         d = Decimal(v)

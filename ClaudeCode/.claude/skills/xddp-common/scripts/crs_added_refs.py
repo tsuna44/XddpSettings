@@ -506,46 +506,21 @@ def tm_add(cr_path: Path, cr: str, repos: list, sp_ids: list, today: str) -> dic
     if not added:
         return {"ok": True, "changed": False, "backup": None, "added": []}
 
-    # §1 の全行から ファイル → SP
+    # §1 の全行から 変更ファイルのある SP と、足した SP が触る組
     t = mt.table_in(lines, *mt.find_section(lines, mt.H2_NUM_RE, 2, "1"))
-    file_sps = {}
     sp_has_file = {}
+    touched = set()
     for r in t[2]:
         sp, f = row_sp(r), row_file(r)
         if not sp:
             continue
         sp_has_file[sp] = sp_has_file.get(sp, False) or f not in ("", "-")
-        if f not in ("", "-"):
-            file_sps.setdefault(f, [])
-            if sp not in file_sps[f]:
-                file_sps[f].append(sp)
+        if sp in added and f not in ("", "-"):
+            cells = mt.split_row(lines[r])
+            touched.add((cells[c_repo].strip() if c_repo is not None and c_repo < len(cells) else "", f))
 
     # §2
-    sec2 = mt.find_section(lines, mt.H2_NUM_RE, 2, "2")
-    t2 = sec2 and mt.table_in(lines, *sec2)
-    if t2:
-        c_f, c_list = mt.col(t2[1], "ファイルパス"), mt.col(t2[1], "修正SP一覧", "修正SP")
-        files_added = {f for f, sps in file_sps.items() if any(s in added for s in sps) and len(sps) >= 2}
-        for f in sorted(files_added):
-            t2 = mt.table_in(lines, *mt.find_section(lines, mt.H2_NUM_RE, 2, "2"))
-            hit = [r for r in t2[2] if c_f is not None and mt.split_row(lines[r])[c_f].strip().strip("`") == f]
-            if hit:
-                cells = mt.split_row(lines[hit[0]])
-                if c_list is not None and c_list < len(cells):
-                    cells[c_list] = ", ".join(file_sps[f])
-                    lines[hit[0]] = mt.join_row(cells)
-                continue
-            none_rows = [r for r in t2[2] if "（なし）" in lines[r]]
-            row = []
-            for name in t2[1]:
-                n = name.strip()
-                row.append({"ファイルパス": f, "修正SP一覧": ", ".join(file_sps[f]),
-                            "衝突リスク": "⚠️ 要確認"}.get(n, "-"))
-            if none_rows:
-                lines[none_rows[0]] = mt.join_row(row)
-            else:
-                at = (t2[2][-1] if t2[2] else t2[0] + 1) + 1
-                lines.insert(at, mt.join_row(row))
+    mt.sync_tm_conflicts(lines, rx, repos, touched)
 
     # §3
     sec3 = mt.find_section(lines, mt.H2_NUM_RE, 2, "3")

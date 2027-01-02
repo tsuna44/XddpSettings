@@ -52,9 +52,7 @@ Review Loop の FIXER_PARAMS・`--detail` 等の代替モード呼び出し等�
 3. **`{NAME}_BASE` ＋ grep-and-sync 注記は、xddp-common への抽出が実務上見合わない場合のみ**
    使うフォールバックとする。該当するのは主に「値の構築ロジックではなく、他スキルのステップ内容
    ブロック（複数行の処理指示・除外リストを含む）をほぼそのまま複製する」ケースで、xddp-common の
-   Input/Output/Process 形式に収まらない（例: `xddp-feedback/SKILL.md` が `xddp-06-design/SKILL.md`
-   の Step C' 相当ブロックを一部除外リスト付きで複製する箇所。除外理由は
-   `docs/adr/ADR-0007-feedback-design-excluded-blocks.md` を参照）。このフォールバックを使う際は
+   Input/Output/Process 形式に収まらない。このフォールバックを使う際は
    「複製先が△箇所ある」という事実だけでなく、**なぜ xddp-common へ抽出できないか**を注記に
    明記すること。
 

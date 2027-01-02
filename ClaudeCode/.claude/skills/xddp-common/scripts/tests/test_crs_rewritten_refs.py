@@ -880,7 +880,7 @@ class TmSyncTest(Base):
         self.assertTrue(out["changed"])
         self.assertEqual(out["synced"], [SP1])
         self.assertIn(f"| {SP1} | 一つめの仕様 | {SR1} | {UR1} | repo-a | a.c | foo | TC-001 |", text)
-        self.assertIn(f"| {SP1} | 一つめの仕様 | {SR1} | {UR1} | repo-a | b.c | foo2 | - |", text)
+        self.assertIn(f"| {SP1} | 一つめの仕様 | {SR1} | {UR1} | repo-a | b.c | foo2 | repo-a/TC-001 |", text)
         self.assertNotIn("古い名前", text)
         self.assertNotIn("TC-009", text)
         self.assertIn(f"| b.c | {SP1}, {SP2} | ⚠️ 要確認 | - |", text)
@@ -907,7 +907,7 @@ class TmSyncTest(Base):
         self.write("03_change-requirements/TM-CR-T.md", tm)
         self.add_chd("repo-a", sec4=[(SP1, "-", "-"), (SP2, "a.c", "bar")])
         _, text = self.sync([SP1])
-        self.assertIn(f"| {SP1} | 一つめの仕様 | {SR1} | {UR1} | - | - | - | - |", text)
+        self.assertIn(f"| {SP1} | 一つめの仕様 | {SR1} | {UR1} | - | - | - | repo-a/TC-001 |", text)
         self.assertNotIn("調整済み", text)
         self.assertIn("| （なし） | - | - | - |", text)
 
@@ -926,6 +926,104 @@ class TmSyncTest(Base):
                            "--sp-ids", SP1, "--today", "2026-12-20")
         self.assertEqual(code, 0)
         self.assertFalse(out["changed"])
+
+    def test_renamed_file_keeps_tcs_of_sp(self):
+        self.write("03_change-requirements/TM-CR-T.md", TM_TEXT.replace("TC-001, TC-009", "cross/TC-002, TC-001, TC-009"))
+        self.add_chd("repo-a", sec4=[(SP1, "new.c", "foo"), (SP2, "b.c", "bar")])
+        _, text = self.sync([SP1])
+        self.assertIn("| repo-a | new.c | foo | repo-a/TC-001, cross/TC-002 |", text)
+
+    def test_sp_ids_and_all_are_exclusive(self):
+        for extra in ([], ["--sp-ids", SP1, "--all"]):
+            with self.subTest(extra), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as e:
+                mod.main(["tm-sync", "--cr-path", str(self.cp), "--cr", CR, "--repos", "repo-a",
+                          "--today", "2026-12-20", *extra])
+            self.assertEqual(e.exception.code, 2)
+
+
+CRS_31 = f"""
+### 3.1. TM
+
+| 仕様ID | 設計 | 実装 | テスト |
+|---|---|---|---|
+| {SP1} | ⬜ | ⬜ | ✅ |
+| {SP2} | ⬜ | ⬜ | ⬜ |
+| {SP3} | ✅ | ✅ | ⬜ |
+
+## 4. 変更履歴
+
+| 版数 | 日付 | 変更内容 |
+|---|---|---|
+| 1.0 | 2026-12-01 | 初版作成 |
+"""
+
+
+class TmSyncAllTest(Base):
+    """tm-sync --all。同じ名前のファイル a.c が2つの repo にある。"""
+
+    def setUp(self):
+        super().setUp()
+        self.tm = self.cp / "03_change-requirements/TM-CR-T.md"
+        self.crs = self.cp / "03_change-requirements/CRS-CR-T.md"
+        self.write("03_change-requirements/CRS-CR-T.md", crs_text() + CRS_31)
+        self.write("03_change-requirements/TM-CR-T.md", TM_TEXT.replace(
+            f"| {SP2} | 二つめの仕様 | {SR1} | {UR1} | repo-a | b.c | bar | - |",
+            f"| {SP2} | 二つめの仕様 | {SR1} | {UR1} | repo-b | a.c | bar | repo-b/TC-005 |").replace(
+            "| （なし） | - | - | - |", f"| repo-a: `a.c` | {SP1}, {SP2} | ⚠️ 要確認 | 古い |"))
+        self.add_chd("repo-a", sec4=[(SP1, "a.c", "foo")])
+        self.add_chd("repo-b", sec4=[(SP2, "a.c", "bar"), (SP3, "-", "-")])
+
+    def all(self, repos="repo-a,repo-b,cross", want=0):
+        code, out, err = run("tm-sync", "--cr-path", self.cp, "--cr", CR, "--repos", repos, "--all",
+                             "--today", "2026-12-20")
+        self.assertEqual(code, want, err)
+        return out
+
+    def test_rebuilds_all(self):
+        out = self.all()
+        tm, crs = self.tm.read_text(encoding="utf-8"), self.crs.read_text(encoding="utf-8")
+        self.assertEqual((out["changed"], out["crs_changed"], out["missing"]), (True, True, False))
+        self.assertEqual((out["no_design"], out["conflicts"], out["unfinished_srs"]), ([], [], [SR1]))
+        self.assertIn("| repo-b | a.c | bar | repo-b/TC-005 |", tm)
+        self.assertIn(f"| {SP3} | 三つめの仕様 | {SR1} | {UR1} | - | - | - | - |", tm)
+        self.assertNotIn("古い", tm)
+        self.assertIn("| （なし） |", tm)
+        self.assertIn("CHD §4 に合わせて全体を作り直した", tm)
+        self.assertIn(f"| {SP1} | ✅ | ✅ | ✅ |", crs)
+        self.assertIn(f"| {SP3} | ✅ | ⬜ | ⬜ |", crs)   # §4 に行はあるが、変更ファイルが無い
+        self.assertIn("| 1.1 | 2026-12-20 | TM生成に伴い", crs)
+        for name in ("TM", "CRS"):
+            self.assertTrue((self.cp / out["backup"] / f"03_change-requirements/{name}-CR-T.md").exists())
+
+    def test_second_run_changes_nothing(self):
+        self.all()
+        before = self.tm.read_bytes(), self.crs.read_bytes()
+        out = self.all()
+        self.assertEqual((out["changed"], out["crs_changed"], out["backup"]), (False, False, None))
+        self.assertEqual((self.tm.read_bytes(), self.crs.read_bytes()), before)
+
+    def test_reports_no_design_and_conflicts(self):
+        self.add_chd("repo-b", sec4=[(SP2, "a.c", "bar"), (SP1, "a.c", "x")])
+        out = self.all()
+        self.assertEqual(out["no_design"], [SP3])
+        self.assertEqual(out["conflicts"], [{"repo": "repo-b", "file": "a.c", "sp_ids": [SP1, SP2]}])
+        self.assertIn(f"| repo-b: a.c | {SP1}, {SP2} | ⚠️ 要確認 |", self.tm.read_text(encoding="utf-8"))
+
+    def test_missing_tm_writes_nothing(self):
+        self.tm.unlink()
+        before = self.crs.read_bytes()
+        self.assertTrue(self.all()["missing"])
+        self.assertEqual(self.crs.read_bytes(), before)
+        self.assertFalse(self.tm.exists())
+
+    def test_missing_crs_table_writes_nothing(self):
+        self.set_crs()
+        before = self.tm.read_bytes()
+        code, _, err = run("tm-sync", "--cr-path", self.cp, "--cr", CR, "--repos", "repo-a,repo-b", "--all",
+                           "--today", "2026-12-20")
+        self.assertEqual(code, 1)
+        self.assertIn("3.1", err)
+        self.assertEqual(self.tm.read_bytes(), before)
 
 
 class RecordAfterFixTest(Base):
