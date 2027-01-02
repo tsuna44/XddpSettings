@@ -12,6 +12,7 @@ CLI は持たない。表の行の分割は `chd_files.split_row` を使う（�
   - `xddp-common/scripts/artifact_lint.py`
   - `xddp-common/scripts/xddp_progress.py`
   - `xddp-10-test-run/scripts/tm_tests.py`
+  - `xddp-feedback/scripts/feedback_approval.py`
 """
 
 import re

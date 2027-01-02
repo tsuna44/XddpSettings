@@ -34,6 +34,7 @@ code implementation for the SPs it covers, after human edits to the code.
   (`xddp-feedback`), NOT `CURRENT_CHD_FILE` itself. The caller promotes this staging file to
   `CURRENT_CHD_FILE` only after human approval (mitigates the risk of an unreviewed in-place
   overwrite). This agent must never write to `CURRENT_CHD_FILE` directly.
+- `REPORT_FILE`: path of the JSON file for the Section 7 report (Process 8). Write it after `OUTPUT_FILE`.
 - `CHANGE_SUMMARY`: human-provided or auto-generated summary of changes
 - `RULEBOOK_CONTEXT`: project-rulebook content. Apply naming conventions and prohibitions
   from it when updating the CHD content (same policy as `xddp-coder-agent`/`xddp-designer-agent`).
@@ -84,10 +85,20 @@ code implementation for the SPs it covers, after human edits to the code.
    作成者: `AI（xddp-feedback code同期）`.
 7. Write the complete updated CHD batch file to `OUTPUT_FILE`（staging file, not `CURRENT_CHD_FILE`）.
 8. Report: which Section 4 rows were updated, which `ADDED_FILES` were added (with the SP-IDs), and which were not, with the reason, and which sections were touched.
-   For Section 7, report the number of each row with the reason（the recorded reason, or 「理由の記録なし」）:
-   - rewritten or added rows. Where 「SP に記載なし」 applies, also report the SP-ID, the Section 3 heading number, and the behavior in one plain sentence: the input or situation, and the result.
-     If several rows confirm the same behavior, report it once with all the row numbers
-   - rows left for a human: 「SP と矛盾」（what the SP says and what the code does; if a row was not added for this reason, describe the behavior instead of the number） or 「確かめることが無い」
+   For Section 7, write the report to `REPORT_FILE` as JSON in the form below, after `OUTPUT_FILE`. In the text report, only say that you wrote it.
+   Write all four keys, even if a list is empty. Write row numbers as strings.
+   - `rows`: each rewritten or added row, with the recorded reason or 「理由の記録なし」. You may omit rows in which only file names or line numbers changed.
+   - `unstated`: behaviors reported as 「SP に記載なし」: the SP-ID, the Section 3 heading number, and the behavior in one plain sentence (the input or situation, and the result). If several rows confirm the same behavior, write one entry with all the row numbers.
+   - `contradicts`: 「SP と矛盾」: what the SP says and what the code does. In `rows`, list the numbers of all the rows whose expected result the code does not meet, including rows you left unchanged. Do not write the numbers only in the text. If no row confirms the behavior, leave `rows` empty and describe the behavior in `behavior`.
+   - `nothing_left`: 「確かめることが無い」, with the reason in `note`.
+   ```json
+   {
+     "rows": [{"no": "21", "reason": "記録された理由"}],
+     "unstated": [{"rows": ["23"], "sp": "SP-ID", "section": "3.1", "behavior": "入力・状況と結果を1文で", "reason": "記録された理由"}],
+     "contradicts": [{"rows": ["6", "7"], "behavior": "", "sp": "SP-ID", "sp_says": "SP の内容", "code_does": "コードの動作"}],
+     "nothing_left": [{"rows": ["9"], "note": "確かめることが無い理由"}]
+   }
+   ```
    Also report whether this batch's 「該当変更」 index-file column value（`あり`／`なし`。
    Section 4 に変更ファイルが `-` でない行が1件以上あれば `あり`）should change — **do not edit the CHD index file
    (`CHD-{CR}.md`) yourself**; the caller skill applies this only after human approval, since the

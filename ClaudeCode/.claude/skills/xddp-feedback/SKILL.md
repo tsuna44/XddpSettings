@@ -268,6 +268,7 @@ For each `{repo}` in `AFFECTED_REPOS`（`AFFECTED_CHD_FILES_MAP[{repo}]` が非�
       「If `CRS_FILE` is non-empty: read it」は非空/空の両方を前提とした契約であるため、
       呼び出し元もこれに合わせる）
     OUTPUT_FILE: {PENDING_FILE}（ステージングファイル。{file} 本体はStep 1-code-eの承認まで変更しない）
+    REPORT_FILE: {CR_PATH}/06_design/{repo}/work/feedback-code/{file のファイル名}.report.json
     CHANGE_SUMMARY: {REST_ARGSに変更サマリの指定があれば使用。なければ `FILE_CHANGED_SET` と
       `ADDED_FILES` のファイルの一覧から自動生成（xddp-sync-design/SKILL.md「## Step 2: Collect code context」の
       `CHANGE_SUMMARY` 自動生成と同一方針）}
@@ -315,7 +316,20 @@ For each `{repo}` in `AFFECTED_REPOS`, for each `{file}` in `AFFECTED_CHD_FILES_
 
 ### Step 1-code-e: Human approval gate
 
-Show:
+**承認の画面を作る:** repo ごとに、Run via Bash:
+`PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-feedback/scripts/feedback_approval.py screen --cr {CR} --cr-path {CR_PATH} --repo {repo} --file {file} --renamed '{old}={new}'`
+（`--file` は `AFFECTED_CHD_FILES_MAP[{repo}]` のファイルの数だけ、`--renamed` は `RENAMED_MAP[{repo}]` の `old` と `file` の組の数だけ繰り返す。組が無ければ付けない）
+- 「エージェントの報告を読めません」が出たら、その CHD の `{CR_PATH}/06_design/{repo}/work/feedback-code/{file のファイル名}.report.json` を Read する。JSON の書き方だけの誤りなら、内容を変えずに直して1回だけ実行し直す。
+- 終了コードが 0 以外なら、1 の代わりに、stderr、`diff {file} {file}.pending` の §7 の部分、`.report.json` の中身を、そのまま示して続ける。
+
+返答は次の順に書く:
+1. stdout の全行（repo ごと）。言い換えない・縮めない・表に直さない・並べ替えない。人が先に答えていることも省かない（人はこの画面を見て承認するため）。
+   コードブロックで囲まず、Markdown の本文として書く。出力が途中で切れていたら、`{CR_PATH}/06_design/{repo}/work/feedback-code/approval.md` を Read して示す
+2. 下の「同期したファイル」
+3. 気づいたことがあれば「**補足**」。1 と同じ内容は繰り返さない
+4. 承認の質問（下の Ask）
+
+**同期したファイル:**
 | repo | 同期済みファイル（ステージング） | 足したファイル（SP） | レビュー判定 |
 |------|--------------------------------|------------------|------------|
 （`AFFECTED_REPOS` × `AFFECTED_CHD_FILES_MAP` ごとに repo / `{file}.pending` / xddp-chd-sync-agent が足したと報告したファイルと SP〔無ければ「-」〕 / 🔴件数・🟡件数 を列挙）
@@ -325,26 +339,6 @@ Show:
 > - 「戻さない」を選んだもの: {NOT_RETURNED_FILES[{repo}]}
 > - 「新しい要求に当たる」を選んだもの: {NEW_REQ_FILES[{repo}]}
 > - xddp-chd-sync-agent が足さなかったもの: {ファイルと理由}
-
-**確認項目の変化:** `{file}` と `{file}.pending` ごとに、Run via Bash: `diff {file} {file}.pending`（違いがあれば終了コード 1。失敗ではない）
-→ 「## 7. 確認項目（テスト観点）」の表と §7.1 の表の行のうち、変わった行・足した行・消えた行をすべて示す。エージェントの報告からは「理由」だけを取り、報告に無い行は「⚠️ 報告なし」と書く。1件も無ければ表を出さない。
-
-| CHD | # | 確認種別 | 元の文 | 新しい文（足した行は「追加」と文） | 理由 |
-|---|---|---|---|---|---|
-
-確認種別が「回帰」の行の確認内容が、ファイルの名前と行番号のほかに変わっていれば、あわせて示す:
-> ⚠️ 変わってはならないとしていた振る舞いの記述が変わっています。意図した変更かを確かめてください: {CHD} #{番号}
-
-「SP に記載なし」と報告された動作があれば、`UNSTATED_ITEMS`（CHD・番号・SP-ID・§3 の節・動作・理由）とし、続けて示す:
-> ❓ 次の動作は CRS の SP に書かれていません。この動作でよいですか？ 確認項目はコードに合わせて書いたので、誤っていてもテストでは見つかりません。
-> - {CHD} #{番号}（{SP-ID}）: {動作}。理由: {記録された理由。無ければ「理由の記録なし」}
->
-> 誤りがあれば、承認せずにコードを直してから `/xddp-feedback {CR} code` をもう一度実行してください。よければ、承認の後に CRS へ書き足すかを尋ねます。
-
-エージェントが人に残した行（「SP と矛盾」「確かめることが無い」）があれば、`OPEN_CONFIRM_ITEMS` とし、CHD・番号・内容を ⚠️ で示す。承認しても、これらは直っていない。
-「SP と矛盾」があれば、続けて示す:
-> コードが誤りなら、承認せずにコードを直してから `/xddp-feedback {CR} code` をもう一度実行してください（承認すると、誤ったコードの内容が CHD の設計に入ります）。
-> コードが正しければ、承認の後に確認項目か SP を直してください（最後の報告で手順を示します）。
 
 Ask: "上記のCHD同期内容（ステージングファイル）を承認しますか？承認するとステージングファイルの
 内容が対象CHDファイルへ反映されます。"
@@ -407,7 +401,11 @@ CRSにまだ反映されていない項目（新規制約・NF要求・I/F仕様
 （`DOC_TYPE = code` の場合、根拠列は Step 1-codeで同期済みのCHD内容を指すため CHD の項目の書式を用いる。
 Step 1-code自体でCHDが最新化されているため、抽出のしかたは `design` と同じ。下の `UNSTATED_ITEMS` だけが加わる）
 
-`DOC_TYPE = code` の場合は、さらに `UNSTATED_ITEMS` の動作をすべて `FEEDBACK_ITEMS` に入れる（要否を AI が判断して落とさない）。書式は次のとおり:
+`DOC_TYPE = code` の場合は、承認された CHD ごとに、`{CR_PATH}/06_design/{repo}/work/feedback-code/approval.json` の `chds` の `unstated` を `UNSTATED_ITEMS`、`contradicts` と `nothing_left` を `OPEN_CONFIRM_ITEMS` とする（`section` が §3 の節、`behavior` が動作）。
+- その repo の `screen` が終了コード 0 以外だったときは、`approval.json` を使わず（前の回のものが残っていることがある）、CHD の `.report.json` から同じキーを読む。
+- `report` が `ok` でない CHD と、`approval.json` を使わなかった CHD では、SP と矛盾する動作を除けていないことがある。その CHD から抽出した項目は候補に残し、Step 3 の一覧で「⚠️ SP と矛盾しないかを確かめられていません」と付ける。
+
+さらに `UNSTATED_ITEMS` の動作をすべて `FEEDBACK_ITEMS` に入れる（要否を AI が判断して落とさない）。書式は次のとおり:
 `種別: 追加SP | 内容: 既存の {SP-ID} に書き足す（新しい SP にしない）: {動作} | 根拠: {CHD のファイル名} §{§3 の節} [{repo}]`
 - 上の抽出と同じ動作は1つにし、この書式を残す。根拠の CHD が違うものはまとめない（根拠から読める repo は1つだけのため）。
 - `OPEN_CONFIRM_ITEMS` の「SP と矛盾」と同じ動作は、上の抽出で見つかっても `FEEDBACK_ITEMS` に入れない（誤ったコードに SP を合わせないため）。
@@ -550,15 +548,11 @@ Read `~/.claude/skills/xddp-common/procedures/invoke-reviewer.md`, apply "## Inv
   - 「戻さない」を選んだファイル（`NOT_RETURNED_FILES`）
   - 「新しい要求に当たる」を選んだファイル（`NEW_REQ_FILES`）と `NEW_REQ_GUIDE`
   - xddp-chd-sync-agent が足さなかったファイルと理由
-  - 直した・足した確認項目の番号（CHD ごと）。その repo の `{CR_PATH}/09_test-spec/{repo}/TSP-{CR}.md` があれば、次を続ける:
-    > 確認項目が変わりました。TSP に反映されているかを確かめ、足りなければ次の順で直してください。
-    > 1. `{CR_PATH}/09_test-spec/{repo}/review/09_test-spec-review.md` の「2. 指摘事項と対応内容」に、反映する確認項目（CHD のファイル名と番号）を `⬜ 未対応` の行で足す
-    > 2. `/xddp-revise {CR} test {repo}` を実行する
+  - 確認項目の番号・残っている矛盾・直し方の案内: repo ごとに、Run via Bash:
+    `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-feedback/scripts/feedback_approval.py final --cr {CR} --cr-path {CR_PATH} --repo {repo} --file {承認された file}`（ファイルの数だけ `--file` を繰り返す）
+    stdout の全行を、Step 1-code-e の画面と同じ決まりで示す（言い換えない・縮めない・コードブロックで囲まない）。
+    その repo の `screen` が終了コード 0 以外だったか、`final` が失敗したら、stderr と、承認された CHD の `.report.json` の `contradicts`・`nothing_left` をそのまま示し、「⚠️ 確認項目の番号と直し方の案内を作れませんでした」と添える
   - `UNSTATED_ITEMS` のうち、CRS に反映したものと、除外して CHD にだけ残したもの。CRS から消えた SP のものは「⚠️ CRS に無い SP の動作のため、反映の候補にしていない」と示す
-  - `OPEN_CONFIRM_ITEMS` があれば、その一覧と次の案内:
-    > - 承認した後にコードの誤りと分かったら、コードを直し、コミットの前に `/xddp-feedback {CR} code` をもう一度実行する。コードを元に戻した場合は差分に出ないので、次の「確認項目が誤り」と同じ手順で、CHD の設計（§2〜§4・§6）を直す
-    > - 確認項目が誤りなら、その CHD のレビューファイル（`{REVIEW_FILE}`）の「2. 指摘事項と対応内容」に `⬜ 未対応` の行で足し、`/xddp-revise {CR} design {repo}` を実行する
-    > - SP が誤りなら、`{CR_PATH}/03_change-requirements/review/03_change-requirements-review.md` に同じ形で足し、`/xddp-revise {CR} req` を実行する
   - `COLLECT_NOTE`
 - 反映した項目一覧（種別・内容・根拠）。Step 2/Step 3 で空になり Step 4 がスキップされた場合は
   「CRSへのテキスト反映項目なし」と明記する
