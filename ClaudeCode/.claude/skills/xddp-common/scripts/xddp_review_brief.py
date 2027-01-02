@@ -15,6 +15,7 @@ grep未対応パターン・要確認/推定注記・確信度 MEDIUM）を機�
 （`01_requirements/req-assist/trials/{試行}/` 配下。試行ファイル自体は対象）も、人が置いた元の資料・観測の
 生データとして①③から除外し、②には件数のみを別の見出しで示す。
 CRS から作る確認用の `03_change-requirements/CRS-*.xlsx`・`CRS-*-view.html`・`open-items-*.md` は、CRS と内容が重なるので①②③のどれにも入れない。
+静的検証の「要確認」の一覧 `08_code-review/CONFIRM-*.md` も、`VERIFY-`・`SCOPE-` と内容が重なるので同じ扱いにする。
 
 Usage:
   python3 xddp_review_brief.py baseline --root CR_PATH --step STEP_NUM --out OUT_JSON
@@ -107,6 +108,12 @@ def _is_crs_view(rel: str) -> bool:
         path.match("CRS-*.xlsx") or path.match("CRS-*-view.html") or path.match("open-items-*.md"))
 
 
+def _is_confirm_list(rel: str) -> bool:
+    """CR_PATH 相対パスが、静的検証の「要確認」の一覧（chd_scope_check.py report が書く）かを判定する。"""
+    path = PurePosixPath(rel)
+    return path.parent.as_posix() == "08_code-review" and path.match("CONFIRM-*.md")
+
+
 def _is_work_file(rel: str) -> bool:
     """CR_PATH 相対パスが中間ファイルかを判定する。中間ファイルは次のいずれかの配下:
     {工程ディレクトリ}/{repo}/work/・{工程ディレクトリ}/{repo}/ripple/{調査}/work/・
@@ -157,7 +164,7 @@ def _scan(root: Path, exclude_abs: set) -> dict:
         if _is_control_file(p, root):
             continue
         rel = p.relative_to(root).as_posix()
-        if _is_crs_view(rel):
+        if _is_crs_view(rel) or _is_confirm_list(rel):
             continue
         sha, lines = _sha256_and_lines(p)
         files[rel] = {"sha256": sha, "lines": lines}

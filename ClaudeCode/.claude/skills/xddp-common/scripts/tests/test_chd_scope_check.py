@@ -572,7 +572,7 @@ class MarkSyncedTest(SyncBase):
         self.assertEqual(list(self.assign()), ["src/n.c", "tests/test_p.py"])
 
 
-class ReportTest(Base):
+class ReportBase(Base):
     HEAD = "# 静的検証レポート\n\n## A. 確認項目チェックリスト\n\n"
 
     def verify(self, body, repo="repo-a", head=HEAD):
@@ -586,6 +586,8 @@ class ReportTest(Base):
         self.assertEqual(code, 0, err.getvalue())
         return out.getvalue()
 
+
+class ReportTest(ReportBase):
     def test_nothing(self):
         self.verify("| # | 結果 |\n|---|---|\n| 1 | ✅ |\n")
         self.assertEqual(self.report(), "「要確認」はありません。\n")
@@ -652,6 +654,78 @@ class ReportTest(Base):
         self.assertIn("- cross（", out)
         (self.cp / f"08_code-review/VERIFY-{CR}-repo-a.md").unlink()
         self.assertIn("⚠️ repo-a: 検証の報告を読めませんでした", self.report())
+
+
+class ReportFileTest(ReportBase):
+    CONFIRM = "08_code-review/CONFIRM-CR-T.md"
+    NOTES = "# 進捗\n\n## 備考・メモ\n\n📝 履歴\n\n---\n\n## 気づき\n"
+
+    def setUp(self):
+        super().setUp()
+        self.write("progress.md", self.NOTES)
+
+    def one(self):
+        self.verify("## B. 設計書適合性\n\n| `a.c` | ⚠️ 要確認 | 文言が違う |\n")
+
+    def line(self):
+        return [x for x in self.read("progress.md").split("\n") if x.startswith("🔎")]
+
+    def test_file_has_the_same_list(self):
+        self.one()
+        for argv in ((), ("--ng",)):
+            head, body = self.report(*argv).split("\n\n", 1)
+            self.assertEqual(head, f"この一覧は、次のファイルでも読めます: {self.cp.resolve() / self.CONFIRM}")
+            self.assertTrue(self.read(self.CONFIRM).endswith("\n\n" + body))
+            self.assertNotIn("次のファイルでも", self.read(self.CONFIRM))
+
+    def test_progress_line_is_one_and_others_stay(self):
+        self.one()
+        self.report()
+        self.report()
+        line, = self.line()
+        self.assertIn("扱いを決めるもの: 1 件（[一覧](08_code-review/CONFIRM-CR-T.md)", line)
+        self.assertEqual(self.read("progress.md").replace(line + "\n", ""), self.NOTES)
+
+    def test_nothing_left_clears_both(self):
+        self.one()
+        self.report()
+        self.verify("| 1 | ✅ |\n")
+        self.report()
+        self.assertFalse((self.cp / self.CONFIRM).exists())
+        self.assertEqual(self.read("progress.md"), self.NOTES)
+
+    def test_only_others_has_file_but_no_line(self):
+        self.verify("| 1 | 名前 | ⚠️ 要確認 |\n")
+        self.report()
+        self.assertTrue((self.cp / self.CONFIRM).exists())
+        self.assertEqual(self.line(), [])
+
+    def test_check_clears_both_even_when_unknown(self):
+        for known in (True, False):
+            self.one()
+            self.report()
+            self.assertEqual(len(self.line()), 1)
+            if not known:
+                (self.cp / "07_coding/repo-a/work/base-commit.json").unlink()
+            self.assertEqual(self.check()["known"], known)
+            self.assertFalse((self.cp / self.CONFIRM).exists())
+            self.assertEqual(self.read("progress.md"), self.NOTES)
+
+    def test_list_is_shown_when_file_cannot_be_written(self):
+        self.one()
+        self.report()
+        (self.cp / self.CONFIRM).unlink()
+        (self.cp / self.CONFIRM / "x").mkdir(parents=True)
+        out = self.report()
+        self.assertTrue(out.startswith("⚠️ 一覧のファイルを書けませんでした"), out)
+        self.assertIn("文言が違う", out)
+        self.assertEqual(self.line(), [])
+
+    def test_without_progress(self):
+        (self.cp / "progress.md").unlink()
+        self.one()
+        self.assertIn("文言が違う", self.report())
+        self.assertFalse((self.cp / "progress.md").exists())
 
 
 if __name__ == "__main__":

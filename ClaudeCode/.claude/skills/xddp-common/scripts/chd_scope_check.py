@@ -26,6 +26,7 @@ Usage:
   python3 chd_scope_check.py report --cr-path C --cr CR --repo R [--repo R ...] [--ng]
 
   check   `08_code-review/SCOPE-{CR}-{repo}.md` を書く。照らせなければ、前の回のファイルを消す。
+          前の回の report の一覧のファイルと progress.md の行も、照らせるかどうかに関わらず始めに消す。
   revert  今の内容を `07_coding/{repo}/work/backup/{日時}/` に写してから、工程7 の始めのコミットの内容に戻す
           （そのコミットに無いファイルは消す。インデックスは変えない）。名前を変えたファイルは組の両方を戻す。
           今の照合で extra・extra_test に当たらないファイルが1つでもあれば、何も戻さない。写せなければ戻さない。
@@ -40,7 +41,10 @@ Usage:
   mark-synced  assign がメモから候補にする行のうち、渡されたファイルの「CHD への反映」に日付を書く。ほかのファイルも
           書かれた行は、渡されたファイルの行を分ける（「元 → 新」の組は、どちらの名前を渡されても両方。分けない）。
   report  設計書に無い変更と、検証の報告（`08_code-review/VERIFY-{CR}-{repo}.md`）の「要確認」を集め、決め方の案内と一緒に出す。
-          ファイルは何も書かない。repo に cross を渡すと、検証の報告だけを読む。--ng は NG で止まるときに付ける（案内の1行目が変わる）。
+          同じ一覧を `08_code-review/CONFIRM-{CR}.md` にも書き（毎回上書き）、stdout の1行目にその場所を出す。
+          progress.md の「## 備考・メモ」に、扱いを決めるもの（全文を出すもの）の件数とリンクを1行置く（0件なら消す）。
+          出すものが無ければ、前の回のファイルと行を消す。書けないときは ⚠️ を出し、一覧は出す（終了コードは 0）。
+          repo に cross を渡すと、検証の報告だけを読む。--ng は NG で止まるときに付ける（案内の1行目が変わる）。
           報告の「要確認」は、⚠️ のある行（表の行と表の外の文。❌ で始まる欄がある行を除く）。
           全文を出すもの: B と、A〜J に無い見出しで ⚠️ の付いたものの下の行（⚠️ の無い行も）。照らせない repo では F も。
           名前だけを出すもの: A・C・D・E・G・H・I。J・総合判定・NG事項一覧・気づきは見ない。
@@ -80,9 +84,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import chd_files  # noqa: E402
+import crs_open_items  # noqa: E402
 import md_tables as mt  # noqa: E402
 import review_context as rc  # noqa: E402
 import xddp_config  # noqa: E402
+import xddp_progress  # noqa: E402
 import xddp_vcs  # noqa: E402
 from crs_dropped_refs import InputError, id_re, ids_in, read_crs_ids  # noqa: E402
 
@@ -522,6 +528,7 @@ ONLY_WARN_RE = re.compile(r"[⚠\ufe0f\s*]*(?:要確認)?[\s*]*")
 ROW_NO_RE = re.compile(r"\W*[A-Z]{0,2}-?\d+\W*")
 LIST_MARK_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
 NAME_MAX = 80
+PROGRESS_LINE_PREFIX = "🔎 静的検証の「要確認」"
 
 
 class VerifyReport:
@@ -588,7 +595,8 @@ def _guide(cr_path: Path, cr: str, ng: bool, code: bool, docs: bool) -> list:
     return out
 
 
-def report_text(cr_path: Path, cr: str, repos: list, ng: bool) -> str:
+def report_text(cr_path: Path, cr: str, repos: list, ng: bool) -> tuple:
+    """(一覧の文。出すものが無ければ空文字列, 扱いを決めるものの件数)"""
     notes, extra, differs, others = [], [], [], []
     for repo in dict.fromkeys(repos):
         known = repo == "cross"
@@ -630,7 +638,59 @@ def report_text(cr_path: Path, cr: str, repos: list, ng: bool) -> str:
         blocks += [["### 決め方"], _guide(cr_path, cr, ng, code, docs)]
     if others:
         blocks += [["## ほかの「要確認」（決めなくても進めます。内容は各報告を見てください）"], others]
-    return "\n\n".join("\n".join(b) for b in blocks) or "「要確認」はありません。"
+    return "\n\n".join("\n".join(b) for b in blocks), len(extra) + len(differs)
+
+
+def _confirm_file(cr_path: Path, cr: str) -> Path:
+    return cr_path / "08_code-review" / f"CONFIRM-{cr}.md"
+
+
+def _set_progress_line(cr_path: Path, new) -> None:
+    """progress.md の案内の行を new にする（None なら消す）。直せなければ stderr に ⚠️ を出す。"""
+    progress = cr_path / "progress.md"
+    try:
+        text = progress.read_text(encoding="utf-8")
+        lines = text.split("\n")
+        xddp_progress._remove_note_lines(lines, lambda line: line.startswith(PROGRESS_LINE_PREFIX))
+        if new is not None:
+            start, at = xddp_progress._ensure_notes_section(lines)
+            while at > start and not lines[at - 1].strip():  # 書く・消すを繰り返しても空行を増やさない
+                at -= 1
+            lines.insert(at, new)
+        result = "\n".join(lines)
+        if result != text:
+            crs_open_items._write_text(progress, result)
+    except (OSError, UnicodeDecodeError) as e:
+        print(f"⚠️ progress.md の「要確認」の行を直せませんでした: {e}", file=sys.stderr)
+
+
+def clear_report(cr_path: Path, cr: str) -> None:
+    try:
+        _confirm_file(cr_path, cr).unlink(missing_ok=True)
+    except OSError as e:
+        print(f"⚠️ 前の回の「要確認」の一覧を消せませんでした: {e}", file=sys.stderr)
+    _set_progress_line(cr_path, None)
+
+
+def write_list(cr_path: Path, cr: str, repos: list, ng: bool) -> str:
+    """一覧をファイルと progress.md に残し、stdout に出す文を返す。"""
+    text, count = report_text(cr_path, cr, repos, ng)
+    if not text:
+        clear_report(cr_path, cr)
+        return "「要確認」はありません。"
+    out, now, line = _confirm_file(cr_path, cr), datetime.now(), None
+    try:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        crs_open_items._write_text(out, f"# 「要確認」の一覧（{cr}）\n\n> {now:%Y-%m-%d %H:%M} の静的検証の時点の一覧。後から直したものは反映されない。"
+                                        f"`/xddp-07-code {cr}` か `/xddp-08-verify {cr}` を実行すると作り直される。\n\n{text}\n")
+        head = f"この一覧は、次のファイルでも読めます: {out}"
+        if count:
+            line = (f"{PROGRESS_LINE_PREFIX}のうち、扱いを決めるもの: {count} 件（[一覧](08_code-review/{out.name})。{now:%Y-%m-%d} の時点）。"
+                    f"直した後は `/xddp-08-verify {cr}` で作り直す。そのまま残すなら、何もしなくてよい（この行は残る）")
+    except OSError as e:
+        head = f"⚠️ 一覧のファイルを書けませんでした（{e}）"
+    _set_progress_line(cr_path, line)
+    return f"{head}\n\n{text}"
 
 
 def _sp_arg(raw: str, cr: str) -> tuple:
@@ -661,10 +721,12 @@ def main(argv=None) -> int:
         if not cr_path.is_dir():
             raise InputError(f"CR フォルダが見つかりません: {args.cr_path}")
         if args.command == "report":
-            print(report_text(cr_path, args.cr, args.repo, args.ng))
+            print(write_list(cr_path, args.cr, args.repo, args.ng))
             return 0
         if args.repo == "cross":
             raise InputError("cross は対象外です（cross の CHD には変更ファイルの一覧が無い）")
+        if args.command == "check":
+            clear_report(cr_path, args.cr)
         scope = Scope(cr_path, args.cr, args.repo)
         if args.command == "check":
             scope.write_report()

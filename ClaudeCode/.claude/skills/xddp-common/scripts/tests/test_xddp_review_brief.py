@@ -416,6 +416,17 @@ class ReviewBriefTestCase(unittest.TestCase):
             self.assertNotIn("CRS-X-view.html", brief_text)
             self.assertNotIn("open-items-X.md", brief_text)
 
+    def test_confirm_list_excluded_everywhere(self):
+        for baseline in (False, True):
+            if baseline:
+                self._take_baseline()
+            self._write("08_code-review/VERIFY-X-a.md", f"本文（要確認）{baseline}\n")
+            self._write("08_code-review/CONFIRM-X.md", f"本文（要確認）{baseline}\n")
+            result, brief_text = self._generate(baseline=baseline)
+            self.assertEqual([t["file"] for t in result["top"]], ["08_code-review/VERIFY-X-a.md"])
+            self.assertNotIn("CONFIRM-X.md", brief_text)
+        self.assertFalse(mod._is_confirm_list("07_coding/CONFIRM-X.md"))
+
     def test_is_crs_view_positions(self):
         self.assertTrue(mod._is_crs_view("03_change-requirements/CRS-X.xlsx"))
         self.assertTrue(mod._is_crs_view("03_change-requirements/CRS-X-view.html"))

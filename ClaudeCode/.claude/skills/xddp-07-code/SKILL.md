@@ -415,7 +415,7 @@ stderr）を直接引用する）:
   事態を避けるため。設計判断の詳細は `docs/adr/ADR-0011-vcs-abstraction.md` Decision 20 を参照）
 
 **If ❌ NG (any repo):**
-- どの分類でも、止まる直前（`Stop.` の前）に、次を実行し、stdout の全文をそのまま示す（要約・言い換え・省略をしない。失敗したら stderr を ⚠️ で示す）。Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/chd_scope_check.py report --cr-path {CR_PATH} --cr {CR} --ng --repo {repo}`（`--repo` は `IMPL_ORDER` の全 repo について繰り返す。HAS_CROSS なら `--repo cross` も足す）
+- どの分類でも、止まる直前（`Stop.` の前）に、次を実行し、stdout の全文をそのまま示す（要約・言い換え・省略をしない。コードブロックで囲まず、Markdown の本文として書く。失敗したら stderr を ⚠️ で示す）。Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/chd_scope_check.py report --cr-path {CR_PATH} --cr {CR} --ng --repo {repo}`（`--repo` は `IMPL_ORDER` の全 repo について繰り返す。HAS_CROSS なら `--repo cross` も足す）
   人が「取り消す」と答えたら、`~/.claude/skills/xddp-common/procedures/check-chd-scope.md` を読み直し、その取り消しの手順で戻す。
 - Read NG list and classify each:
   - **`PENDING_ITEMS` の行の SP の NG**（未実施）: 下の3つに分類せず、コードを直さない。Step A2 に戻る。
@@ -456,5 +456,5 @@ stderr）を直接引用する）:
 
 Step -0.5 の `PROPAGATION_NOTE`（`propagation` に残した値。無ければ、この実行で得た値）が空でなければ、そのまま示す。
 報告の直前に、次を実行する（前に得た内容や記憶で代えない）。Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/chd_scope_check.py report --cr-path {CR_PATH} --cr {CR} --repo {repo}`（`--repo` は、検証を飛ばした repo も含め `IMPL_ORDER` の全 repo について繰り返す。HAS_CROSS なら `--repo cross` も足す）
-stdout の全文を報告に入れる。要約・言い換え・省略・並べ替えをしない（人はこの一覧だけを見て決めるため）。コマンドが失敗したら、stderr を ⚠️ で示し、`{CR_PATH}/08_code-review/` の `VERIFY-` の「要確認」を見るよう伝える。ほかに伝えることは、その後に書く（同じことを繰り返さない）。
+stdout の全文を報告に入れる。要約・言い換え・省略・並べ替えをしない（人はこの一覧だけを見て決めるため）。コードブロックで囲まず、Markdown の本文として書く（見出しと箇条書きを整形して表示するため）。コマンドが失敗したら、stderr を ⚠️ で示し、`{CR_PATH}/08_code-review/` の `VERIFY-` の「要確認」を見るよう伝える。ほかに伝えることは、その後に書く（同じことを繰り返さない）。
 人が「取り消す」と答えたら、`~/.claude/skills/xddp-common/procedures/check-chd-scope.md` を読み直し、その取り消しの手順で戻す（ほかの方法では、退避が残らず変更が失われる）。

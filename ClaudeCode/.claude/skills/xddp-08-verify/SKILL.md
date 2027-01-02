@@ -223,12 +223,12 @@ stderr）を直接引用する）:
 - 報告の直前に、次を実行する（前に得た内容や記憶で代えない）。Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/chd_scope_check.py report --cr-path {CR_PATH} --cr {CR} --repo {repo}`（`--repo` は `IMPL_ORDER` の全 repo について繰り返す。HAS_CROSS なら `--repo cross` も足す）
 - 報告は次の順に書く:
   1. `✅ 静的検証が完了しました。次のコマンド → /xddp-09-test {CR}`
-  2. 上の stdout の全文。要約・言い換え・省略・並べ替えをしない（人はこの一覧だけを見て決めるため）。コマンドが失敗したら、stderr を ⚠️ で示し、`{CR_PATH}/08_code-review/` の `VERIFY-` の「要確認」を見るよう伝える
+  2. 上の stdout の全文。要約・言い換え・省略・並べ替えをしない（人はこの一覧だけを見て決めるため）。コードブロックで囲まず、Markdown の本文として書く（見出しと箇条書きを整形して表示するため）。コマンドが失敗したら、stderr を ⚠️ で示し、`{CR_PATH}/08_code-review/` の `VERIFY-` の「要確認」を見るよう伝える
   3. ほかに伝えることがあれば、その後に書く（2 と同じことを繰り返さない）
 - 人が「取り消す」と答えたら、`~/.claude/skills/xddp-common/procedures/check-chd-scope.md` を読み直し、その取り消しの手順で戻す（ほかの方法では、退避が残らず変更が失われる）。
 
 **If ❌ NG (any repo):**
-- どの分類でも、止まる直前（`Stop.` の前）に、次を実行し、stdout の全文をそのまま示す（要約・言い換え・省略をしない。失敗したら stderr を ⚠️ で示す）。Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/chd_scope_check.py report --cr-path {CR_PATH} --cr {CR} --ng --repo {repo}`（`--repo` は `IMPL_ORDER` の全 repo について繰り返す。HAS_CROSS なら `--repo cross` も足す）
+- どの分類でも、止まる直前（`Stop.` の前）に、次を実行し、stdout の全文をそのまま示す（要約・言い換え・省略をしない。コードブロックで囲まず、Markdown の本文として書く。失敗したら stderr を ⚠️ で示す）。Run via Bash: `PY=$(command -v python3 || command -v python) && "$PY" ~/.claude/skills/xddp-common/scripts/chd_scope_check.py report --cr-path {CR_PATH} --cr {CR} --ng --repo {repo}`（`--repo` は `IMPL_ORDER` の全 repo について繰り返す。HAS_CROSS なら `--repo cross` も足す）
   人が「取り消す」と答えたら、`~/.claude/skills/xddp-common/procedures/check-chd-scope.md` を読み直し、その取り消しの手順で戻す。
 - Read NG list and classify each:
   - **`PENDING_ITEMS` の行の SP の NG**（未実施）: DO NOT fix code. 下の「Design error」と同じ Progress Update と再開の記録の削除を行い、行の一覧（ファイル・理由・SP）を添えて次を案内して止まる（CHD の誤りの案内と、変更を破棄する案内は出さない。ほかの NG があれば、その一覧も添える）:
