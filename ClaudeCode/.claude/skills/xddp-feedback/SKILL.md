@@ -75,7 +75,7 @@ HAS_CROSS 判定: Read `~/.claude/skills/xddp-common/SKILL.md`, apply "## Resolv
 
 ## Step 1-code: Sync CHD from code diff (DOC_TYPE = code only)
 
-このStepは `DOC_TYPE = code` の場合のみ実行し、完了後は「## Step 2」（design と同一の抽出ロジック）
+このStepは `DOC_TYPE = code` の場合のみ実行し、完了後は「## Step 2」（design と同一の抽出ロジック。`UNSTATED_ITEMS` が加わることを除く）
 に合流する。それ以外の `DOC_TYPE` はこのStep全体をスキップする。
 
 ### Step 1-code-a: Collect code diff
@@ -326,6 +326,26 @@ Show:
 > - 「新しい要求に当たる」を選んだもの: {NEW_REQ_FILES[{repo}]}
 > - xddp-chd-sync-agent が足さなかったもの: {ファイルと理由}
 
+**確認項目の変化:** `{file}` と `{file}.pending` ごとに、Run via Bash: `diff {file} {file}.pending`（違いがあれば終了コード 1。失敗ではない）
+→ 「## 7. 確認項目（テスト観点）」の表と §7.1 の表の行のうち、変わった行・足した行・消えた行をすべて示す。エージェントの報告からは「理由」だけを取り、報告に無い行は「⚠️ 報告なし」と書く。1件も無ければ表を出さない。
+
+| CHD | # | 確認種別 | 元の文 | 新しい文（足した行は「追加」と文） | 理由 |
+|---|---|---|---|---|---|
+
+確認種別が「回帰」の行の確認内容が、ファイルの名前と行番号のほかに変わっていれば、あわせて示す:
+> ⚠️ 変わってはならないとしていた振る舞いの記述が変わっています。意図した変更かを確かめてください: {CHD} #{番号}
+
+「SP に記載なし」と報告された動作があれば、`UNSTATED_ITEMS`（CHD・番号・SP-ID・§3 の節・動作・理由）とし、続けて示す:
+> ❓ 次の動作は CRS の SP に書かれていません。この動作でよいですか？ 確認項目はコードに合わせて書いたので、誤っていてもテストでは見つかりません。
+> - {CHD} #{番号}（{SP-ID}）: {動作}。理由: {記録された理由。無ければ「理由の記録なし」}
+>
+> 誤りがあれば、承認せずにコードを直してから `/xddp-feedback {CR} code` をもう一度実行してください。よければ、承認の後に CRS へ書き足すかを尋ねます。
+
+エージェントが人に残した行（「SP と矛盾」「確かめることが無い」）があれば、`OPEN_CONFIRM_ITEMS` とし、CHD・番号・内容を ⚠️ で示す。承認しても、これらは直っていない。
+「SP と矛盾」があれば、続けて示す:
+> コードが誤りなら、承認せずにコードを直してから `/xddp-feedback {CR} code` をもう一度実行してください（承認すると、誤ったコードの内容が CHD の設計に入ります）。
+> コードが正しければ、承認の後に確認項目か SP を直してください（最後の報告で手順を示します）。
+
 Ask: "上記のCHD同期内容（ステージングファイル）を承認しますか？承認するとステージングファイルの
 内容が対象CHDファイルへ反映されます。"
 If 承認:
@@ -385,7 +405,13 @@ CRSにまだ反映されていない項目（新規制約・NF要求・I/F仕様
 `FEEDBACK_ITEMS` として抽出する。各アイテムは:
 `種別: {追加UR/追加SR/追加SP/廃止SR/廃止SP} | 内容: ... | 根拠: DSN §X [{repo}][cross]`（DSN の項目）または `根拠: {CHD のファイル名} §X [{repo}]`（CHD の項目。`{CHD のファイル名}` はバッチファイルの実際の名前。例 `CHD-CR-2026-970-UR-001.md §3.2 [repo-a]`。cross/CHD の項目は `CHD-{CR}-cross.md §X [cross]`）
 （`DOC_TYPE = code` の場合、根拠列は Step 1-codeで同期済みのCHD内容を指すため CHD の項目の書式を用いる。
-Step 1-code自体でCHDが最新化されているため、抽出対象は `design` と全く同一の内容になる）
+Step 1-code自体でCHDが最新化されているため、抽出のしかたは `design` と同じ。下の `UNSTATED_ITEMS` だけが加わる）
+
+`DOC_TYPE = code` の場合は、さらに `UNSTATED_ITEMS` の動作をすべて `FEEDBACK_ITEMS` に入れる（要否を AI が判断して落とさない）。書式は次のとおり:
+`種別: 追加SP | 内容: 既存の {SP-ID} に書き足す（新しい SP にしない）: {動作} | 根拠: {CHD のファイル名} §{§3 の節} [{repo}]`
+- 上の抽出と同じ動作は1つにし、この書式を残す。根拠の CHD が違うものはまとめない（根拠から読める repo は1つだけのため）。
+- `OPEN_CONFIRM_ITEMS` の「SP と矛盾」と同じ動作は、上の抽出で見つかっても `FEEDBACK_ITEMS` に入れない（誤ったコードに SP を合わせないため）。
+- 今の CRS に無い SP（消えた SP）の動作は入れない。Step 8 で示す。
 
 どの `DOC_TYPE` でも、`REMAINING_DROPPED_IDS` の ID を 追加UR/追加SR/追加SP にしない（CRS から消えた要素。戻すなら人が `/xddp-revise {CR} req` で戻す）。
 
@@ -418,12 +444,13 @@ TSP §3.5（要求書のテスト要求）の TC は対象外とする（REQ の
   分岐であり、CHD Section 4（SP→変更ファイル対応表）のみが人手更新（または`DOC_TYPE=code`による
   コード起点更新）されテキストレベルの新規制約がないケースでも TM再生成・CHD未対応SP警告等を
   見落とさないようにする。`code` を `design` と同一分岐にするのは、Step 1-code完了時点でCHDは
-  常に最新化されており、Step 2以降の処理内容が`design`と完全に一致するため（3.1 Step 2冒頭の
+  常に最新化されており、Step 2以降の処理内容が、`UNSTATED_ITEMS` が加わることを除いて`design`と一致するため（3.1 Step 2冒頭の
   「DOC_TYPE = arch / design / code の場合」参照）。
 
 ## Step 3: Human confirmation gate
 
-`FEEDBACK_ITEMS` を番号付きで一覧表示する。
+`FEEDBACK_ITEMS` を番号付きで一覧表示する。`UNSTATED_ITEMS` から入れた項目には「SP に記載なし」と付け、次も示す:
+「SP に記載なし」の項目を除外すると、その動作は CHD にだけ残る（実装の細部で、仕様として決めなくてよいもの等）。
 
 Ask: "以下の項目を CRS へ反映します。よろしいですか？（反映不要な項目があれば番号で除外を指示してください）"
 （`xddp-revise/SKILL.md`「## 2. Load review items」内の確認プロンプトと同じUX）
@@ -523,6 +550,15 @@ Read `~/.claude/skills/xddp-common/procedures/invoke-reviewer.md`, apply "## Inv
   - 「戻さない」を選んだファイル（`NOT_RETURNED_FILES`）
   - 「新しい要求に当たる」を選んだファイル（`NEW_REQ_FILES`）と `NEW_REQ_GUIDE`
   - xddp-chd-sync-agent が足さなかったファイルと理由
+  - 直した・足した確認項目の番号（CHD ごと）。その repo の `{CR_PATH}/09_test-spec/{repo}/TSP-{CR}.md` があれば、次を続ける:
+    > 確認項目が変わりました。TSP に反映されているかを確かめ、足りなければ次の順で直してください。
+    > 1. `{CR_PATH}/09_test-spec/{repo}/review/09_test-spec-review.md` の「2. 指摘事項と対応内容」に、反映する確認項目（CHD のファイル名と番号）を `⬜ 未対応` の行で足す
+    > 2. `/xddp-revise {CR} test {repo}` を実行する
+  - `UNSTATED_ITEMS` のうち、CRS に反映したものと、除外して CHD にだけ残したもの。CRS から消えた SP のものは「⚠️ CRS に無い SP の動作のため、反映の候補にしていない」と示す
+  - `OPEN_CONFIRM_ITEMS` があれば、その一覧と次の案内:
+    > - 承認した後にコードの誤りと分かったら、コードを直し、コミットの前に `/xddp-feedback {CR} code` をもう一度実行する。コードを元に戻した場合は差分に出ないので、次の「確認項目が誤り」と同じ手順で、CHD の設計（§2〜§4・§6）を直す
+    > - 確認項目が誤りなら、その CHD のレビューファイル（`{REVIEW_FILE}`）の「2. 指摘事項と対応内容」に `⬜ 未対応` の行で足し、`/xddp-revise {CR} design {repo}` を実行する
+    > - SP が誤りなら、`{CR_PATH}/03_change-requirements/review/03_change-requirements-review.md` に同じ形で足し、`/xddp-revise {CR} req` を実行する
   - `COLLECT_NOTE`
 - 反映した項目一覧（種別・内容・根拠）。Step 2/Step 3 で空になり Step 4 がスキップされた場合は
   「CRSへのテキスト反映項目なし」と明記する
